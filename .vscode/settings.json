@@ -67,5 +67,18 @@
         "ios": "cpp",
         "iomanip": "cpp",
         "sstream": "cpp"
+    },
+    "files.exclude": {
+        "**/.git": true,
+        "**/.svn": true,
+        "**/.hg": true,
+        "**/.jj": true,
+        "**/.DS_Store": true,
+        "**/Thumbs.db": true,
+        "**/__build*": true,
+        "**/dll": true,
+        "**/lib": true,
+        "**/defaultlib": true,
+        "**/.claude": true
     }
 }
