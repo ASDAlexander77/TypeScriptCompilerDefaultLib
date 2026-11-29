@@ -3428,7 +3428,9 @@ class Map<K = any, V = any> {
             if (this._entries[i].next >= -1) {
                 const key = this._entries[i].key;
                 const value = this._entries[i].value;
-                yield <[key: K, value: V]>[key, value];
+                // `[key, value]`, as in JavaScript: a tuple without labels, which JSON.stringify writes as an array
+                // (a labelled one was `{"key": ..., "value": ...}`)
+                yield <[K, V]>[key, value];
             }
         }
     }
@@ -3556,9 +3558,10 @@ class Set<V = any> {
         return this.removeValue(v);
     }
 
+    // `[value, value]` for each value, as in JavaScript (a set's key is its value): it gave the values alone
     @borrows("this")
     entries() {
-        return this.iter();
+        return this.iterEntries();
     }
 
     @borrows("this")
@@ -3863,6 +3866,18 @@ class Set<V = any> {
             if (this._entries[i].next >= -1) {
                 const value = this._entries[i].value;
                 yield value;
+            }
+        }
+    }
+
+    @borrows("this")
+    private *iterEntries() {
+        for (let i = 0; i < this.count; i++) {
+            if (this._entries[i].next >= -1) {
+                // (two reads of the field, as Map's two: one value put into the tuple twice crashed under -mm=own)
+                const key = this._entries[i].value;
+                const value = this._entries[i].value;
+                yield <[V, V]>[key, value];
             }
         }
     }
