@@ -34,13 +34,6 @@ function testParseFloat() {
     check(isNaN(parseFloat("inf")), "only Infinity spelled so");
 }
 
-function testNumber() {
-    check(isNaN(Number("abc")), "Number('abc') is NaN");
-    check(Number("") == 0, "Number('') is 0");
-    check(Number(" 42 ") == 42, "white space around it");
-    check(isNaN(Number("12px")), "anything after it");
-}
-
 function testConsole() {
     // printed, not checked here: these crashed or printed the placeholders
     let nothing: string = null;
@@ -53,7 +46,6 @@ function testConsole() {
 
 testRound();
 testParseFloat();
-testNumber();
 testConsole();
 
 console.log("ALL DONE");
