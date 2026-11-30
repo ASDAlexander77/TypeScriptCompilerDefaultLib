@@ -10,6 +10,11 @@
 @nodrops @owned declare function convertNumber(bufferSize: int, format: string, value: number): string;
 @nodrops @owned declare function convertInteger(bufferSize: int, format: string, value: long): string;
 
+// An Error's stack: the return addresses it was made from, and their text below its first line (into the os
+// result buffer, wrappers/os.cpp). lib.win32.ts and lib.linux.ts call the wrappers; lib.wasm.ts has none (0).
+@nodrops declare function error_stack_capture(pcs: Opaque, max: int): int;
+@nodrops declare function error_stack_text(pcs: Opaque, count: int): int;
+
 @nodrops declare function init_time();
 
 @nodrops declare function getMilliseconds(): i64;

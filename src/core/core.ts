@@ -5,9 +5,19 @@ const LC_COLLATE = 1;
 // subclass may set (`this.name = "ValidationError"`), as in JavaScript.
 export class Error {
     public constructor(public message?: string, public filename?: string, public line?: int) {
+        // where it is made: the return addresses, named only when `stack` is read. 32, as the library's own
+        // frames (the capture, the constructors) come first and are left out: the program's are after them
+        const frames: index[] = [];
+        frames.length = 32;
+        frames.length = error_stack_capture(<Opaque>Ref(frames[0]), 32);
+        this.stackFrames = frames;
     }
 
     public name: string = "Error";
+
+    private stackFrames: index[];
+
+    private stackText?: string;
 
     // JavaScript's Error.prototype.toString: "Name: message", or the name alone when there is no message
     public toString(): string {
@@ -17,6 +27,30 @@ export class Error {
         }
 
         return this.name + ": " + message;
+    }
+
+    // As V8 has it: the first line is toString()'s, then a line for each frame it was made from, the closest
+    // first (`    at f (a.ts:7)`; a frame is named with --di on Windows, and by the JIT). The frames are
+    // named the first time it is read, and it may be given another text. wasm has no frames: the first line alone.
+    public get stack(): string {
+        let text = this.stackText;
+        if (text === undefined) {
+            const frames = this.stackFrames;
+            const length = frames.length > 0 ? error_stack_text(<Opaque>Ref(frames[0]), frames.length) : 0;
+            let lines = length > 0 ? __os_text(length) : "";
+            if (lines.endsWith("\n")) {
+                lines = lines.substring(0, lines.length - 1);
+            }
+
+            text = lines.length > 0 ? this.toString() + "\n" + lines : this.toString();
+            this.stackText = text;
+        }
+
+        return text;
+    }
+
+    public set stack(value: string) {
+        this.stackText = value;
     }
 }
 

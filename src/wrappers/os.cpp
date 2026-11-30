@@ -778,3 +778,261 @@ extern "C" TSLANG_EXPORT int tslang_fs_copy_file(const char *from, const char *t
 
     return 0;
 }
+
+// ---- an Error's stack ----
+//
+// `new Error()` captures the return addresses it was made from (tslang_stack_capture), and its `stack`, when read,
+// names them (tslang_stack_text): by the program's own runtime, which names frames as the report of an uncaught
+// exception does (TypeScriptCompiler's `__tslang_stack_text`: the executable's runtime, or tslang itself for a
+// program the JIT runs). A runtime without it - an older compiler's - leaves `module+0xoffset` lines.
+
+#ifdef _WIN32
+// the default library's own module: an Error's frames in it (its constructors, the capture) are left out at the
+// top when it is a DLL, the JIT's
+static HMODULE stackOwnModule()
+{
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&stackOwnModule), &module);
+    return module;
+}
+
+static HMODULE stackModuleOf(uintptr_t pc)
+{
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(pc), &module);
+    return module;
+}
+#else
+#include <dlfcn.h>
+#include <sys/auxv.h>
+#include <unwind.h>
+
+struct StackCapture
+{
+    uintptr_t *pcs;
+    int max;
+    int count;
+    int skip;
+};
+
+static _Unwind_Reason_Code stackCaptureFrame(_Unwind_Context *context, void *argument)
+{
+    auto *capture = static_cast<StackCapture *>(argument);
+    auto pc = static_cast<uintptr_t>(_Unwind_GetIP(context));
+    if (!pc)
+    {
+        return _URC_END_OF_STACK;
+    }
+
+    if (capture->skip > 0)
+    {
+        capture->skip--;
+        return _URC_NO_REASON;
+    }
+
+    if (capture->count >= capture->max)
+    {
+        return _URC_END_OF_STACK;
+    }
+
+    capture->pcs[capture->count++] = pc;
+    return _URC_NO_REASON;
+}
+
+static const void *stackModuleOf(uintptr_t pc)
+{
+    Dl_info info;
+    return dladdr(reinterpret_cast<void *>(pc), &info) ? info.dli_fbase : nullptr;
+}
+
+// the library's own module when it is a shared object of its own (the JIT's); null when it is linked into the
+// executable, whose frames are the program's too
+static const void *stackOwnModule()
+{
+    auto *own = stackModuleOf(reinterpret_cast<uintptr_t>(&stackModuleOf));
+    auto *program = stackModuleOf(static_cast<uintptr_t>(getauxval(AT_PHDR)));
+    return own == program ? nullptr : own;
+}
+
+// the program's runtime's, when it has one: weak, so an executable whose runtime has none still links
+extern "C" __attribute__((weak)) int __tslang_stack_text(const uintptr_t *pcs, int count, char *out, int size);
+#endif
+
+// The return addresses the caller was called from, outward: at most `max`, into `pcs`; how many
+extern "C" TSLANG_EXPORT int tslang_stack_capture(uintptr_t *pcs, int max)
+{
+    if (pcs == nullptr || max <= 0)
+    {
+        return 0;
+    }
+
+#if defined(_WIN32) && (defined(_M_X64) || defined(_M_ARM64))
+    // unwound by the function tables, as the report of an uncaught exception walks: RtlCaptureStackBackTrace stops
+    // at code no image holds, the JIT's (which registers its tables). The first pc is this function's own.
+    CONTEXT context;
+    RtlCaptureContext(&context);
+    auto count = 0;
+    auto skip = 1;
+    while (count < max)
+    {
+#ifdef _M_X64
+        auto pc = context.Rip;
+#else
+        auto pc = context.Pc;
+#endif
+        if (!pc)
+        {
+            break;
+        }
+
+        if (skip > 0)
+        {
+            skip--;
+        }
+        else
+        {
+            pcs[count++] = static_cast<uintptr_t>(pc);
+        }
+
+        DWORD64 imageBase;
+        auto *function = RtlLookupFunctionEntry(pc, &imageBase, nullptr);
+        if (function)
+        {
+            void *handlerData;
+            DWORD64 establisherFrame;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, pc, function, &context, &handlerData, &establisherFrame, nullptr);
+        }
+        else
+        {
+            // a leaf function: where it returns to is on top of the stack, or in the link register
+#ifdef _M_X64
+            context.Rip = *reinterpret_cast<DWORD64 *>(context.Rsp);
+            context.Rsp += 8;
+#else
+            context.Pc = context.Lr;
+#endif
+        }
+    }
+#elif defined(_WIN32)
+    // this function's own frame is not one of them
+    auto count = static_cast<int>(RtlCaptureStackBackTrace(1, static_cast<DWORD>(max), reinterpret_cast<PVOID *>(pcs), nullptr));
+#else
+    StackCapture capture{pcs, max, 0, 1};
+    _Unwind_Backtrace(stackCaptureFrame, &capture);
+    auto count = capture.count;
+#endif
+
+#if defined(TSLANG_WRAPPERS_DLL) || !defined(_WIN32)
+    // in a DLL or a shared object (the JIT's) the library's own frames - its Error constructors - are the first
+    // ones in its module; in an executable the program's are in the same module, and the runtime leaves them out
+    // by name
+    auto own = stackOwnModule();
+    auto first = 0;
+    while (first < count && own && stackModuleOf(pcs[first]) == own)
+    {
+        first++;
+    }
+
+    if (first > 0 && first < count)
+    {
+        memmove(pcs, pcs + first, (count - first) * sizeof(uintptr_t));
+        count -= first;
+    }
+#endif
+
+    return count;
+}
+
+#ifdef _WIN32
+using StackText = int (*)(const uintptr_t *, int, char *, int);
+
+// the executable's exports have it: tslang's, for a program the JIT runs, or the program's own runtime's
+// (an older one has none)
+static StackText hostStackText()
+{
+    return reinterpret_cast<StackText>(GetProcAddress(GetModuleHandleW(nullptr), "__tslang_stack_text"));
+}
+#endif
+
+// The frames `pcs` (from tslang_stack_capture) as an Error's `stack` says them below its first line,
+// `    at f (a.ts:7)` each, into the result buffer (tslang_os_result_copy_to); its length
+extern "C" TSLANG_EXPORT int tslang_stack_text(const uintptr_t *pcs, int count)
+{
+    result.clear();
+    if (pcs == nullptr || count <= 0)
+    {
+        return 0;
+    }
+
+    auto said = -1;
+    char text[4096];
+#ifdef _WIN32
+    auto stackText = hostStackText();
+    if (stackText)
+    {
+        said = stackText(pcs, count, text, static_cast<int>(sizeof(text)));
+        if (said >= static_cast<int>(sizeof(text)))
+        {
+            std::vector<char> larger(said + 1);
+            said = stackText(pcs, count, larger.data(), static_cast<int>(larger.size()));
+            result.assign(larger.data(), said > 0 ? said : 0);
+            return static_cast<int>(result.size());
+        }
+    }
+#else
+    if (__tslang_stack_text)
+    {
+        said = __tslang_stack_text(pcs, count, text, static_cast<int>(sizeof(text)));
+        if (said >= static_cast<int>(sizeof(text)))
+        {
+            std::vector<char> larger(said + 1);
+            said = __tslang_stack_text(pcs, count, larger.data(), static_cast<int>(larger.size()));
+            result.assign(larger.data(), said > 0 ? said : 0);
+            return static_cast<int>(result.size());
+        }
+    }
+#endif
+
+    if (said >= 0)
+    {
+        result.assign(text, said);
+        return static_cast<int>(result.size());
+    }
+
+    // no runtime to name them: each frame's module and the offset in it, as a symbolizer takes them; 10 at most,
+    // as V8's Error.stackTraceLimit (the runtime's stops at main)
+    for (auto i = 0; i < count && i < 10; i++)
+    {
+        char line[600];
+        auto pc = pcs[i];
+#ifdef _WIN32
+        auto module = stackModuleOf(pc);
+        char path[MAX_PATH];
+        auto length = module ? GetModuleFileNameA(module, path, MAX_PATH) : 0;
+        if (length > 0 && length < MAX_PATH)
+        {
+            auto *name = strrchr(path, '\\');
+            snprintf(line, sizeof(line), "    at %s+0x%llx\n", name ? name + 1 : path,
+                     static_cast<unsigned long long>(pc - reinterpret_cast<uintptr_t>(module)));
+        }
+#else
+        Dl_info info;
+        if (dladdr(reinterpret_cast<void *>(pc), &info) && info.dli_fname)
+        {
+            auto *name = strrchr(info.dli_fname, '/');
+            snprintf(line, sizeof(line), "    at %s+0x%llx\n", name ? name + 1 : info.dli_fname,
+                     static_cast<unsigned long long>(pc - reinterpret_cast<uintptr_t>(info.dli_fbase)));
+        }
+#endif
+        else
+        {
+            snprintf(line, sizeof(line), "    at 0x%llx\n", static_cast<unsigned long long>(pc));
+        }
+
+        result += line;
+    }
+
+    return static_cast<int>(result.size());
+}
