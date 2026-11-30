@@ -8,7 +8,45 @@ export function parseInt(val: string, radix = 10) {
     return strtol(val, null, radix);
 }
 
+// The number at the start of the text, after white space, as JavaScript reads it: NaN where there is none
+// (`parseFloat("abc")`; strtod gave 0), "Infinity" spelled so only, and no hexadecimal ("0x10" is 0, strtod
+// read 16)
 export function parseFloat(val: string): number {
+    if (val == null) {
+        return Number.NaN;
+    }
+
+    let p = 0;
+    while (p < val.length) {
+        const space = val.charCodeAt(p);
+        if (space != 32 && (space < 9 || space > 13)) {
+            break;
+        }
+
+        p++;
+    }
+
+    const sign = p < val.length ? val.charCodeAt(p) : 0;
+    const q = sign == 43 /* + */ || sign == 45 /* - */ ? p + 1 : p;
+    const c = q < val.length ? val.charCodeAt(q) : 0;
+    const d = q + 1 < val.length ? val.charCodeAt(q + 1) : 0;
+    if (c == 73 /* I */) {
+        if (val.substring(q, q + 8) != "Infinity") {
+            return Number.NaN;
+        }
+
+        return sign == 45 ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+    }
+
+    const startsDigit = c >= 48 && c <= 57;
+    if (!startsDigit && !(c == 46 /* . */ && d >= 48 && d <= 57)) {
+        return Number.NaN;
+    }
+
+    if (c == 48 && (d == 120 /* x */ || d == 88 /* X */)) {
+        return sign == 45 ? -0.0 : 0.0;
+    }
+
     return strtod(val, null);
 }
 
@@ -1905,7 +1943,11 @@ export static class Math {
      * @param x The value to be rounded to the nearest integer.
      */
     public round(x: number): number {
-        return round(x);
+        // a half goes up, as JavaScript rounds it (Math.round(-2.5) is -2); C's round takes it away from zero (-3).
+        // Between -0.5 and 0 the result is -0. NaN and the infinities are themselves (x - r is NaN).
+        const r = floor(x);
+        const rounded = x - r >= 0.5 ? r + 1 : r;
+        return rounded == 0 && x < 0 ? -0.0 : rounded;
     }
 
     /**
@@ -3521,21 +3563,77 @@ export static class console {
     }
 
     private printData(fileNo: int, data: string[]): void {
-        switch (data.length) {
-            case 0:
-                break;
-            default:
-                this.print(fileNo, data[0]);
-                for (let i = 1; i < data.length; i++) {
-                    this.print(fileNo, " ");
-                    this.print(fileNo, data[i]);
-                }
+        // the arguments the first one's placeholders take (`console.log("%s: %d", name, n)`)
+        let next = 1;
+        if (data.length > 1 && data[0] != null && data[0].indexOf("%") >= 0) {
+            next = this.printFormat(fileNo, data);
+        } else if (data.length > 0) {
+            this.print(fileNo, data[0]);
+        }
+
+        for (let i = next; i < data.length; i++) {
+            this.print(fileNo, " ");
+            this.print(fileNo, data[i]);
         }
 
         this.print(fileNo, "\n");
     }
 
+    // The first argument with its placeholders replaced by the arguments after it, as Node's
+    // util.format: %s %d %i %f %j %o %O %c each take the next argument (%c is CSS, and prints nothing),
+    // %% is "%". The arguments are strings already: %i is the integer part, the others the text
+    // itself. A placeholder with no argument left stays as it is. Returns the first argument not taken.
+    private printFormat(fileNo: int, data: string[]): int {
+        const format = data[0];
+        let next = 1;
+        let run = 0;
+        let i = 0;
+        while (i < format.length - 1) {
+            if (format.charCodeAt(i) != 37 /* % */) {
+                i++;
+                continue;
+            }
+
+            const c = format.charCodeAt(i + 1);
+            if (c == 37) {
+                this.print(fileNo, format.substring(run, i + 1));
+                i += 2;
+                run = i;
+                continue;
+            }
+
+            const takes = c == 115 /* s */ || c == 100 /* d */ || c == 105 /* i */ || c == 102 /* f */
+                || c == 106 /* j */ || c == 111 /* o */ || c == 79 /* O */ || c == 99 /* c */;
+            if (!takes || next >= data.length) {
+                i++;
+                continue;
+            }
+
+            this.print(fileNo, format.substring(run, i));
+            const value = data[next++];
+            if (c == 105) {
+                const dot = value == null ? -1 : value.indexOf(".");
+                this.print(fileNo, dot >= 0 ? value.substring(0, dot) : value);
+            } else if (c != 99) {
+                this.print(fileNo, value);
+            }
+
+            i += 2;
+            run = i;
+        }
+
+        this.print(fileNo, format.substring(run));
+        return next;
+    }
+
     private print(fileNo: int, data: string): void {
+        // a null string (`console.log(s)` of a `let s: string = null` without strict null checks) is "null"; it was
+        // read through
+        if (data == null) {
+            stdio_write(fileNo, "null", 4);
+            return;
+        }
+
         // stdio_write, not write: going through stdio keeps this in the same buffer
         // as print()/assert(), which lower to puts(). See src/wrappers/io.cpp.
         stdio_write(fileNo, data, data.length);
