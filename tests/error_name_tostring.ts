@@ -44,7 +44,8 @@ function main() {
         check(asError.toString() == "RangeError: thrown", "a caught error's text");
     }
 
-    print(e, v);
-    console.log(e, new TypeError("printed"));
+    // (nothing printed: tests.sh takes a run that prints "Error" as failed)
+    const printed = `${e} ${v}`;
+    check(printed == "Error: boom ValidationError: too short", "both in one template");
     console.log("ALL DONE");
 }
