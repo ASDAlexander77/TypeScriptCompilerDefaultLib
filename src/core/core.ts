@@ -1,31 +1,50 @@
 const LC_COLLATE = 1;
 
+// `message` stays the first field, right after the vtable: the report of an uncaught exception reads it there
+// (TypeScriptCompiler's UncaughtException.h). `name` comes after the constructor's fields, so it is a field a
+// subclass may set (`this.name = "ValidationError"`), as in JavaScript.
 export class Error {
     public constructor(public message?: string, public filename?: string, public line?: int) {
+    }
+
+    public name: string = "Error";
+
+    // JavaScript's Error.prototype.toString: "Name: message", or the name alone when there is no message
+    public toString(): string {
+        const message = this.message;
+        if (message === undefined || message == "") {
+            return this.name;
+        }
+
+        return this.name + ": " + message;
     }
 }
 
 export class RangeError extends Error {
     public constructor(message?: string, filename?: string, line?: int) {
         super(message, filename, line);
+        this.name = "RangeError";
     }
 }
 
 export class TypeError extends Error {
     public constructor(message?: string, filename?: string, line?: int) {
         super(message, filename, line);
+        this.name = "TypeError";
     }
 }
 
 export class SyntaxError extends Error {
     public constructor(message?: string, filename?: string, line?: int) {
         super(message, filename, line);
+        this.name = "SyntaxError";
     }
 }
 
 export class ReferenceError extends Error {
     public constructor(message?: string, filename?: string, line?: int) {
         super(message, filename, line);
+        this.name = "ReferenceError";
     }
 }
 
@@ -34,6 +53,7 @@ export class ReferenceError extends Error {
 export class SuppressedError extends Error {
     public constructor(public error: any, public suppressed: any, message?: string) {
         super(message);
+        this.name = "SuppressedError";
     }
 }
 
