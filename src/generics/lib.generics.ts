@@ -150,7 +150,9 @@ namespace __Array {
         return this;
     }
 
-    // to prevent cycling initialization of T[][] as Array<Array<....>> which causes inf. cycle
+    // The array methods are free generic functions, built only when called. As methods of a
+    // generic class, a signature that mentions T[][] (concat, flat) would make building
+    // Array<T> build Array<T[]>, then Array<T[][]>, ... without end.
     @sharesElements
     function concat<T>(this: T[], ...other: T[][]) {
         let count = this.length;
