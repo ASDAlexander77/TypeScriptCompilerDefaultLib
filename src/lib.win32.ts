@@ -149,3 +149,17 @@ export function time_format_locale(maxsize: index, format: string, time: long, l
 
     return s;
 }
+
+// an Error's stack (core/core.os.d.ts): the wrappers capture the return addresses and name them (wrappers/os.cpp)
+@nodrops declare function tslang_stack_capture(pcs: Opaque, max: int): int;
+@nodrops declare function tslang_stack_text(pcs: Opaque, count: int): int;
+
+export function error_stack_capture(pcs: Opaque, max: int): int
+{
+    return tslang_stack_capture(pcs, max);
+}
+
+export function error_stack_text(pcs: Opaque, count: int): int
+{
+    return tslang_stack_text(pcs, count);
+}

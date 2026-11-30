@@ -5,7 +5,11 @@ declare class Error {
     public line?: int;
     constructor(message?: string, filename?: string, line?: int);
     public name: string;
+    private stackFrames: index[];
+    private stackText?: string;
     public toString(): string;
+    public get stack(): string;
+    public set stack(value: string);
 }
 
 @owned
