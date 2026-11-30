@@ -138,3 +138,14 @@ export function time_format(maxsize: index, format: string, time: long, isUtc: b
 export function time_format_locale(maxsize: index, format: string, time: long, locale: string, isUtc: boolean): string {
     return time_format(maxsize, format, time, isUtc);
 }
+
+// an Error's stack (core/core.os.d.ts): wasm has no stack to walk, so an Error's `stack` is its first line alone
+export function error_stack_capture(pcs: Opaque, max: int): int
+{
+    return 0;
+}
+
+export function error_stack_text(pcs: Opaque, count: int): int
+{
+    return 0;
+}
