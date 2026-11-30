@@ -4,6 +4,8 @@ declare class Error {
     public filename?: string;
     public line?: int;
     constructor(message?: string, filename?: string, line?: int);
+    public name: string;
+    public toString(): string;
 }
 
 @owned
