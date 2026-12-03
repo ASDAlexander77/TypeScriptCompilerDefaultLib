@@ -1053,3 +1053,18 @@ declare namespace Temporal {
         declare function plainTimeISO(): Temporal.PlainTime;
     }
 }
+
+// JSX: see lib.ts. The default factory, __jsx_h, is in generics/lib.generics.ts.
+@owned
+declare class JsxElement {
+    public tag: string;
+    public props: any;
+    public children: any[];
+    @keeps("tag", "props", "children")
+    constructor(tag: string, props: any, children: any[]);
+    public toString(): string;
+}
+
+@owned
+@keeps("children")
+declare function __jsx_Fragment(props: null, children: any[]): JsxElement;

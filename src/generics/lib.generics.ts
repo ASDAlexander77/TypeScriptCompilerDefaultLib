@@ -4447,3 +4447,57 @@ class DisposableStack<X = int> {
         }
     }
 }
+
+// JSX's default factory: a .tsx file's `<div class="a">{x}</div>` is `h("div", { class: "a" }, x)`, and
+// where the program declares no `h` of its own the compiler calls this one (JsxElement and the fragment:
+// see lib.ts). It is not named `h` here: a program's own `h` would merge with it. A tag that is a function
+// is a component, called with the attributes and the children, `Item(props, children)`, as its parameters
+// take them: `() => ...`,
+// `(props: { name: string }) => ...` and `(props, children: any[]) => ...` are all components. What it
+// returns is the element; anything else (a string, a number, an array) becomes a fragment of it.
+// Generic, so that a component is called as it is typed and each child keeps its type until it is
+// put among the element's children. Not under -mm=own: the element keeps its children.
+function __jsx_h<T, P, C extends any[]>(tag: T, props: P, ...children: C) {
+    const items: any[] = [];
+    for (const child of children) {
+        __jsxAddChild(items, child);
+    }
+
+    if (typeof tag == "function") {
+        const component = tag as (props: P, children: any[]) => ReturnType<T>;
+        return __jsxAsElement(component(props, items));
+    }
+
+    if (typeof tag == "string") {
+        return new JsxElement(tag, props, items);
+    }
+
+    return new JsxElement("", null, items);
+}
+
+// what a component returned, as an element
+function __jsxAsElement<R>(result: R) {
+    // an instance's `typeof` is "class" here
+    if (typeof result == "class") {
+        if (result instanceof JsxElement) {
+            return result;
+        }
+    }
+
+    const items: any[] = [];
+    __jsxAddChild(items, result);
+    return new JsxElement("", null, items);
+}
+
+// a child among `items`: an array's items each, nothing of null, undefined and a boolean
+function __jsxAddChild<V>(items: any[], child: V) {
+    if (Array.isArray(child)) {
+        for (const item of child) {
+            __jsxAddChild(items, item);
+        }
+    } else if (child === null || child === undefined || typeof child == "boolean") {
+        // React leaves them out: `{cond && <b />}`
+    } else {
+        items.push(child);
+    }
+}
