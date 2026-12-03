@@ -4645,3 +4645,115 @@ export namespace Temporal {
         }
     }
 }
+
+// JSX. A .tsx file's elements are calls of `h`, the default JSX factory, unless the file names another one
+// (`/** @jsx f */`, "jsxFactory", --jsx-factory); where the program declares no `h` of its own the compiler
+// calls the library's, __jsx_h (lib.generics.ts), and `<>...</>` is __jsx_Fragment. An element is a JsxElement:
+// its tag, its attributes as written (`props`, null when it has none) and its children, flattened
+// (an array is its items) and without null, undefined and booleans (`{cond && <b />}`), as React
+// leaves them out. `toString()` (so print(e), String(e), `${e}`) is the element as HTML.
+export class JsxElement {
+    // `tag` "" is a fragment (`<>...</>`): its children alone
+    @keeps("tag", "props", "children")
+    public constructor(public tag: string, public props: any, public children: any[]) {
+    }
+
+    public toString(): string {
+        let html = "";
+        const tag = this.tag;
+        if (tag != "") {
+            html += "<" + tag;
+            // -mm=own reads no keys of an `any` (and the compiler refuses the library's factory there)
+            const props = this.props;
+            if (props != null) {
+                if (__MEMORY_MODEL__ == "own") {
+                    throw new TypeError("the attributes of a JSX element can't be read under -mm=own");
+                } else {
+                    for (const name in props) {
+                        html += __jsxAttribute(name, props[name]);
+                    }
+                }
+            }
+
+            html += ">";
+            if (__jsxIsVoid(tag)) {
+                return html;
+            }
+        }
+
+        for (const child of this.children) {
+            html += typeof child == "string" ? __jsxEscape(<string>child, false) : String(child);
+        }
+
+        if (tag != "") {
+            html += "</" + tag + ">";
+        }
+
+        return html;
+    }
+}
+
+// `<>...</>`'s tag where the program declares no `Fragment`: its children alone (a fragment has no
+// attributes: `props` is null)
+@keeps("children")
+export function __jsx_Fragment(props: null, children: any[]): JsxElement {
+    return new JsxElement("", null, children);
+}
+
+// ` name="value"`; nothing for null, undefined and false, the name alone for true. React's className
+// and htmlFor are HTML's class and for.
+function __jsxAttribute(name: string, value: any): string {
+    if (value == null || value === false) {
+        return "";
+    }
+
+    const html = name == "className" ? "class" : name == "htmlFor" ? "for" : name;
+    if (value === true) {
+        return " " + html;
+    }
+
+    return " " + html + "=\"" + __jsxEscape(String(value), true) + "\"";
+}
+
+// the elements HTML writes without an end tag
+function __jsxIsVoid(tag: string): boolean {
+    switch (tag) {
+        case "area":
+        case "base":
+        case "br":
+        case "col":
+        case "embed":
+        case "hr":
+        case "img":
+        case "input":
+        case "link":
+        case "meta":
+        case "source":
+        case "track":
+        case "wbr":
+            return true;
+    }
+
+    return false;
+}
+
+// text as HTML: & < > escaped, and " too in an attribute's value
+function __jsxEscape(text: string, attribute: boolean): string {
+    let html = "";
+    for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        if (c == 38 /* & */) {
+            html += "&amp;";
+        } else if (c == 60 /* < */) {
+            html += "&lt;";
+        } else if (c == 62 /* > */) {
+            html += "&gt;";
+        } else if (attribute && c == 34 /* " */) {
+            html += "&quot;";
+        } else {
+            html += text[i];
+        }
+    }
+
+    return html;
+}
