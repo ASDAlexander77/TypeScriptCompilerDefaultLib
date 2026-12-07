@@ -2929,6 +2929,24 @@ namespace Promise {
     }
 }
 
+// `p.then(f)`, `p.catch(f)`, `p.finally(f)` of a promise, which is its value, already settled (GitHub #1144):
+// `then` gives the value to f at once and is what f returns; a rejected promise has thrown already, so
+// `catch` has nothing to catch and is the value; `finally` runs f and is the value. Unlike JavaScript,
+// f runs at the call, before the code after it. A value's own `then` wins over these. `catch` and
+// `finally` are reserved words, no function's name: the compiler looks `p.catch` up as `__catch`.
+function then<T, R>(this: T, onFulfilled: (value: T) => R): R {
+    return onFulfilled(this);
+}
+
+function __catch<T>(this: T, onRejected: (reason: any) => void): T {
+    return this;
+}
+
+function __finally<T>(this: T, onFinally: () => void): T {
+    onFinally();
+    return this;
+}
+
 // JSON.stringify, over JsonValue (src/lib.ts, with JSON.parse). Generic: it is told what it was given by
 // the type each call is made with. An object literal's or a tuple's fields are walked by `for...in`, which
 // the compiler makes for each field of the type; a class has no such walk and goes by its `toJSON()`.
