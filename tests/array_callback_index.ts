@@ -14,5 +14,16 @@ function main() {
     assert(s == 80, "forEach");
     assert(xs.some((x, i) => i == 2 && x == 30), "some");
     assert(xs.every((x, i) => x > i + k), "every");
+    // reduce and reduceRight: the accumulator, the element, its index (GitHub #1144)
+    const ns: number[] = [10, 20, 30];
+    assert(ns.reduce((acc, x, i) => acc + x * (i + 1), 0) == 140, "reduce with index");
+    assert(ns.reduce((acc, x, i) => acc + i, 100) == 103, "reduce, the indexes from 0");
+    assert(ns.reduce((acc, x, i) => acc * 10 + i) == 1012, "reduce without initial value: indexes from 1");
+    assert(ns.reduce((acc, x) => acc + x, 0) == 60, "reduce without index");
+    assert(ns.reduceRight((acc, x, i) => acc * 10 + i, 0) == 210, "reduceRight with index");
+    const fs = new Float64Array([1, 2, 3]);
+    assert(fs.reduce((acc, x, i) => acc + x * i, 0) == 8, "typed array reduce with index");
+    const bs = new Uint8ClampedArray([1, 2, 3]);
+    assert(bs.reduce((acc, x, i) => acc + x * i, 0) == 8, "clamped typed array reduce with index");
     console.log("ALL DONE");
 }

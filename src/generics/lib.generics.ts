@@ -363,7 +363,8 @@ namespace __Array {
     // -mm=own: with no initial value the accumulator starts as an element, which has an owner: it
     // starts from a copy of it instead (@copies), when the elements are values, strings or arrays of values
     @copies
-    function reduce<T, V = T>(this: T[], func: (v: V, t: T) => V, initial?: V): V {
+    // the callback is given the element's index too, as in JavaScript (`(acc, x, i) => ...`, GitHub #1144)
+    function reduce<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
@@ -372,13 +373,13 @@ namespace __Array {
 
             if (__is<V, T>(this[0])) {
                 let result = <V>this[0];
-                for (let i = 1; i in this; i++) result = func(result, this[i]);
+                for (let i = 1; i in this; i++) result = func(result, this[i], i);
                 return result;
             }
         }
         else {
             let result = initial;
-            for (const v of this) result = func(result, v);
+            for (let i = 0; i in this; i++) result = func(result, this[i], i);
             return result;
         }
     }
@@ -386,7 +387,7 @@ namespace __Array {
     // -mm=own: with no initial value the accumulator starts as an element, which has an owner: it
     // starts from a copy of it instead (@copies), when the elements are values, strings or arrays of values
     @copies
-    function reduceRight<T, V = T>(this: T[], func: (v: V, t: T) => V, initial?: V): V {
+    function reduceRight<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
@@ -395,13 +396,13 @@ namespace __Array {
 
             if (__is<V, T>(this[0])) {
                 let result = <V>this[this.length - 1];
-                for (let i = this.length - 2; i in this; i--) result = func(result, this[i]);
+                for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
                 return result;
             }
         }
         else {
             let result = initial;
-            for (let i = this.length - 1; i in this; i--) result = func(result, this[i]);
+            for (let i = this.length - 1; i in this; i--) result = func(result, this[i], i);
             return result;
         }
     }
@@ -830,11 +831,11 @@ class Array<T> {
         return this.data.map<V>(func);
     }
 
-    public reduce<V = T>(func: (v: V, t: T) => V, initial?: V) {
+    public reduce<V = T>(func: (v: V, t: T, i: number) => V, initial?: V) {
         return this.data.reduce<V>(func, initial);
     }
 
-    public reduceRight<V = T>(func: (v: V, t: T) => V, initial?: V) {
+    public reduceRight<V = T>(func: (v: V, t: T, i: number) => V, initial?: V) {
         return this.data.reduceRight<V>(func, initial);
     }
 
@@ -1203,7 +1204,7 @@ class TypedArray<T> {
         return new TypedArray<T>(data);
     }
 
-    public reduce<V = T>(func: (v: V, t: T) => V, initial?: V): V {
+    public reduce<V = T>(func: (v: V, t: T, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.count <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -1211,18 +1212,18 @@ class TypedArray<T> {
 
             if (__is<V, T>(this[0])) {
                 let result = <V>this[0];
-                for (let i = 1; i < this.count; i++) result = func(result, this[i]);
+                for (let i = 1; i < this.count; i++) result = func(result, this[i], i);
                 return result;
             }
         }
         else {
             let result = initial;
-            for (let i = 0; i < this.count; i++) result = func(result, this[i]);
+            for (let i = 0; i < this.count; i++) result = func(result, this[i], i);
             return result;
         }
     }
 
-    public reduceRight<V = T>(func: (v: V, t: T) => V, initial?: V): V {
+    public reduceRight<V = T>(func: (v: V, t: T, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.count <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -1230,13 +1231,13 @@ class TypedArray<T> {
 
             if (__is<V, T>(this[0])) {
                 let result = <V>this[this.count - 1];
-                for (let i = this.count - 2; i >= 0; i--) result = func(result, this[i]);
+                for (let i = this.count - 2; i >= 0; i--) result = func(result, this[i], i);
                 return result;
             }
         }
         else {
             let result = initial;
-            for (let i = this.count - 1; i >= 0; i--) result = func(result, this[i]);
+            for (let i = this.count - 1; i >= 0; i--) result = func(result, this[i], i);
             return result;
         }
     }
@@ -1602,7 +1603,7 @@ class ConvertingTypedArray<S> {
         return result;
     }
 
-    public reduce<V = number>(func: (v: V, t: number) => V, initial?: V): V {
+    public reduce<V = number>(func: (v: V, t: number, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.length <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -1610,18 +1611,18 @@ class ConvertingTypedArray<S> {
 
             if (__is<V, number>(this[0])) {
                 let result = <V>this[0];
-                for (let i = 1; i < this.length; i++) result = func(result, this[i]);
+                for (let i = 1; i < this.length; i++) result = func(result, this[i], i);
                 return result;
             }
         }
         else {
             let result = initial;
-            for (let i = 0; i < this.length; i++) result = func(result, this[i]);
+            for (let i = 0; i < this.length; i++) result = func(result, this[i], i);
             return result;
         }
     }
 
-    public reduceRight<V = number>(func: (v: V, t: number) => V, initial?: V): V {
+    public reduceRight<V = number>(func: (v: V, t: number, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.length <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -1629,13 +1630,13 @@ class ConvertingTypedArray<S> {
 
             if (__is<V, number>(this[0])) {
                 let result = <V>this[this.length - 1];
-                for (let i = this.length - 2; i >= 0; i--) result = func(result, this[i]);
+                for (let i = this.length - 2; i >= 0; i--) result = func(result, this[i], i);
                 return result;
             }
         }
         else {
             let result = initial;
-            for (let i = this.length - 1; i >= 0; i--) result = func(result, this[i]);
+            for (let i = this.length - 1; i >= 0; i--) result = func(result, this[i], i);
             return result;
         }
     }
@@ -2926,6 +2927,24 @@ namespace Promise {
 
         return results;
     }
+}
+
+// `p.then(f)`, `p.catch(f)`, `p.finally(f)` of a promise, which is its value, already settled (GitHub #1144):
+// `then` gives the value to f at once and is what f returns; a rejected promise has thrown already, so
+// `catch` has nothing to catch and is the value; `finally` runs f and is the value. Unlike JavaScript,
+// f runs at the call, before the code after it. A value's own `then` wins over these. `catch` and
+// `finally` are reserved words, no function's name: the compiler looks `p.catch` up as `__catch`.
+function then<T, R>(this: T, onFulfilled: (value: T) => R): R {
+    return onFulfilled(this);
+}
+
+function __catch<T>(this: T, onRejected: (reason: any) => void): T {
+    return this;
+}
+
+function __finally<T>(this: T, onFinally: () => void): T {
+    onFinally();
+    return this;
 }
 
 // JSON.stringify, over JsonValue (src/lib.ts, with JSON.parse). Generic: it is told what it was given by
