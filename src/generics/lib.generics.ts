@@ -1036,6 +1036,9 @@ class TypedArray<T> {
         return this[index];
     }
 
+    // copyWithin, fill, reverse and sort return `this`: under -mm=own `@lends` tells their callers in another
+    // module, which can't read these bodies, that the result borrows it
+    @lends("this")
     public copyWithin(target: int, start = 0, end = this.length): TypedArray<T> {
         const to = this.__clamp(target);
         const from = this.__clamp(start);
@@ -1111,6 +1114,7 @@ class TypedArray<T> {
         return false;
     }
 
+    @lends("this")
     public fill(value: T, start = 0, end = this.length): TypedArray<T> {
         const until = this.__clamp(end);
         for (let i = this.__clamp(start); i < until; i++) this[i] = value;
@@ -1244,6 +1248,7 @@ class TypedArray<T> {
         }
     }
 
+    @lends("this")
     public reverse(): TypedArray<T> {
         for (let i = 0, j = this.count - 1; i < j; i++, j--) {
             const v = this[i];
@@ -1271,6 +1276,7 @@ class TypedArray<T> {
 
     // By value with no compare function, as in JavaScript (an Array sorts by text): NaN goes last.
     // Stable, as Array's sort is: the window's elements are sorted as an array and put back.
+    @lends("this")
     public sort(callbackfn?: (value1: T, value2: T) => int): TypedArray<T> {
         const data: T[] = [];
         data.length = this.count;
@@ -1461,6 +1467,7 @@ class ConvertingTypedArray<S> {
         return this[index];
     }
 
+    @lends("this")
     public copyWithin(target: int, start = 0, end = this.length): ConvertingTypedArray<S> {
         this.elements.copyWithin(target, start, end);
         return this;
@@ -1512,6 +1519,7 @@ class ConvertingTypedArray<S> {
     }
 
     // the value is converted once, as JavaScript does
+    @lends("this")
     public fill(value: number, start = 0, end = this.length): ConvertingTypedArray<S> {
         this.elements.fill(ConvertingTypedArray.encode<S>(value), start, end);
         return this;
@@ -1643,6 +1651,7 @@ class ConvertingTypedArray<S> {
         }
     }
 
+    @lends("this")
     public reverse(): ConvertingTypedArray<S> {
         this.elements.reverse();
         return this;
@@ -1659,6 +1668,7 @@ class ConvertingTypedArray<S> {
 
     // By value with no compare function, NaN last; stable. The values are sorted, not the kept
     // elements: a binary16's bits do not sort as its value does.
+    @lends("this")
     public sort(callbackfn?: (value1: number, value2: number) => int): ConvertingTypedArray<S> {
         const data: number[] = [];
         data.length = this.length;
