@@ -952,12 +952,14 @@ class TypedArray<T> {
 
     // Outside the window a read gives 0 and a write does nothing. JavaScript reads undefined, which a
     // T cannot hold, and drops the write. Unchecked, a subarray would reach the elements around it.
+    // Inside it the element is in the store, so it is read and written with no growth and no check
+    // for an empty array (__loadInside / __storeInside): an array's write would check its length again.
     public get(index: int): T {
         if (index < 0 || index >= this.count) {
             return <T>0;
         }
 
-        return this.store.value[this.first + index];
+        return __loadInside(this.store.value, this.first + index);
     }
 
     public set(index: int, value: T) {
@@ -965,7 +967,7 @@ class TypedArray<T> {
             return;
         }
 
-        this.store.value[this.first + index] = value;
+        __storeInside(this.store.value, this.first + index, value);
     }
 
     public get length() {
