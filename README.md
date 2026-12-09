@@ -73,6 +73,24 @@ functions become imports, which the host that runs the program implements. The c
 `tslang\test\wasm\host.mjs` is that host, for Node and browsers. There is no `gc` build, because
 the collector is not built for wasm.
 
+### Emscripten
+
+With Emscripten's `em++` and `emar` on `PATH` (`emsdk_env`), or `EMSDK` set:
+
+```
+scripts\build_emscripten.bat                 # release and debug, rc/none/own
+scripts\build_emscripten.bat release rc      # just that one
+scripts/build_emscripten.sh debug own        # the same on a Linux host
+```
+
+The output goes to `__build\defaultlib\lib\wasm32\pc\emscripten\unknown\<debug|release>\<rc|none|own>\libTypeScriptDefaultLib.a`.
+Emscripten has a C and C++ library of its own, so this is the whole library, as on Linux: `lib.ts`,
+the OS layer `src\lib.linux.ts` and the C++ wrappers built with `em++ -fwasm-exceptions`. It also
+holds the async runtime that other targets link from the compiler's `TypeScriptAsyncRuntime`:
+`src\wrappers\async_single_thread.cpp`, for a program on one thread (no pthreads). A program
+linked with `em++` or by `tslang --emit=exe -mtriple=wasm32-pc-emscripten` needs nothing else: no
+JavaScript host and no C stand-ins. `Thread.spawn` fails at run time, and `fetch` has no network.
+
 ### Android
 
 On a Windows host, with the Android NDK (tested with r30) in `ANDROID_NDK_HOME`:

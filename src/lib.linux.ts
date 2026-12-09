@@ -5,14 +5,16 @@ type errno_t = i32;
 type time_t = long; 
 
 // locale
-@nodrops declare function setlocale (category: int, locale: string): void;
+// C's results are declared (setlocale's char *, snprintf's int) though nothing reads them: wasm-ld makes a call
+// whose signature is not the definition's a trap, and this layer is Emscripten's too (GitHub #1144)
+@nodrops declare function setlocale (category: int, locale: string): Opaque;
 @nodrops declare function newlocale (category: int, locale: string, base: Opaque | null): Opaque;
 @nodrops declare function uselocale (locale: Opaque): Opaque;
 @nodrops declare function freelocale (locale: Opaque): void;
 // LC_TIME
 
 @varargs
-@nodrops declare function snprintf(out: string, n: index, format: string): void;
+@nodrops declare function snprintf(out: string, n: index, format: string): int;
 
 export function convertNumber(bufferSize: int, format: string, value: number): string
 {
@@ -24,13 +26,15 @@ export function convertNumber(bufferSize: int, format: string, value: number): s
     return s;
 }
 
-export function convertInteger(bufferSize: int, format: string, value: i32): string
+// `value: long` as core.os.d.ts declares it (wasm-ld checks the signatures); its callers' formats
+// are %d, so it is passed on as an int
+export function convertInteger(bufferSize: int, format: string, value: long): string
 {
     //return convertf(bufferSize, format, value);
     let buffer : char[] = [];
     buffer.length = bufferSize;
     const s = <string> <Opaque> Ref(buffer[0]);
-    snprintf(s, bufferSize, format, value);
+    snprintf(s, bufferSize, format, <i32>value);
     return s;
 }
 
