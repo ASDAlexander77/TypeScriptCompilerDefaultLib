@@ -14,8 +14,10 @@
 @nodrops declare function stdio_read(buffer: Opaque, count: int): int;
 @nodrops declare function stdio_write_bytes(fileNo: int, bytes: Opaque, count: int): int;
 
-// Time (in seconds)
-@nodrops declare function time(destTime: Reference<long>);
+// Time (in seconds). Declared with C's result (time_t): a wasm object of this library linked by Emscripten's
+// wasm-ld beside its libc had `time` imported returning nothing, a signature mismatch that made the Math static
+// constructor trap before main (GitHub #1144 item 2). The wasm hosts (host.mjs) return the time as a BigInt.
+@nodrops declare function time(destTime: Reference<long>): long;
 
 // String
 @nodrops declare function strtol(str: string, end: Reference<string> | null, base: int): int;
