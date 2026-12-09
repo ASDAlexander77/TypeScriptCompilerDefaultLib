@@ -806,7 +806,9 @@ static HMODULE stackModuleOf(uintptr_t pc)
 }
 #else
 #include <dlfcn.h>
+#ifndef __EMSCRIPTEN__
 #include <sys/auxv.h>
+#endif
 #include <unwind.h>
 
 struct StackCapture
@@ -851,9 +853,14 @@ static const void *stackModuleOf(uintptr_t pc)
 // executable, whose frames are the program's too
 static const void *stackOwnModule()
 {
+#ifdef __EMSCRIPTEN__
+    // a wasm program is one module
+    return nullptr;
+#else
     auto *own = stackModuleOf(reinterpret_cast<uintptr_t>(&stackModuleOf));
     auto *program = stackModuleOf(static_cast<uintptr_t>(getauxval(AT_PHDR)));
     return own == program ? nullptr : own;
+#endif
 }
 
 // the program's runtime's, when it has one: weak, so an executable whose runtime has none still links
@@ -915,6 +922,9 @@ extern "C" TSLANG_EXPORT int tslang_stack_capture(uintptr_t *pcs, int max)
 #endif
         }
     }
+#elif defined(__EMSCRIPTEN__)
+    // wasm's call stack cannot be walked from the program: an Error's stack has no frames
+    auto count = 0;
 #elif defined(_WIN32)
     // this function's own frame is not one of them
     auto count = static_cast<int>(RtlCaptureStackBackTrace(1, static_cast<DWORD>(max), reinterpret_cast<PVOID *>(pcs), nullptr));

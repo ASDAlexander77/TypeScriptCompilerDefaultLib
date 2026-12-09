@@ -1,4 +1,5 @@
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 
 #include "tslang_export.h"
@@ -16,6 +17,14 @@ extern "C" TSLANG_EXPORT void boundedCopy(void *dest, size_t destSize, const voi
 {
 #ifdef _WIN32
     memcpy_s(dest, destSize, src, count);
+#elif defined(__EMSCRIPTEN__)
+    // musl has no fortified copy
+    if (count > destSize)
+    {
+        abort();
+    }
+
+    memcpy(dest, src, count);
 #else
     __builtin___memcpy_chk(dest, src, count, destSize);
 #endif
