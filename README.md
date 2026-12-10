@@ -87,9 +87,14 @@ The output goes to `__build\defaultlib\lib\wasm32\pc\emscripten\unknown\<debug|r
 Emscripten has a C and C++ library of its own, so this is the whole library, as on Linux: `lib.ts`,
 the OS layer `src\lib.linux.ts` and the C++ wrappers built with `em++ -fwasm-exceptions`. It also
 holds the async runtime that other targets link from the compiler's `TypeScriptAsyncRuntime`:
-`src\wrappers\async_single_thread.cpp`, for a program on one thread (no pthreads). A program
+`src\wrappers\async_single_thread.cpp`, whose tasks run on the thread that started them. A program
 linked with `em++` or by `tslang --emit=exe -mtriple=wasm32-pc-emscripten` needs nothing else: no
-JavaScript host and no C stand-ins. `Thread.spawn` fails at run time, and `fetch` has no network.
+JavaScript host and no C stand-ins. `fetch` has no network.
+
+The library is built with `-pthread`, so it links either way. A program linked with `em++ -pthread`
+has threads: `Thread.spawn`, `Worker` and `Atomics.wait` work (see the compiler's `docs/wasm.md` for
+the link flags). One linked without `-pthread`, or by `tslang --emit=exe` (a standalone program has
+no JavaScript to start threads with), has none: `Thread.spawn` throws there.
 
 ### Android
 

@@ -18,8 +18,9 @@
 @rem Unlike wasm32-unknown-unknown (scripts\build_wasm.bat), whose C library is its JavaScript host's,
 @rem Emscripten has a C and C++ library of its own, so the archive is the whole library as on Linux:
 @rem lib.ts, the OS layer lib.linux.ts and the C++ wrappers, built with em++. And the async runtime,
-@rem which other targets link from TypeScriptAsyncRuntime: wrappers\async_single_thread.cpp, for a
-@rem program on one thread. A program linked with em++ (-fwasm-exceptions) or by tslang itself
+@rem which other targets link from TypeScriptAsyncRuntime: wrappers\async_single_thread.cpp, whose
+@rem tasks run on the thread that started them. Built with -pthread: a program linked with
+@rem em++ -pthread has threads (Thread.spawn, Worker), one linked without has none. A program linked with em++ (-fwasm-exceptions) or by tslang itself
 @rem (--emit=exe) needs nothing else.
 @echo off
 setlocal
@@ -83,7 +84,7 @@ if errorlevel 1 (
 
 set TSC=%TSLANG% -mtriple=%TRIPLE% %DBG% -mm=%MM% --emit=obj --export=none --nowarn --no-default-lib
 rem legacy wasm exception handling, as tslang emits it and the libraries tslang and em++ -fwasm-exceptions link
-set CXX=-std=c++17 %CXX_DBG% -fwasm-exceptions -ffunction-sections -fdata-sections
+set CXX=-std=c++17 %CXX_DBG% -pthread -fwasm-exceptions -ffunction-sections -fdata-sections
 
 rem The archive's folder, from tslang itself with the flags it compiles with below, composed the
 rem way tslang later looks it up (see tslang/include/TypeScript/Defines.h).
@@ -107,7 +108,8 @@ md "%OBJ%" "%LIB_OUT%"
 %TSC% "%ROOT%\src\lib.linux.ts" -o "%OBJ%\lib.linux.o" || exit /b 1
 %TSC% "%ROOT%\src\lib.ts" -o "%OBJ%\lib.o" || exit /b 1
 
-rem thread.cpp: Thread.spawn fails at run time (no pthreads); http_stub.cpp: no network
+rem -pthread: a program linked with em++ -pthread has threads (thread.cpp: Thread.spawn, Worker); one linked
+rem without, or by tslang --emit=exe, has none, and Thread.spawn throws there. http_stub.cpp: no network
 for %%f in (io datetime regex thread http_stub memory os async_single_thread) do (
     call "%EMXX%" %CXX% -c "%ROOT%\src\wrappers\%%f.cpp" -o "%OBJ%\%%f.o" || exit /b 1
 )
