@@ -1,5 +1,5 @@
 // The async runtime - MLIR's API, mlirAsyncRuntime*, that a program's async functions and awaits are lowered
-// to - for a program that has one thread: Emscripten without pthreads (GitHub #1144). Built into the
+// to - for a program whose async tasks run on the thread that started them: Emscripten (GitHub #1144). Built into the
 // default library for wasm32-pc-emscripten only; every other target links TypeScriptAsyncRuntime, whose
 // tasks run on a thread pool (TypeScriptCompiler: tslang/lib/AsyncRuntimeCommon.inc), and
 // wasm32-unknown-unknown takes the same functions from its JavaScript host
@@ -11,7 +11,12 @@
 // empty again by the time an await returns, and no task outlives main; what a caller of this API in C
 // leaves on it runs at exit, where the C library runs atexit handlers (a standalone program; an em++
 // program with -sEXIT_RUNTIME).
+//
+// Linked with `em++ -pthread` a program has threads (Thread.spawn, Worker): each thread has a queue of its
+// own, so an async function called on a thread runs on that thread, and its tokens and values - whose
+// counts are not atomic - stay there. Awaiting on one thread what another one completes is not supported.
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -71,7 +76,8 @@ struct Group : Object
 
 std::deque<std::function<void()>> &tasks()
 {
-    static std::deque<std::function<void()>> queue;
+    // each thread its own (see the top of the file)
+    thread_local std::deque<std::function<void()>> queue;
     return queue;
 }
 
@@ -154,10 +160,10 @@ void runAllAtExit()
 
 void schedule(std::function<void()> task)
 {
-    static bool atExitRegistered = false;
-    if (!atExitRegistered)
+    // once for the program, whichever thread schedules first; at exit it runs the exiting thread's queue
+    static std::atomic<bool> atExitRegistered{false};
+    if (!atExitRegistered.exchange(true))
     {
-        atExitRegistered = true;
         atexit(runAllAtExit);
     }
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the default library for Emscripten (wasm32-pc-emscripten) on a Linux host:
 # scripts/build_emscripten.bat's counterpart, which explains what is in it (the whole library, the
-# C++ wrappers built with em++, and a single-thread async runtime).
+# C++ wrappers built with em++ -pthread, and an async runtime whose tasks stay on their thread).
 #
 #   scripts/build_emscripten.sh [release|debug] [rc|none|own]   (default: every one)
 #
@@ -65,9 +65,10 @@ for MODE in $MODES ; do
 		$TSC "$ROOT/src/lib.ts" -o "$OBJ/lib.o" || exit 1
 
 		# legacy wasm exception handling, as tslang emits it and the libraries tslang and em++ -fwasm-exceptions link;
-		# thread.cpp: Thread.spawn fails at run time (no pthreads); http_stub.cpp: no network
+		# -pthread: a program linked with em++ -pthread has threads (thread.cpp: Thread.spawn, Worker); one linked
+		# without, or by tslang --emit=exe, has none, and Thread.spawn throws there. http_stub.cpp: no network
 		for f in io datetime regex thread http_stub memory os async_single_thread ; do
-			"$EMXX" -std=c++17 $CXX_DBG -fwasm-exceptions -ffunction-sections -fdata-sections \
+			"$EMXX" -std=c++17 $CXX_DBG -pthread -fwasm-exceptions -ffunction-sections -fdata-sections \
 				-c "$ROOT/src/wrappers/$f.cpp" -o "$OBJ/$f.o" || exit 1
 		done
 
