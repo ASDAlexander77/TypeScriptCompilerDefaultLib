@@ -3119,18 +3119,15 @@ namespace EqualityHelper {
     }
 }
 
-type MapEntry<TKey, TValue> =
-    {
-        hashCode: uint,
-        /// <summary>
-        /// 0-based index of next entry in chain: -1 means end of chain
-        /// also encodes whether this entry _itself_ is part of the free list by changing sign and subtracting 3,
-        /// so -2 means end of free list, -3 means index 0 but on free list, -4 means index 1 but on free list, etc.
-        /// </summary>
-        next: int;
-        key: TKey;     // Key of entry
-        value: TValue; // Value of entry
-    };
+/// <summary>
+/// next: 0-based index of next entry in chain: -1 means end of chain
+/// also encodes whether this entry _itself_ is part of the free list by changing sign and subtracting 3,
+/// so -2 means end of free list, -3 means index 0 but on free list, -4 means index 1 but on free list, etc.
+/// </summary>
+// a tuple, not an object type: the entries are values in the array, written in place through Ref(entries[i])
+// (an object type is a reference, TypeScriptCompiler#1205: each entry would be an object of its own, and a slot
+// the array grew by would hold none)
+type MapEntry<TKey, TValue> = [hashCode: uint, next: int, key: TKey, value: TValue];
 
 // -mm=own: keys and values are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
@@ -3521,17 +3518,15 @@ static class Map {
     }
 }
 
-type SetEntry<TValue> =
-    {
-        hashCode: uint,
-        /// <summary>
-        /// 0-based index of next entry in chain: -1 means end of chain
-        /// also encodes whether this entry _itself_ is part of the free list by changing sign and subtracting 3,
-        /// so -2 means end of free list, -3 means index 0 but on free list, -4 means index 1 but on free list, etc.
-        /// </summary>
-        next: int;
-        value: TValue; // Value of entry
-    };
+/// <summary>
+/// next: 0-based index of next entry in chain: -1 means end of chain
+/// also encodes whether this entry _itself_ is part of the free list by changing sign and subtracting 3,
+/// so -2 means end of free list, -3 means index 0 but on free list, -4 means index 1 but on free list, etc.
+/// </summary>
+// a tuple, not an object type: the entries are values in the array, written in place through Ref(entries[i])
+// (an object type is a reference, TypeScriptCompiler#1205: each entry would be an object of its own, and a slot
+// the array grew by would hold none)
+type SetEntry<TValue> = [hashCode: uint, next: int, value: TValue];
 
 // -mm=own: elements are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
