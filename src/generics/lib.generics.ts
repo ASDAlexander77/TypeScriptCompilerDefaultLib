@@ -4157,6 +4157,27 @@ namespace __Iterator
 // WeakRef<T> is the compiler's own (own spec 84), under gc, own and none. WeakMap and WeakSet stay
 // gc only: their entries keep this collector link, whose GC_* call the compiler rejects under any
 // other model. The collector clears the link.
+
+// The address an object is known by in a weak table. A value typed `object` is boxed as `any`, and
+// every conversion of an instance to `object` makes a new box (TypeScriptCompiler#1196), so its
+// address is read from the box: a class instance or an array is one pointer, an interface is its
+// vtable and then the instance. Anything else in a box (an object literal held by value, a function)
+// has no address of its own: the box is the key then, and only the same `object` value finds it.
+function __weakKeyAddress<K>(key: K): index {
+    if (__is<object, K>(key)) {
+        const box: Reference<[size: index, type: string, first: index, second: index]> = Deref(<Reference<Opaque>>Ref(key));
+        if (box.type == "class" || box.type == "array") {
+            return box.first;
+        }
+
+        if (box.type == "interface") {
+            return box.second;
+        }
+    }
+
+    return <index><Opaque>key;
+}
+
 class GcWeakLink<T extends object> {
     // The target's address complemented, as gc.h's GC_HIDE_POINTER does: a plain pointer here is
     // one the collector finds when it scans this object, and it then keeps the target alive, so
@@ -4164,8 +4185,15 @@ class GcWeakLink<T extends object> {
     private _hidden: index;
 
     constructor(target: T) {
-        this._hidden = ~(<index><Opaque>target);
-        GC_general_register_disappearing_link(<Reference<Opaque>>Ref(this._hidden), <Opaque>target);
+        const address = __weakKeyAddress(target);
+        this._hidden = ~address;
+        GC_general_register_disappearing_link(<Reference<Opaque>>Ref(this._hidden), <Opaque>address);
+    }
+
+    // whether the target is still there; for a T of `object` the only question to ask, as the
+    // address is the instance's, not a box's
+    alive(): boolean {
+        return this._hidden != 0;
     }
 
     deref(): T | undefined {
@@ -4193,7 +4221,7 @@ class WeakMapEntry<K extends object, V> {
 // so an address stays the key's for as long as it lives; one reused by a later object finds a dead
 // entry and replaces it. The values are held strongly: a value that refers to its own key keeps that
 // key alive, as the collector has no ephemerons.
-class WeakMap<K extends object, V> {
+class WeakMap<K extends object = object, V = any> {
     private table: Map<index, WeakMapEntry<K, V>>;
     // the size at which `set` next looks for dead entries; doubles with what stays, so a run of sets
     // does linear work overall
@@ -4211,7 +4239,7 @@ class WeakMap<K extends object, V> {
 
     get(key: K): V | undefined {
         const entry = this.table.get(this.hide(key));
-        if (entry == undefined || entry.ref.deref() == undefined) {
+        if (entry == undefined || !entry.ref.alive()) {
             return undefined;
         }
 
@@ -4229,7 +4257,7 @@ class WeakMap<K extends object, V> {
 
     has(key: K): boolean {
         const entry = this.table.get(this.hide(key));
-        return entry != undefined && entry.ref.deref() != undefined;
+        return entry != undefined && entry.ref.alive();
     }
 
     delete(key: K): boolean {
@@ -4239,7 +4267,7 @@ class WeakMap<K extends object, V> {
     }
 
     private hide(key: K): index {
-        return ~(<index><Opaque>key);
+        return ~__weakKeyAddress(key);
     }
 
     // Takes the entry out. Map leaves a deleted entry in its slot until the slot is used again, so
@@ -4255,7 +4283,7 @@ class WeakMap<K extends object, V> {
     private sweep() {
         const dead: index[] = [];
         for (const [hidden, entry] of this.table) {
-            if (entry.ref.deref() == undefined) {
+            if (!entry.ref.alive()) {
                 dead.push(hidden);
             }
         }
@@ -4272,7 +4300,7 @@ class WeakMap<K extends object, V> {
 }
 
 // gc only: a WeakMap with nothing to say about each key
-class WeakSet<K extends object> {
+class WeakSet<K extends object = object> {
     private keys: WeakMap<K, boolean>;
 
     constructor(values?: K[]) {
