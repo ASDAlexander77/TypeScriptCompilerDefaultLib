@@ -1,4 +1,6 @@
 #include <curl/curl.h>
+#include <dlfcn.h>
+#include <mutex>
 #include <string>
 #include <cstring>
 
@@ -14,6 +16,52 @@ struct HttpResponse
     std::string headers;
     std::string body;
 };
+
+// libcurl is loaded on the first request (GitHub #1212), not linked: every program linked libcurl and the ~30
+// libraries it needs, a fetch or not (`print("hi")` loaded 36 libraries against 6). curl.h gives the types and
+// constants only; the functions are looked up in libcurl.so.4, the name its ABI has kept since 2006. A program
+// that never fetches does not need libcurl installed; one that does gets a failed response without it.
+struct Curl
+{
+    CURL *(*easy_init)();
+    CURLcode (*easy_setopt)(CURL *, CURLoption, ...);
+    CURLcode (*easy_perform)(CURL *);
+    CURLcode (*easy_getinfo)(CURL *, CURLINFO, ...);
+    void (*easy_cleanup)(CURL *);
+    struct curl_slist *(*slist_append)(struct curl_slist *, const char *);
+    void (*slist_free_all)(struct curl_slist *);
+};
+
+static const Curl *loadCurl()
+{
+    static Curl curl;
+    static bool loaded = false;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        void *handle = dlopen("libcurl.so.4", RTLD_NOW | RTLD_LOCAL);
+        if (handle == nullptr)
+        {
+            handle = dlopen("libcurl.so", RTLD_NOW | RTLD_LOCAL);
+        }
+
+        if (handle == nullptr)
+        {
+            return;
+        }
+
+        curl.easy_init = reinterpret_cast<decltype(curl.easy_init)>(dlsym(handle, "curl_easy_init"));
+        curl.easy_setopt = reinterpret_cast<decltype(curl.easy_setopt)>(dlsym(handle, "curl_easy_setopt"));
+        curl.easy_perform = reinterpret_cast<decltype(curl.easy_perform)>(dlsym(handle, "curl_easy_perform"));
+        curl.easy_getinfo = reinterpret_cast<decltype(curl.easy_getinfo)>(dlsym(handle, "curl_easy_getinfo"));
+        curl.easy_cleanup = reinterpret_cast<decltype(curl.easy_cleanup)>(dlsym(handle, "curl_easy_cleanup"));
+        curl.slist_append = reinterpret_cast<decltype(curl.slist_append)>(dlsym(handle, "curl_slist_append"));
+        curl.slist_free_all = reinterpret_cast<decltype(curl.slist_free_all)>(dlsym(handle, "curl_slist_free_all"));
+        loaded = curl.easy_init && curl.easy_setopt && curl.easy_perform && curl.easy_getinfo && curl.easy_cleanup &&
+                 curl.slist_append && curl.slist_free_all;
+    });
+
+    return loaded ? &curl : nullptr;
+}
 
 static size_t writeBody(char *ptr, size_t size, size_t nmemb, void *userdata)
 {
@@ -33,25 +81,33 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
 {
     auto *response = new HttpResponse();
 
-    CURL *curl = curl_easy_init();
+    // no libcurl to load: a failed request, as one curl could not start
+    const Curl *lib = loadCurl();
+    if (lib == nullptr)
+    {
+        response->errorCode = CURLE_FAILED_INIT;
+        return response;
+    }
+
+    CURL *curl = lib->easy_init();
     if (curl == nullptr)
     {
         response->errorCode = -1;
         return response;
     }
 
-    curl_easy_setopt(curl, CURLOPT_URL, url);
-    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeBody);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, response);
-    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, writeHeaders);
-    curl_easy_setopt(curl, CURLOPT_HEADERDATA, response);
+    lib->easy_setopt(curl, CURLOPT_URL, url);
+    lib->easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
+    lib->easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    lib->easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeBody);
+    lib->easy_setopt(curl, CURLOPT_WRITEDATA, response);
+    lib->easy_setopt(curl, CURLOPT_HEADERFUNCTION, writeHeaders);
+    lib->easy_setopt(curl, CURLOPT_HEADERDATA, response);
 
     if (bodyLength > 0)
     {
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)bodyLength);
+        lib->easy_setopt(curl, CURLOPT_POSTFIELDS, body);
+        lib->easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)bodyLength);
     }
 
     struct curl_slist *headerList = nullptr;
@@ -65,19 +121,19 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
             if (next == std::string::npos)
                 next = headerStr.size();
             if (next > pos)
-                headerList = curl_slist_append(headerList, headerStr.substr(pos, next - pos).c_str());
+                headerList = lib->slist_append(headerList, headerStr.substr(pos, next - pos).c_str());
             pos = next + 2;
         }
 
         if (headerList != nullptr)
-            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+            lib->easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
     }
 
-    CURLcode res = curl_easy_perform(curl);
+    CURLcode res = lib->easy_perform(curl);
     if (res == CURLE_OK)
     {
         long statusCode = 0;
-        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusCode);
+        lib->easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusCode);
         response->statusCode = (int)statusCode;
         response->success = true;
     }
@@ -87,8 +143,8 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
     }
 
     if (headerList != nullptr)
-        curl_slist_free_all(headerList);
-    curl_easy_cleanup(curl);
+        lib->slist_free_all(headerList);
+    lib->easy_cleanup(curl);
 
     return response;
 }

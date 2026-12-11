@@ -98,13 +98,14 @@ $BIN_PATH/$TOOL_NAME $DBG_OPTS $MM_OPT --emit=obj --export=none --nowarn --no-de
 $ARC rcs $OUTPUT/$LIB_OUT/libTypeScriptDefaultLibCore.a $OUTPUT/$LIB_OUT/lib.o $OUTPUT/$LIB_OUT/lib.linux.o $OUTPUT/$LIB_OUT/io.o $OUTPUT/$LIB_OUT/datetime.o $OUTPUT/$LIB_OUT/regex.o $OUTPUT/$LIB_OUT/thread.o $OUTPUT/$LIB_OUT/http_linux.o $OUTPUT/$LIB_OUT/memory.o $OUTPUT/$LIB_OUT/os.o
 
 # A static archive cannot record its own dependencies on ELF (there is no ld.bfd equivalent of
-# the `#pragma comment(lib, ...)` http.cpp uses on Windows), so programs linking
-# -lTypeScriptDefaultLib failed with undefined curl_* references. libTypeScriptDefaultLib.a is
-# therefore a GNU linker script (as glibc's libc.so is) that pulls in the real archive plus the
-# system libraries it needs. The compiler keeps passing -lTypeScriptDefaultLib unchanged.
+# the `#pragma comment(lib, ...)` http.cpp uses on Windows), so libTypeScriptDefaultLib.a is a
+# GNU linker script (as glibc's libc.so is) that pulls in the real archive plus the system
+# libraries it needs. The compiler keeps passing -lTypeScriptDefaultLib unchanged. libcurl is not
+# one of them: http_linux.cpp loads it with dlopen on the first request (GitHub #1212), which
+# needs libdl on a glibc older than 2.34.
 cat > $OUTPUT/$LIB_OUT/libTypeScriptDefaultLib.a <<EOF
 /* GNU ld script: TypeScriptDefaultLib and its external dependencies */
-INPUT(-lTypeScriptDefaultLibCore -lcurl)
+INPUT(-lTypeScriptDefaultLibCore -ldl)
 EOF
 
 # Build DLL
@@ -113,7 +114,7 @@ EOF
 # undefined on purpose: they must bind to the one collector already in the process
 # (libTypeScriptRuntime.so under the JIT, libgc.a in an exe); linking libgc.a in here would
 # give the library a second, separate heap.
-g++ -shared $DBG_GCC $OUTPUT/$LIB_OUT/lib.o $OUTPUT/$LIB_OUT/lib.linux.o $OUTPUT/$LIB_OUT/io.o $OUTPUT/$LIB_OUT/datetime.o $OUTPUT/$LIB_OUT/regex.o $OUTPUT/$LIB_OUT/thread.o $OUTPUT/$LIB_OUT/http_linux.o $OUTPUT/$LIB_OUT/memory.o $OUTPUT/$LIB_OUT/os.o -lcurl -lm -o $OUTPUT/$DLL_OUT/libTypeScriptDefaultLib.so
+g++ -shared $DBG_GCC $OUTPUT/$LIB_OUT/lib.o $OUTPUT/$LIB_OUT/lib.linux.o $OUTPUT/$LIB_OUT/io.o $OUTPUT/$LIB_OUT/datetime.o $OUTPUT/$LIB_OUT/regex.o $OUTPUT/$LIB_OUT/thread.o $OUTPUT/$LIB_OUT/http_linux.o $OUTPUT/$LIB_OUT/memory.o $OUTPUT/$LIB_OUT/os.o -ldl -lm -o $OUTPUT/$DLL_OUT/libTypeScriptDefaultLib.so
 
 # Copy
 # Stage into a single shared defaultlib tree with per-target, per-build and per-model subfolders
