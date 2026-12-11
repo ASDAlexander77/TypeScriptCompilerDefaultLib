@@ -71,13 +71,15 @@ Native networking lives in `src/wrappers/`:
 - **Windows** (`http.cpp`): uses WinHTTP. Strings are converted UTF-8 ↔ UTF-16 at the
   WinHTTP boundary only; everywhere else in the runtime, strings are narrow/UTF-8
   (see `lib.win32.ts`'s CRT bindings for the established convention).
-- **Linux** (`http_linux.cpp`): uses libcurl (`-lcurl`).
+- **Linux** (`http_linux.cpp`): uses libcurl, loaded with `dlopen` (`libcurl.so.4`) on the first
+  request, not linked (TypeScriptCompiler#1212): a program that never fetches doesn't depend on
+  libcurl. Building the library needs curl's headers (`libcurl4-openssl-dev`).
 - **Android** (`http_stub.cpp`): libcurl is not part of the platform, so every request
   fails and `fetch()` throws.
 
 A request that fails throws `fetch failed with error <code>`, the code being the
 platform's own: a WinHTTP error (`GetLastError()`) on Windows, a `CURLcode` on Linux (-1 when
-curl could not start), -1 on Android.
+curl could not start, 2 (`CURLE_FAILED_INIT`) when libcurl can't be loaded), -1 on Android.
 
 All three expose the same `extern "C"` surface (declared in `src/native/lib.native.d.ts`):
 `http_request`, `http_response_success`, `http_response_error_code`,

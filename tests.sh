@@ -75,8 +75,8 @@ function test_script() {
     fi
 
     if [ "$mode" == "compile" ]; then
-        # apt install ninja-build libcurl4-openssl-dev
-        # and -lcurl will be included in compile process in tslang
+        # apt install ninja-build libcurl4-openssl-dev (curl's headers, for the library's build; libcurl
+        # itself is loaded by the program on its first fetch)
         compile_output=$( "$TOOL_PATH/$TOOL" $DBG $OPTIONS --shared-libs="$RUNTIME" --emit=exe "$SRC/tests/$test.ts" 2>&1 )
         compile_code=$?
 
