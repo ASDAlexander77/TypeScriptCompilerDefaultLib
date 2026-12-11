@@ -51,6 +51,8 @@ declare namespace __Number {
     function toPrecision(this: number, precision?: int): string;
 
     function toString(this: number, radix?: int): string;
+
+    function toLocaleString(this: number, locales?: string | string[], options?: ToLocaleStringOptions): string;
 }
 
 @final
@@ -109,6 +111,8 @@ declare class Number {
     toPrecision(precision?: int): string;
 
     toString(radix?: int): string;
+
+    toLocaleString(locales?: string | string[], options?: ToLocaleStringOptions): string;
 
     valueOf(): number;
 }

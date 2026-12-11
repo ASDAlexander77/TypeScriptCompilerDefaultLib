@@ -134,6 +134,12 @@ namespace __Number {
         const sign = negative ? "-" : "";
         return fractionPart.length > 0 ? sign + integerPart + "." + fractionPart : sign + integerPart;
     }
+
+    // The locale and its options are taken, as JavaScript takes them, but not applied: there is no locale
+    // data, so it is the text toString gives (`(12).toLocaleString()` is "12"), as for arrays (GitHub #1203).
+    export function toLocaleString(this: number, locales?: string | string[], options?: ToLocaleStringOptions) {
+        return <string>this;
+    }
 }
 
 @final
@@ -209,6 +215,10 @@ export class Number {
 
     public toString(radix = 10) {
         return this.value.toString(radix);
+    }
+
+    public toLocaleString(locales?: string | string[], options?: ToLocaleStringOptions) {
+        return this.value.toLocaleString(locales, options);
     }
 
     public valueOf() {
