@@ -3105,6 +3105,14 @@ namespace HashHelpers {
             return hashCodeAny(key);
         }
 
+        // a key typed `object` is a box, as `any` is, and each conversion of an instance to `object`
+        // makes a new one: hashed by its address, a key was never found again (TypeScriptCompiler#1256).
+        // Hashed as an `any` by what the box holds - the instance's pointer - the same instance gives
+        // the same hash; `==` compares what the boxes hold too
+        if (__is<object, K>(key)) {
+            return hashCodeAny(<any>key);
+        }
+
         return hashCodeGeneral(key);
     }
 }
