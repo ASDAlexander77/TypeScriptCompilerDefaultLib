@@ -3101,7 +3101,12 @@ namespace HashHelpers {
             return hashCodeString(<string>key);
         }
 
-        if (__is_any(key)) {
+        // a key typed `object` is a box, as `any` is, and each conversion of an instance to `object`
+        // makes a new one: hashed by its address, a key was never found again (TypeScriptCompiler#1256).
+        // Hashed as an `any` by what the box holds - the instance's pointer - the same instance gives
+        // the same hash; `==` compares what the boxes hold too. One call for both: under -mm=own a
+        // second call given an `any` key is a second keep of the parameter, which own refuses
+        if (__is_any(key) || __is<object, K>(key)) {
             return hashCodeAny(key);
         }
 
