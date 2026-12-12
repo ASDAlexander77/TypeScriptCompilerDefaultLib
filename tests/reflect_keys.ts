@@ -26,14 +26,16 @@ interface Named {
 }
 
 function main() {
-    // an object literal: read, but not written, since `any` holds a copy of it
+    // an object literal: read; written where the literal is an object `any` holds (object-literal references,
+    // TypeScriptCompiler#1205), not where `any` holds a copy of it (a compiler before them)
     const o = { a: 1, b: "two" };
     assert(<number>Reflect.get(o, "a") == 1, "get of a literal");
     assert(<string>Reflect.get(o, "b") == "two", "get of a literal's string");
     assert(typeof Reflect.get(o, "c") == "undefined", "get of a missing key");
     assert(Reflect.has(o, "a") && !Reflect.has(o, "c"), "has of a literal");
     assert(Reflect.ownKeys(o).join(",") == "a,b", "ownKeys of a literal");
-    assert(!Reflect.set(o, "a", 5) && o.a == 1, "set of a literal is false");
+    const wrote = Reflect.set(o, "a", 5);
+    assert(wrote ? o.a == 5 : o.a == 1, "set of a literal writes it, or is false");
 
     // a class: public fields, accessors and methods; a protected field is not seen
     const p = new Point(3, 4);
