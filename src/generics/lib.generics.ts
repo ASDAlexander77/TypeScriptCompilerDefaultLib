@@ -458,10 +458,13 @@ namespace __Array {
     // default is one nothing knows - so a call of it with two elements would be a use of them after
     // it may release them.
     //
+    // The comparison returns a number, as in JavaScript: its sign orders the two, and a fraction
+    // (b - a of 0.3 and 0.2) is not 0. An int comparison is taken too, its result a number.
+    //
     // A merge sort of the elements' positions, then the elements exchanged into that order: about
     // n log n comparisons where a selection sort made n * n, and stable, as JavaScript's sort is.
     // The elements themselves only ever change places (an exchange, as in reverse).
-    function mergeSort<T>(a: T[], compare: (value1: T, value2: T) => int) {
+    function mergeSort<T>(a: T[], compare: (value1: T, value2: T) => number) {
         const len: int = a.length;
         let order: int[] = [];
         order.length = len;
@@ -525,7 +528,7 @@ namespace __Array {
         }
     }
 
-    function sort<T>(this: T[], callbackfn?: (value1: T, value2: T) => int): T[] {
+    function sort<T>(this: T[], callbackfn?: (value1: T, value2: T) => number): T[] {
         if (this.length <= 0) {
             return this;
         }
@@ -558,7 +561,7 @@ namespace __Array {
     }
 
     @sharesElements
-    function toSorted<T>(this: T[], callbackfn?: (value1: T, value2: T) => int): T[] {
+    function toSorted<T>(this: T[], callbackfn?: (value1: T, value2: T) => number): T[] {
         let newArray = this.slice();
         newArray.sort(callbackfn);
         return newArray;
@@ -852,7 +855,7 @@ class Array<T> {
         return this.data.some(func);
     }
 
-    public sort(callbackfn?: (value1: T, value2: T) => int): T[] {
+    public sort(callbackfn?: (value1: T, value2: T) => number): T[] {
         return this.data.sort(callbackfn);
     }
 
@@ -868,7 +871,7 @@ class Array<T> {
     }
 
     @sharesElements
-    public toSorted(callbackfn?: (value1: T, value2: T) => int): T[] {
+    public toSorted(callbackfn?: (value1: T, value2: T) => number): T[] {
         return this.data.toSorted(callbackfn);
     }
 
@@ -1277,7 +1280,7 @@ class TypedArray<T> {
     // By value with no compare function, as in JavaScript (an Array sorts by text): NaN goes last.
     // Stable, as Array's sort is: the window's elements are sorted as an array and put back.
     @lends("this")
-    public sort(callbackfn?: (value1: T, value2: T) => int): TypedArray<T> {
+    public sort(callbackfn?: (value1: T, value2: T) => number): TypedArray<T> {
         const data: T[] = [];
         data.length = this.count;
         for (let i = 0; i < this.count; i++) data[i] = this[i];
@@ -1302,7 +1305,7 @@ class TypedArray<T> {
         return this.slice().reverse();
     }
 
-    public toSorted(callbackfn?: (value1: T, value2: T) => int): TypedArray<T> {
+    public toSorted(callbackfn?: (value1: T, value2: T) => number): TypedArray<T> {
         return this.slice().sort(callbackfn);
     }
 
@@ -1669,7 +1672,7 @@ class ConvertingTypedArray<S> {
     // By value with no compare function, NaN last; stable. The values are sorted, not the kept
     // elements: a binary16's bits do not sort as its value does.
     @lends("this")
-    public sort(callbackfn?: (value1: number, value2: number) => int): ConvertingTypedArray<S> {
+    public sort(callbackfn?: (value1: number, value2: number) => number): ConvertingTypedArray<S> {
         const data: number[] = [];
         data.length = this.length;
         for (let i = 0; i < this.length; i++) data[i] = this[i];
@@ -1693,7 +1696,7 @@ class ConvertingTypedArray<S> {
         return this.slice().reverse();
     }
 
-    public toSorted(callbackfn?: (value1: number, value2: number) => int): ConvertingTypedArray<S> {
+    public toSorted(callbackfn?: (value1: number, value2: number) => number): ConvertingTypedArray<S> {
         return this.slice().sort(callbackfn);
     }
 
