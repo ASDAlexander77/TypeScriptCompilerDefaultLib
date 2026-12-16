@@ -16,6 +16,9 @@ type time_t = long;
 @varargs
 @nodrops declare function snprintf(out: string, n: index, format: string): int;
 
+// The functions below are used by the names core/core.os.d.ts declares: @dllname keeps them, where an exported name
+// otherwise carries its module (TypeScriptCompiler #1577).
+@dllname("convertNumber")
 export function convertNumber(bufferSize: int, format: string, value: number): string
 {
     //return convertf(bufferSize, format, value);
@@ -28,6 +31,7 @@ export function convertNumber(bufferSize: int, format: string, value: number): s
 
 // `value: long` as core.os.d.ts declares it (wasm-ld checks the signatures); its callers' formats
 // are %d, so it is passed on as an int
+@dllname("convertInteger")
 export function convertInteger(bufferSize: int, format: string, value: long): string
 {
     //return convertf(bufferSize, format, value);
@@ -41,6 +45,7 @@ export function convertInteger(bufferSize: int, format: string, value: long): st
 
 // Date & Time
 @nodrops declare function tzset();
+@dllname("init_time")
 export function init_time() {
     tzset();
 }
@@ -49,6 +54,7 @@ type timeval = [tv_sec: i64, tv_usec: i32];
 @nodrops declare function timespec_get(tv: Reference<timeval>, base: int): int;
 
 const TIME_UTC = 1;
+@dllname("getMilliseconds")
 export function getMilliseconds(): i64 {
     let timestamp: timeval = [0, 0];
     const retBase = timespec_get(Ref(timestamp), TIME_UTC);
@@ -65,6 +71,7 @@ type tm = [tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32, tm
 type c_tm = [tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32, tm_year: i32, tm_wday: i32, tm_yday: i32, tm_isdst: i32, tm_gmtoff: index, tm_zone: index];
 
 @nodrops declare function timegm(tv: Reference<c_tm>): long;
+@dllname("makegmtime")
 export function makegmtime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64 {
     let tm1: c_tm = [seconds, minutes, hour, day, month, year, 0, 0, 0, 0, 0];
     const sec = timegm(Ref(tm1));
@@ -78,6 +85,7 @@ export function makegmtime(year: i32, month: i32, day: i32, hour: i32, minutes: 
 }
 
 @nodrops declare function mktime(tv: Reference<c_tm>): long;
+@dllname("maketime")
 export function maketime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64 {
     // tm_isdst -1: a local time is in daylight saving time or not as the date says (0 would read
     // a summer date as standard time, an hour off)
@@ -112,21 +120,25 @@ function to_tm(t: c_tm): tm {
 
 // Not named gmtime / localtime: under the JIT the library is a shared object, and its calls to an
 // exported name go to the first definition loaded - libc's gmtime(const time_t *), already there.
+@dllname("gmtime_tm")
 export function gmtime_tm(time: long): tm {
     return to_tm(c_time(time, true));
 }
 
+@dllname("localtime_tm")
 export function localtime_tm(time: long): tm {
     return to_tm(c_time(time, false));
 }
 
 declare const timezone: int;
+@dllname("gettimezone")
 export function gettimezone(): i32 {
     return timezone;
 }
 
 // returns `buffer`: a pointer, not copied
 @nodrops declare function ctime_r(time: Reference<time_t>, buffer: string): Opaque;
+@dllname("timestamp_to_string")
 export function timestamp_to_string(maxsize: index, time: long): string {
     let timeInSec: time_t = time / 1000;
     let buffer : char[] = [];
@@ -137,6 +149,7 @@ export function timestamp_to_string(maxsize: index, time: long): string {
 }
 
 @nodrops declare function asctime_r(time: Reference<c_tm>, buffer: string): Opaque;
+@dllname("time_to_string")
 export function time_to_string(maxsize: index, time: long, isUtc: boolean): string {
     let tm = c_time(time, isUtc);
 
@@ -148,6 +161,7 @@ export function time_to_string(maxsize: index, time: long, isUtc: boolean): stri
 }
 
 @nodrops declare function strftime(out: string, maxsize: index, format: string, tm: Reference<c_tm>): index;
+@dllname("time_format")
 export function time_format(maxsize: index, format: string, time: long, isUtc: boolean): string {
     let tm = c_time(time, isUtc);
 
@@ -159,6 +173,7 @@ export function time_format(maxsize: index, format: string, time: long, isUtc: b
 }
 
 @nodrops declare function strftime_l(out: string, maxsize: index, format: string, tm: Reference<c_tm>, locale: Opaque): index;
+@dllname("time_format_locale")
 export function time_format_locale(maxsize: index, format: string, time: long, locale: string, isUtc: boolean): string {
     let tm = c_time(time, isUtc);
 
@@ -181,11 +196,13 @@ export function time_format_locale(maxsize: index, format: string, time: long, l
 @nodrops declare function tslang_stack_capture(pcs: Opaque, max: int): int;
 @nodrops declare function tslang_stack_text(pcs: Opaque, count: int): int;
 
+@dllname("error_stack_capture")
 export function error_stack_capture(pcs: Opaque, max: int): int
 {
     return tslang_stack_capture(pcs, max);
 }
 
+@dllname("error_stack_text")
 export function error_stack_text(pcs: Opaque, count: int): int
 {
     return tslang_stack_text(pcs, count);
