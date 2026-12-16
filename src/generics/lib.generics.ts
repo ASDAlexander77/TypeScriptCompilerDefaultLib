@@ -3114,10 +3114,15 @@ namespace JSON {
             spacing = indent(<S>space);
         }
 
-        if (__fits<string, __KnownType<T>>("")) {
+        if (__MEMORY_MODEL__ == "own") {
+            // (which reads no `any` by key: the compiler says so)
             return toValue(value).stringify(spacing);
         } else {
-            return anyToValue(<any>value).stringify(spacing);
+            if (__fits<string, __KnownType<T>>("")) {
+                return toValue(value).stringify(spacing);
+            } else {
+                return anyToValue(<any>value).stringify(spacing);
+            }
         }
     }
 }
