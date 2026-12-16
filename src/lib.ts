@@ -1237,29 +1237,34 @@ namespace __String {
         }
         else if (typeof separator == "string")
         {
+            let result: string[] = [];
             if (separator == "")
             {
                 // split every char;
-                let result: string[] = [];
-                for (const v of this) result.push(v);
+                for (const v of this)
+                {
+                    if (limit != undefined && limit > 0 && result.length >= limit) break;
+                    result.push(v);
+                }
+
                 return result;
             }
 
+            // a piece before every separator and one after the last, empty ones too (`"a,".split(",")` is two, and `""` one);
+            // a negative limit is no limit, as in JavaScript
             let pos = 0;
-            let result: string[] = [];
-            const len = this.length;
-            while (pos < len) {
+            while (true) {
                 const matchPos = this.indexOf(separator, pos);
                 if (matchPos === -1) {
                     result.push(this.substring(pos));
                     break;
                 }
-                
+
                 result.push(this.substring(pos, matchPos));
-                if (limit != undefined && limit >= result.length) {
+                if (limit != undefined && limit > 0 && result.length >= limit) {
                     break;
                 }
-                
+
                 pos = matchPos + separator.length;
             }
 
