@@ -199,8 +199,8 @@ namespace __Array {
 
     // A callback takes the element and its index, as JavaScript gives them; one that takes the element only
     // is given as one taking both (the compiler's fewer-parameters thunk).
-    function every<T>(this: T[], func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (!func(this[i], i)) return false;
+    function every<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
+        for (let i = 0; i < this.length; i++) if (!func(this[i], i, this)) return false;
         return true;
     }
 
@@ -235,44 +235,44 @@ namespace __Array {
     }
 
     @sharesElements
-    function filter<T>(this: T[], func: (v: T, i: number) => boolean) {
+    function filter<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
         let result: T[] = [];
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) result.push(this[i]);
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) result.push(this[i]);
         return result;
     }
 
     @sharesElements
-    function* filter2<T>(this: T[], func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) yield this[i];
+    function* filter2<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) yield this[i];
     }
 
-    function find<T>(this: T[], func: (v: T, i: number) => boolean): T | undefined {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return this[i];
+    function find<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean): T | undefined {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    function findIndex<T>(this: T[], func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return i;
+    function findIndex<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return i;
         return -1;
     }
 
     // undefined when there is none, as find gives: it gave -1, which is findLastIndex's answer
-    function findLast<T>(this: T[], func: (v: T, i: number) => boolean): T | undefined {
-        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i)) return this[i];
+    function findLast<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean): T | undefined {
+        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    function findLastIndex<T>(this: T[], func: (v: T, i: number) => boolean) {
+    function findLastIndex<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
         for (let i = this.length - 1; i >= 0; i--) {
             const v = this[i];
-            if (func(v, i)) return i;
+            if (func(v, i, this)) return i;
         }
 
         return -1;
     }
 
-    function forEach<T>(this: T[], func: (v: T, i: number) => void) {
-        for (let i = 0; i < this.length; i++) func(this[i], i);
+    function forEach<T>(this: T[], func: (v: T, i: number, array: T[]) => void) {
+        for (let i = 0; i < this.length; i++) func(this[i], i, this);
     }
 
     function includes<T>(this: T[], searchElement: T, fromIndex = 0) {
@@ -359,10 +359,10 @@ namespace __Array {
         return -1;
     }
 
-    function map<T, V>(this: T[], func: (v: T, i: number) => V) {
+    function map<T, V>(this: T[], func: (v: T, i: number, array: T[]) => V) {
         let result: V[] = [];
         result.length = this.length;
-        for (let i = 0; i in this; i++) result[i] = func(this[i], i);
+        for (let i = 0; i in this; i++) result[i] = func(this[i], i, this);
         return result;
     }
 
@@ -454,8 +454,8 @@ namespace __Array {
         return newArray;
     }
 
-    function some<T>(this: T[], func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return true;
+    function some<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return true;
         return false;
     }
 
@@ -611,12 +611,12 @@ namespace __Array {
 
     // map, then flat: each element becomes the elements of the array `func` gives for it
     @sharesElements
-    function flatMap<T, V>(this: T[], func: (v: T, i: number) => V[]): V[] {
+    function flatMap<T, V>(this: T[], func: (v: T, i: number, array: T[]) => V[]): V[] {
         const result: V[] = [];
         for (let i = 0; i < this.length; i++) {
             // read, as flat reads: func may give an array it holds on to (the same one for every
             // element, a row of a table), so nothing is moved out of it
-            const mapped = func(this[i], i);
+            const mapped = func(this[i], i, this);
             for (const v of mapped) result.push(v);
         }
 
@@ -775,7 +775,7 @@ class Array<T> {
         return this.join();
     }
 
-    public every(func: (v: T, i: number) => boolean) {
+    public every(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.every(func);
     }
 
@@ -785,33 +785,33 @@ class Array<T> {
     }
 
     @sharesElements
-    public filter(func: (v: T, i: number) => boolean) {
+    public filter(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.filter(func);
     }
 
     @borrows("this", "func")
     @sharesElements
-    public filter2(func: (v: T, i: number) => boolean) {
+    public filter2(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.filter2(func);
     }
 
-    public find(func: (v: T, i: number) => boolean) {
+    public find(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.find(func);
     }
 
-    public findIndex(func: (v: T, i: number) => boolean) {
+    public findIndex(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.findIndex(func);
     }
 
-    public findLast(func: (v: T, i: number) => boolean) {
+    public findLast(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.findLast(func);
     }
 
-    public findLastIndex(func: (v: T, i: number) => boolean) {
+    public findLastIndex(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.findLastIndex(func);
     }
 
-    public forEach(func: (v: T, i: number) => void) {
+    public forEach(func: (v: T, i: number, array: T[]) => void) {
         this.data.forEach(func);
     }
 
@@ -836,7 +836,7 @@ class Array<T> {
         return this.data.lastIndexOf(searchElement, fromIndex);
     }
 
-    public map<V>(func: (v: T, i: number) => V) {
+    public map<V>(func: (v: T, i: number, array: T[]) => V) {
         return this.data.map<V>(func);
     }
 
@@ -857,7 +857,7 @@ class Array<T> {
         return this.data.slice(start, end);
     }
 
-    public some(func: (v: T, i: number) => boolean) {
+    public some(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.some(func);
     }
 
@@ -893,7 +893,7 @@ class Array<T> {
     }
 
     @sharesElements
-    public flatMap<V>(func: (v: T, i: number) => V[]): V[] {
+    public flatMap<V>(func: (v: T, i: number, array: T[]) => V[]): V[] {
         return this.data.flatMap<V>(func);
     }
 
@@ -1117,13 +1117,13 @@ class TypedArray<T> {
         }
     }
 
-    public every(func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.count; i++) if (!func(this[i], i)) return false;
+    public every(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+        for (let i = 0; i < this.count; i++) if (!func(this[i], i, this)) return false;
         return true;
     }
 
-    public some(func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.count; i++) if (func(this[i], i)) return true;
+    public some(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+        for (let i = 0; i < this.count; i++) if (func(this[i], i, this)) return true;
         return false;
     }
 
@@ -1134,38 +1134,38 @@ class TypedArray<T> {
         return this;
     }
 
-    public filter(func: (v: T, i: number) => boolean): TypedArray<T> {
+    public filter(func: (v: T, i: number, array: TypedArray<T>) => boolean): TypedArray<T> {
         const data: T[] = [];
         for (let i = 0; i < this.count; i++) {
             const v = this[i];
-            if (func(v, i)) data.push(v);
+            if (func(v, i, this)) data.push(v);
         }
 
         return new TypedArray<T>(data);
     }
 
-    public find(func: (v: T, i: number) => boolean): T | undefined {
-        for (let i = 0; i < this.count; i++) if (func(this[i], i)) return this[i];
+    public find(func: (v: T, i: number, array: TypedArray<T>) => boolean): T | undefined {
+        for (let i = 0; i < this.count; i++) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findIndex(func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.count; i++) if (func(this[i], i)) return i;
+    public findIndex(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+        for (let i = 0; i < this.count; i++) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public findLast(func: (v: T, i: number) => boolean): T | undefined {
-        for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i)) return this[i];
+    public findLast(func: (v: T, i: number, array: TypedArray<T>) => boolean): T | undefined {
+        for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findLastIndex(func: (v: T, i: number) => boolean) {
-        for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i)) return i;
+    public findLastIndex(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+        for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public forEach(func: (v: T, i: number) => void) {
-        for (let i = 0; i < this.count; i++) func(this[i], i);
+    public forEach(func: (v: T, i: number, array: TypedArray<T>) => void) {
+        for (let i = 0; i < this.count; i++) func(this[i], i, this);
     }
 
     // SameValueZero, as in JavaScript: NaN is found, where indexOf does not find it
@@ -1216,10 +1216,10 @@ class TypedArray<T> {
     }
 
     // a TypedArray of the same kind, as in JavaScript: each result is stored as a T
-    public map(func: (v: T, i: number) => T): TypedArray<T> {
+    public map(func: (v: T, i: number, array: TypedArray<T>) => T): TypedArray<T> {
         const data: T[] = [];
         data.length = this.count;
-        for (let i = 0; i < this.count; i++) data[i] = func(this[i], i);
+        for (let i = 0; i < this.count; i++) data[i] = func(this[i], i, this);
         return new TypedArray<T>(data);
     }
 
@@ -1523,13 +1523,13 @@ class ConvertingTypedArray<S> {
         }
     }
 
-    public every(func: (v: number, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (!func(this[i], i)) return false;
+    public every(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean) {
+        for (let i = 0; i < this.length; i++) if (!func(this[i], i, this)) return false;
         return true;
     }
 
-    public some(func: (v: number, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return true;
+    public some(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return true;
         return false;
     }
 
@@ -1540,38 +1540,38 @@ class ConvertingTypedArray<S> {
         return this;
     }
 
-    public filter(func: (v: number, i: number) => boolean): ConvertingTypedArray<S> {
+    public filter(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean): ConvertingTypedArray<S> {
         const data: number[] = [];
         for (let i = 0; i < this.length; i++) {
             const v = this[i];
-            if (func(v, i)) data.push(v);
+            if (func(v, i, this)) data.push(v);
         }
 
         return new ConvertingTypedArray<S>(data);
     }
 
-    public find(func: (v: number, i: number) => boolean): number | undefined {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return this[i];
+    public find(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean): number | undefined {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findIndex(func: (v: number, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return i;
+    public findIndex(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public findLast(func: (v: number, i: number) => boolean): number | undefined {
-        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i)) return this[i];
+    public findLast(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean): number | undefined {
+        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findLastIndex(func: (v: number, i: number) => boolean) {
-        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i)) return i;
+    public findLastIndex(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean) {
+        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public forEach(func: (v: number, i: number) => void) {
-        for (let i = 0; i < this.length; i++) func(this[i], i);
+    public forEach(func: (v: number, i: number, array: ConvertingTypedArray<S>) => void) {
+        for (let i = 0; i < this.length; i++) func(this[i], i, this);
     }
 
     // SameValueZero: NaN is found, where indexOf does not find it
@@ -1622,9 +1622,9 @@ class ConvertingTypedArray<S> {
     }
 
     // each result is converted as a write is: a Uint8ClampedArray's map clamps
-    public map(func: (v: number, i: number) => number): ConvertingTypedArray<S> {
+    public map(func: (v: number, i: number, array: ConvertingTypedArray<S>) => number): ConvertingTypedArray<S> {
         const result = new ConvertingTypedArray<S>(this.length);
-        for (let i = 0; i < this.length; i++) result[i] = func(this[i], i);
+        for (let i = 0; i < this.length; i++) result[i] = func(this[i], i, this);
         return result;
     }
 
@@ -3670,10 +3670,11 @@ class Set<V = any> {
         return this.iter();
     }
 
-    forEach(f: (value: V, map: Set<V>) => void) {
+    // the value twice, as JavaScript gives it: a Map's callback takes (value, key, map)
+    forEach(f: (value: V, value2: V, set: Set<V>) => void) {
         for (let i = 0; i < this.count; i++) {
             if (this._entries[i].next >= -1) {
-                f(this._entries[i].value, this);
+                f(this._entries[i].value, this._entries[i].value, this);
             }
         }
     }
