@@ -8,5 +8,5 @@ function main() {
     assert("abc".split("", 2).join() == "a,b", "characters");
     assert("a,".split(",").length == 2 && "a,".split(",")[1] == "", "an empty piece last");
     assert(",".split(",").length == 2 && "".split(",").length == 1 && "".split("").length == 0, "empty pieces");
-    print("done.");
+    print('ALL DONE');
 }
