@@ -559,6 +559,11 @@ export class MatchResults
         return regexp_match_results_size(this.match);
     }
 
+    // where the match starts, counted from where the search did
+    get start(): index {
+        return regexp_match_results_prefix_length(this.match);
+    }
+
     get indices() {
         // TODO: finish it
         //if (!this.hasIndices)
@@ -620,7 +625,7 @@ export class RegExp
             return null;
         }
 
-        const cmatch = regexp_exec(this.source, this.flags, Ref(s[this.lastIndex]), this.match);
+        const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, this.match);
         if (!cmatch)
         {
             if (this.global) 
@@ -647,7 +652,7 @@ export class RegExp
                 return false;
             }
 
-            const result = regexp_test(this.source, this.flags, Ref(s[this.lastIndex]));
+            const result = regexp_test(this.source, this.flags, s, this.lastIndex);
             if (result >= 0)
             {
                 this.lastIndex += <index> result;
@@ -658,13 +663,13 @@ export class RegExp
             return false;
         }
 
-        return regexp_test(this.source, this.flags, s) >= 0;
+        return regexp_test(this.source, this.flags, s, 0) >= 0;
     }
 
     // Where the first match starts, or -1. It gave where the match ends, less one: right only for
     // a match of one character.
     search(s: string): int {
-        const cmatch = regexp_exec(this.source, this.flags, s, null);
+        const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
         if (!cmatch)
             return -1;
 
@@ -678,7 +683,7 @@ export class RegExp
         if (this.global)
             return this.replaceAll(s, replacement);
 
-        const cmatch = regexp_exec(this.source, this.flags, s, null);
+        const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
         if (cmatch)
         {
             const r = regexp_match_results_format(cmatch, replacement);
@@ -728,7 +733,7 @@ export class RegExp
         if (len == 0)
         {
             // an empty string the separator matches has no pieces
-            const cmatch = regexp_exec(this.source, this.flags, s, null);
+            const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
             if (cmatch)
             {
                 regexp_free(cmatch);
@@ -745,7 +750,7 @@ export class RegExp
         let q: index = 0;
         while (q < len)
         {
-            const found = regexp_exec(this.source, this.flags, Ref(s[q]), cmatch);
+            const found = regexp_exec(this.source, this.flags, s, q, cmatch);
             if (!found)
                 break;
 
@@ -1138,6 +1143,61 @@ namespace __String {
         }
     }
     
+    // `s.replace(pattern, f)` and, with `all`, `s.replaceAll(pattern, f)`: the compiler calls it when f is a function. f is
+    // given what JavaScript gives it - the match, its groups, where it is, the string - the place as text, as each is here
+    export function __replaceWith(this: string, pattern: string | RegExp, all: boolean, f: (match: string, ...rest: string[]) => string): string {
+        const parts: string[] = [];
+        const len = this.length;
+        let from: index = 0;
+        if (typeof pattern == "string") {
+            let at: index = 0;
+            while (at <= len) {
+                const found = this.indexOf(pattern, at);
+                if (found == -1 || (found >= len && pattern != ""))
+                    break;
+
+                parts.push(this.substring(from, found));
+                parts.push(f(pattern + "", `${found}`, this + ""));
+                from = found + pattern.length;
+                at = pattern == "" ? from + 1 : from;
+                if (!all)
+                    break;
+            }
+        }
+        else
+        {
+            if (all && !pattern.global)
+                throw new TypeError("replaceAll must be called with a global RegExp");
+
+            // the whole string is searched, as for a match with the "g" flag
+            pattern.lastIndex = 0;
+            while (true)
+            {
+                const start = pattern.global ? pattern.lastIndex : 0;
+                const result = pattern.exec(this);
+                if (result == null)
+                    break;
+
+                const matched = result.get(0);
+                const found = start + result.start;
+                const rest: string[] = [];
+                for (let i = 1; i < result.length; i++)
+                    rest.push(result.get(i));
+
+                rest.push(`${found}`);
+                rest.push(this + "");
+                parts.push(this.substring(from, found));
+                from = found + matched.length;
+                parts.push(f(matched + "", ...rest));
+                if (!pattern.global || !skipEmptyMatch(this, pattern, matched))
+                    break;
+            }
+        }
+
+        parts.push(this.substring(from));
+        return join(parts);
+    }
+
     export function replaceAll(this: string, pattern: string | RegExp, replacement: string): string {
         if (typeof pattern == "string") {
             if (pattern == "") {

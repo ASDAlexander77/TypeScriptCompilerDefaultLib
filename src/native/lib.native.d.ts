@@ -112,8 +112,8 @@ declare function GC_gcollect(): void;
 @nodrops declare function parse_date(dateStr: string): time_t;
 
 // regex
-@nodrops declare function regexp_test(expr: string, flags: string, s: string): int;
-@nodrops declare function regexp_exec(expr: string, flags: string, s: string, cm: Opaque | null): Opaque | null;
+@nodrops declare function regexp_test(expr: string, flags: string, s: string, position: index): int;
+@nodrops declare function regexp_exec(expr: string, flags: string, s: string, position: index, cm: Opaque | null): Opaque | null;
 @nodrops declare function regexp_match_results_size(cm: Opaque): index;
 @nodrops declare function regexp_match_results_prefix_length(cm: Opaque): index;
 @nodrops declare function regexp_match_results_suffix_position(cm: Opaque): index;

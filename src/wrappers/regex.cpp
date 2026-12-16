@@ -64,12 +64,21 @@ extern "C" TSLANG_EXPORT char* regexp_match_results_format(std::cmatch *cm, cons
     return buffer;    
 }
 
-extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, const char *s)
+// what the text before `position` adds to the flags: there is a character before the start of the search, which `^` and
+// `\b` look at (TypeScriptCompiler#1643)
+static std::regex_constants::match_flag_type get_match_flags_at(const char *flags, size_t position)
+{
+    auto matchFlags = get_match_flags(flags);
+    return position > 0 ? matchFlags | std::regex_constants::match_prev_avail : matchFlags;
+}
+
+// the search starts at `position` of `s`; the result is counted from there
+extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, const char *s, size_t position)
 {
     try
     {
         std::cmatch cm;
-        if (std::regex_search(s, cm, std::regex(expr, get_flags(flags)), get_match_flags(flags)))
+        if (std::regex_search(s + position, cm, std::regex(expr, get_flags(flags)), get_match_flags_at(flags, position)))
         {
             return static_cast<int>(regexp_match_results_suffix_position(&cm));
         }
@@ -84,7 +93,7 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
     return -1;
 }
 
-extern "C" TSLANG_EXPORT std::cmatch *regexp_exec(const char *expr, const char *flags, const char *s, std::cmatch *cm)
+extern "C" TSLANG_EXPORT std::cmatch *regexp_exec(const char *expr, const char *flags, const char *s, size_t position, std::cmatch *cm)
 {
     // the results it makes here are the caller's only when it returns them: with no match, or a
     // pattern that is not one, they are given back, where they used to be lost
@@ -97,7 +106,7 @@ extern "C" TSLANG_EXPORT std::cmatch *regexp_exec(const char *expr, const char *
             cm = made;
         }
 
-        if (std::regex_search(s, *cm, std::regex(expr, get_flags(flags)), get_match_flags(flags)))
+        if (std::regex_search(s + position, *cm, std::regex(expr, get_flags(flags)), get_match_flags_at(flags, position)))
         {
             return cm;
         }

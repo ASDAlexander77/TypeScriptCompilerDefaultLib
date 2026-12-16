@@ -280,6 +280,8 @@ declare class MatchResults
 
     get length(): index;
 
+    get start(): index;
+
     get indices(): MatchIndicesResults/* | undefined*/;    
 }
 
@@ -359,6 +361,7 @@ declare namespace __String {
     function repeat(this: string, count: int): string;
 
     function replace(this: string, pattern: string | RegExp, replacement: string): string;
+    function __replaceWith(this: string, pattern: string | RegExp, all: boolean, f: (match: string, ...rest: string[]) => string): string;
 
     function replaceAll(this: string, pattern: string | RegExp, replacement: string): string;
     

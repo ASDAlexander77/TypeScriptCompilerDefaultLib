@@ -53,6 +53,12 @@ function __is_any<V extends never>(t: V): t is V {
     return true;
 }
 
+// `__fits<string, __KnownType<T>>("")`: false of a T that is `any`, so that the branch is not made for it
+type __KnownType<T> = symbol extends T ? number : string;
+function __fits<V extends T, T>(t: V): t is V {
+    return true;
+}
+
 // What toSpliced gives, for T[] and Array<T> alike: a copy of `source` with `deleteCount` elements at
 // `start` replaced by `items`. A negative start counts from the end; both are clamped into range.
 // The items are moved in (their caller gives them up, as push's do); the rest are shared, as slice's.
@@ -907,6 +913,10 @@ static class Array {
     }
 }
 
+// what a typed array's elements add up to with no initial value: a number, as each is in JavaScript (the total of two u8
+// was a u8, TypeScriptCompiler#1631), but a 64-bit element's own type, a bigint's
+type TypedArrayTotal<T> = T extends s64 ? T : T extends u64 ? T : number;
+
 // A window of `count` elements, from `first` on, of an array that other TypedArrays may share, as
 // in JavaScript: subarray() gives a second window onto the same elements, so a write through one is
 // seen through the other. The elements are held through a Shared handle, so under -mm=own each window
@@ -1213,13 +1223,14 @@ class TypedArray<T> {
         return new TypedArray<T>(data);
     }
 
-    public reduce<V = T>(func: (v: V, t: T, i: number) => V, initial?: V): V {
+    public reduce<V = TypedArrayTotal<T>>(func: (v: V, t: T, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.count <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
             }
 
-            if (__is<V, T>(this[0])) {
+            const first = <TypedArrayTotal<T>>this[0];
+            if (__is<V, TypedArrayTotal<T>>(first)) {
                 let result = <V>this[0];
                 for (let i = 1; i < this.count; i++) result = func(result, this[i], i);
                 return result;
@@ -1232,13 +1243,14 @@ class TypedArray<T> {
         }
     }
 
-    public reduceRight<V = T>(func: (v: V, t: T, i: number) => V, initial?: V): V {
+    public reduceRight<V = TypedArrayTotal<T>>(func: (v: V, t: T, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.count <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
             }
 
-            if (__is<V, T>(this[0])) {
+            const first = <TypedArrayTotal<T>>this[0];
+            if (__is<V, TypedArrayTotal<T>>(first)) {
                 let result = <V>this[this.count - 1];
                 for (let i = this.count - 2; i >= 0; i--) result = func(result, this[i], i);
                 return result;
@@ -3055,6 +3067,45 @@ namespace JSON {
         }
     }
 
+    // what an `any` holds is known at run time only (TypeScriptCompiler#1623)
+    function anyToValue<R = JsonValue>(value: any): R {
+        if (value === undefined || value === null || typeof value === "function") {
+            return new JsonValue();
+        }
+
+        if (typeof value === "string") {
+            return JsonValue.ofString(`${value}`);
+        }
+
+        if (typeof value === "boolean") {
+            return JsonValue.ofBoolean(<boolean>value);
+        }
+
+        if (typeof value === "number") {
+            return JsonValue.ofNumber(<number>value);
+        }
+
+        if (typeof value === "array") {
+            const list = JsonValue.newArray();
+            const length = <number>value.length;
+            for (let i = 0; i < length; i++) {
+                list.push(anyToValue(value[i]));
+            }
+
+            return list;
+        }
+
+        const result = JsonValue.newObject();
+        for (const key in value) {
+            const field = value[key];
+            if (field !== undefined && typeof field !== "function") {
+                result.set(key, anyToValue(field));
+            }
+        }
+
+        return result;
+    }
+
     // `replacer` is there for `JSON.stringify(value, null, 2)`: only null is taken
     function stringify<T, S = string>(value: T, replacer?: null, space?: S): string {
         // one call of toValue: under -mm=own a value used on two paths counts as moved on the first
@@ -3063,7 +3114,11 @@ namespace JSON {
             spacing = indent(<S>space);
         }
 
-        return toValue(value).stringify(spacing);
+        if (__fits<string, __KnownType<T>>("")) {
+            return toValue(value).stringify(spacing);
+        } else {
+            return anyToValue(<any>value).stringify(spacing);
+        }
     }
 }
 
@@ -3697,7 +3752,9 @@ class Set<V = any> {
         let first = true;
         for (const value of this.iter()) {
             if (!first) result += ", ";
-            result += <string>value;
+            // (a Set of listeners: a function has no text here, TypeScriptCompiler#1636)
+            if (typeof value == "function") result += "[Function]";
+            else result += <string>value;
             first = false;
         }
 
@@ -4163,22 +4220,21 @@ namespace __Iterator
 
 // The address an object is known by in a weak table. A value typed `object` is boxed as `any`, and
 // every conversion of an instance to `object` makes a new box (TypeScriptCompiler#1196), so its
-// address is read from the box: a class instance or an array is one pointer, an interface is its
-// vtable and then the instance. Anything else in a box (an object literal held by value, a function)
+// address is read from the box: a class instance, an array or an object literal is one pointer, an interface is its
+// vtable and then the instance. Anything else in a box (a tuple held by value, a function)
 // has no address of its own: the box is the key then, and only the same `object` value finds it.
 function __weakKeyAddress<K>(key: K): index {
-    if (__is<object, K>(key)) {
-        const box: Reference<[size: index, type: string, first: index, second: index]> = Deref(<Reference<Opaque>>Ref(key));
-        if (box.type == "class" || box.type == "array") {
-            return box.first;
-        }
-
-        if (box.type == "interface") {
-            return box.second;
-        }
+    let boxed: object = <object>key;
+    const box: Reference<[size: index, type: string, first: index, second: index]> = Deref(<Reference<Opaque>>Ref(boxed));
+    if (box.type == "class" || box.type == "array" || box.type == "object") {
+        return box.first;
     }
 
-    return <index><Opaque>key;
+    if (box.type == "interface") {
+        return box.second;
+    }
+
+    return <index><Opaque>boxed;
 }
 
 class GcWeakLink<T extends object> {
