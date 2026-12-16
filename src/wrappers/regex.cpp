@@ -1,6 +1,8 @@
 #include <iostream>
 #include <cstring>
 #include <regex>
+#include <vector>
+#include <algorithm>
 #include <string>
 
 #include "tslang_export.h"
@@ -64,6 +66,77 @@ extern "C" TSLANG_EXPORT char* regexp_match_results_format(std::cmatch *cm, cons
     return buffer;    
 }
 
+// The named groups of a pattern, which std::regex does not know (TypeScriptCompiler#1654): `(?<year>\d+)` is `(\d+)` there,
+// and `\k<year>` its number. `names` is each group's name by its number, "" of one without
+static std::string without_group_names(const char *expr, std::vector<std::string> &names)
+{
+    const std::string source(expr);
+    std::string result;
+    // (first the names, all of them: `\k` may come before the group it names)
+    for (auto writing : {false, true})
+    {
+        auto inClass = false;
+        for (size_t i = 0; i < source.size(); i++)
+        {
+            const auto c = source[i];
+            auto taken = std::string(1, c);
+            if (c == '\\' && i + 1 < source.size())
+            {
+                taken = source.substr(i, 2);
+                const auto end = !inClass && source.compare(i, 3, "\\k<") == 0 ? source.find('>', i) : std::string::npos;
+                if (writing && end != std::string::npos)
+                {
+                    const auto found = std::find(names.begin(), names.end(), source.substr(i + 3, end - i - 3));
+                    if (found != names.end())
+                    {
+                        // (in a group of its own, or a digit after it would be read as the number's)
+                        result += "(?:\\" + std::to_string(found - names.begin() + 1) + ")";
+                        i = end;
+                        continue;
+                    }
+                }
+
+                i++;
+            }
+            else if (c == '[')
+            {
+                inClass = true;
+            }
+            else if (c == ']')
+            {
+                inClass = false;
+            }
+            else if (c == '(' && !inClass)
+            {
+                const auto named = source.compare(i, 3, "(?<") == 0 && i + 3 < source.size() && source[i + 3] != '='
+                    && source[i + 3] != '!';
+                const auto end = named ? source.find('>', i) : std::string::npos;
+                if (end != std::string::npos)
+                {
+                    if (!writing)
+                        names.push_back(source.substr(i + 3, end - i - 3));
+                    i = end;
+                }
+                else if (!writing && (i + 1 >= source.size() || source[i + 1] != '?'))
+                {
+                    names.push_back(std::string());
+                }
+            }
+
+            if (writing)
+                result += taken;
+        }
+    }
+
+    return result;
+}
+
+static std::regex make_regex(const char *expr, const char *flags)
+{
+    std::vector<std::string> names;
+    return std::regex(without_group_names(expr, names), get_flags(flags));
+}
+
 // what the text before `position` adds to the flags: there is a character before the start of the search, which `^` and
 // `\b` look at (TypeScriptCompiler#1643)
 static std::regex_constants::match_flag_type get_match_flags_at(const char *flags, size_t position)
@@ -78,7 +151,7 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
     try
     {
         std::cmatch cm;
-        if (std::regex_search(s + position, cm, std::regex(expr, get_flags(flags)), get_match_flags_at(flags, position)))
+        if (std::regex_search(s + position, cm, make_regex(expr, flags), get_match_flags_at(flags, position)))
         {
             return static_cast<int>(regexp_match_results_suffix_position(&cm));
         }
@@ -106,7 +179,7 @@ extern "C" TSLANG_EXPORT std::cmatch *regexp_exec(const char *expr, const char *
             cm = made;
         }
 
-        if (std::regex_search(s + position, *cm, std::regex(expr, get_flags(flags)), get_match_flags_at(flags, position)))
+        if (std::regex_search(s + position, *cm, make_regex(expr, flags), get_match_flags_at(flags, position)))
         {
             return cm;
         }
@@ -125,7 +198,7 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
     try
     {
         std::string text(s);
-        auto result = std::regex_replace(text, std::regex(expr, get_flags(flags)), replacement, get_match_flags(flags));
+        auto result = std::regex_replace(text, make_regex(expr, flags), replacement, get_match_flags(flags));
         
         auto len = result.size();
 
