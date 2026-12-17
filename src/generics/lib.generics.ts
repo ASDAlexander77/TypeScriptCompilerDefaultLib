@@ -3223,19 +3223,26 @@ namespace EqualityHelper {
 // a tuple, not an object type: the entries are values in the array, written in place through Ref(entries[i])
 // (an object type is a reference, TypeScriptCompiler#1205: each entry would be an object of its own, and a slot
 // the array grew by would hold none)
-type MapEntry<TKey, TValue> = [hashCode: uint, next: int, key: TKey, value: TValue];
+// Entries stand in the order they were added (`order` grows along them and is never given twice). A deleted one
+// stays where it is, a gap, until the gaps are closed (`next` is DELETED_ENTRY).
+type MapEntry<TKey, TValue> = [hashCode: uint, next: int, order: s64, key: TKey, value: TValue];
+
+const DELETED_ENTRY = -2;
 
 // -mm=own: keys and values are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
 class Map<K = any, V = any> {
 
-    const StartOfFreeList = -3;
-
     private buckets: int[];
     private _entries: MapEntry<K, V>[];
-    private freeList: int;
+    // the slots used, the gaps of deleted entries among them
     private count: int;
     private freeCount: int;
+    // no entry is before this slot
+    private first: int;
+    private lastOrder: s64;
+    // times the entries changed their slots, or were all dropped
+    private moves: int;
     private version: int;
 
     constructor(values?: [K, V][]) {
@@ -3250,7 +3257,7 @@ class Map<K = any, V = any> {
     }
 
     get size() {
-        // the entries deleted are on the free list, still counted
+        // the entries deleted are gaps, still counted
         return this.count - this.freeCount;
     }
 
@@ -3264,8 +3271,9 @@ class Map<K = any, V = any> {
             for (let i = 0; i < buckets.length; i++) buckets[i] = 0;
 
             this.count = 0;
-            this.freeList = -1;
             this.freeCount = 0;
+            this.first = 0;
+            this.moves++;
             this._entries.length = 0;
         }
     }
@@ -3303,9 +3311,19 @@ class Map<K = any, V = any> {
     }
 
     forEach(f: (value: V, key: K, map: Map<K, V>) => void) {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 f(this._entries[i].value, this._entries[i].key, this);
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
@@ -3322,7 +3340,6 @@ class Map<K = any, V = any> {
         let entries: MapEntry<K, V>[] = [];
         entries.length = size;
 
-        this.freeList = -1;
         this.buckets = buckets;
         this._entries = entries;
 
@@ -3371,8 +3388,50 @@ class Map<K = any, V = any> {
         }
     }
 
+    // room for one more entry at the end: the gaps closed when there are many, else a longer array
     private resize() {
-        this.resizeHelper(PrimeHelpers.expandPrime(this.count), false);
+        if (this.freeCount > 0 && this.freeCount >= this.count / 4) {
+            this.closeGaps();
+        }
+        else {
+            this.resizeHelper(PrimeHelpers.expandPrime(this.count), false);
+        }
+    }
+
+    // by exchanges, which move nothing out of the array (-mm=own); the deleted entries end up last and are dropped
+    private closeGaps() {
+        const size = this._entries.length;
+        const count = this.count;
+        let to = 0;
+        for (let i = 0; i < count; i++) {
+            if (this._entries[i].next >= -1) {
+                if (i != to) {
+                    [this._entries[to], this._entries[i]] = [this._entries[i], this._entries[to]];
+                }
+
+                to++;
+            }
+        }
+
+        this._entries.length = to;
+        this.count = to;
+        this.freeCount = 0;
+        this.first = 0;
+        this.moves++;
+        this.resizeHelper(size, false);
+    }
+
+    // The slot after the entry numbered `order`: an iteration asks it when what ran since its last step closed the
+    // gaps, or cleared all.
+    private slotAfter(order: s64): int {
+        let from = 0;
+        let to = this.count;
+        while (from < to) {
+            const middle = (from + to) >> 1;
+            if (this._entries[middle].order > order) to = middle; else from = middle + 1;
+        }
+
+        return from;
     }
 
     private tryInsert(key: K, value: V, behavior: InsertionBehavior): boolean {
@@ -3407,32 +3466,28 @@ class Map<K = any, V = any> {
         // chain.
         let index = found;
         let next = 0;
+        let order: s64 = 0;
         if (found >= 0) {
             next = this._entries[found].next;
+            order = this._entries[found].order;
         }
         else {
-            if (this.freeCount > 0) {
-                index = this.freeList;
-                this.freeList = this.StartOfFreeList - this._entries[this.freeList].next;
-                this.freeCount--;
-            }
-            else {
-                let count = this.count;
-                if (count == this._entries.length) {
-                    this.resize();
-                    bucket = this.getBucket(hashCode);
-                }
-
-                index = count;
-                this.count = count + 1;
+            // always at the end, never in a deleted one's slot: entries are iterated in the order they were added
+            // (TypeScriptCompiler#1679)
+            if (this.count == this._entries.length) {
+                this.resize();
+                bucket = this.getBucket(hashCode);
             }
 
+            index = this.count;
+            this.count++;
+            order = ++this.lastOrder;
             next = bucket - 1; // Value in _buckets is 1-based
         }
 
         // a tuple of the entry's fields, in their order: under -mm=own an object literal that holds
         // what it owns moves only into a local, a tuple anywhere
-        this._entries[index] = <MapEntry<K, V>>[hashCode, next, key, value];
+        this._entries[index] = <MapEntry<K, V>>[hashCode, next, order, key, value];
 
         if (found < 0) {
             this.setBucket(hashCode, index + 1); // Value in _buckets is 1-based
@@ -3525,10 +3580,12 @@ class Map<K = any, V = any> {
                     entries[last].next = entry.next;
                 }
 
-                entry.next = this.StartOfFreeList - this.freeList;
-
-                this.freeList = i;
+                entry.next = DELETED_ENTRY;
                 this.freeCount++;
+                while (this.first < this.count && this._entries[this.first].next < -1) {
+                    this.first++;
+                }
+
                 return true;
             }
 
@@ -3550,7 +3607,9 @@ class Map<K = any, V = any> {
     // state borrows the map itself, and may not keep a field read out of it.
     @borrows("this")
     private *iter() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 const key = this._entries[i].key;
                 const value = this._entries[i].value;
@@ -3558,25 +3617,53 @@ class Map<K = any, V = any> {
                 // (a labelled one was `{"key": ..., "value": ...}`)
                 yield <[K, V]>[key, value];
             }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
+            }
         }
     }
 
     @borrows("this")
     private *iterKey() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 const key = this._entries[i].key;
                 yield key;
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
 
     @borrows("this")
     private *iterValue() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 const value = this._entries[i].value;
                 yield value;
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
@@ -3622,20 +3709,23 @@ static class Map {
 // a tuple, not an object type: the entries are values in the array, written in place through Ref(entries[i])
 // (an object type is a reference, TypeScriptCompiler#1205: each entry would be an object of its own, and a slot
 // the array grew by would hold none)
-type SetEntry<TValue> = [hashCode: uint, next: int, value: TValue];
+// (in the order they were added, as a Map's)
+type SetEntry<TValue> = [hashCode: uint, next: int, order: s64, value: TValue];
 
 // -mm=own: elements are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
 class Set<V = any> {
 
-    const StartOfFreeList = -3;
-
     private buckets: int[];
     private _entries: SetEntry<V>[];
-    private freeList: int;
+    // the slots used, the gaps of deleted entries among them
     private count: int;
-    private freeList: int;
     private freeCount: int;
+    // no entry is before this slot
+    private first: int;
+    private lastOrder: s64;
+    // times the entries changed their slots, or were all dropped
+    private moves: int;
     private version: int;
 
     constructor(values?: V[]) {
@@ -3649,7 +3739,7 @@ class Set<V = any> {
     }
 
     get size() {
-        // the entries deleted are on the free list, still counted
+        // the entries deleted are gaps, still counted
         return this.count - this.freeCount;
     }
 
@@ -3663,8 +3753,9 @@ class Set<V = any> {
             for (let i = 0; i < buckets.length; i++) buckets[i] = 0;
 
             this.count = 0;
-            this.freeList = -1;
             this.freeCount = 0;
+            this.first = 0;
+            this.moves++;
             this._entries.length = 0;
         }
     }
@@ -3700,9 +3791,19 @@ class Set<V = any> {
 
     // the value twice, as JavaScript gives it: a Map's callback takes (value, key, map)
     forEach(f: (value: V, value2: V, set: Set<V>) => void) {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 f(this._entries[i].value, this._entries[i].value, this);
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
@@ -3802,7 +3903,6 @@ class Set<V = any> {
         let entries: SetEntry<V>[] = [];
         entries.length = size;
 
-        this.freeList = -1;
         this.buckets = buckets;
         this._entries = entries;
 
@@ -3851,8 +3951,50 @@ class Set<V = any> {
         }
     }
 
+    // room for one more entry at the end: the gaps closed when there are many, else a longer array
     private resize() {
-        this.resizeHelper(PrimeHelpers.expandPrime(this.count), false);
+        if (this.freeCount > 0 && this.freeCount >= this.count / 4) {
+            this.closeGaps();
+        }
+        else {
+            this.resizeHelper(PrimeHelpers.expandPrime(this.count), false);
+        }
+    }
+
+    // by exchanges, which move nothing out of the array (-mm=own); the deleted entries end up last and are dropped
+    private closeGaps() {
+        const size = this._entries.length;
+        const count = this.count;
+        let to = 0;
+        for (let i = 0; i < count; i++) {
+            if (this._entries[i].next >= -1) {
+                if (i != to) {
+                    [this._entries[to], this._entries[i]] = [this._entries[i], this._entries[to]];
+                }
+
+                to++;
+            }
+        }
+
+        this._entries.length = to;
+        this.count = to;
+        this.freeCount = 0;
+        this.first = 0;
+        this.moves++;
+        this.resizeHelper(size, false);
+    }
+
+    // The slot after the entry numbered `order`: an iteration asks it when what ran since its last step closed the
+    // gaps, or cleared all.
+    private slotAfter(order: s64): int {
+        let from = 0;
+        let to = this.count;
+        while (from < to) {
+            const middle = (from + to) >> 1;
+            if (this._entries[middle].order > order) to = middle; else from = middle + 1;
+        }
+
+        return from;
     }
 
     private AddIfNotPresent(value: V, behavior: InsertionBehavior): boolean {
@@ -3884,26 +4026,19 @@ class Set<V = any> {
             return false;
         }
 
-        let index = 0;
-        if (this.freeCount > 0) {
-            index = this.freeList;
-            this.freeList = this.StartOfFreeList - this._entries[this.freeList].next;
-            this.freeCount--;
+        // at the end, as a Map's entry
+        if (this.count == this._entries.length) {
+            this.resize();
+            bucket = this.getBucket(hashCode);
         }
-        else {
-            let count = this.count;
-            if (count == this._entries.length) {
-                this.resize();
-                bucket = this.getBucket(hashCode);
-            }
 
-            index = count;
-            this.count = count + 1;
-        }
+        const index = this.count;
+        this.count++;
+        const order = ++this.lastOrder;
 
         // a tuple of the entry's fields, in their order: under -mm=own an object literal that holds
         // what it owns moves only into a local, a tuple anywhere
-        this._entries[index] = <SetEntry<V>>[hashCode, bucket - 1 /* Value in _buckets is 1-based */, value];
+        this._entries[index] = <SetEntry<V>>[hashCode, bucket - 1 /* Value in _buckets is 1-based */, order, value];
 
         this.setBucket(hashCode, index + 1); // Value in _buckets is 1-based
         this.version++;
@@ -3964,10 +4099,12 @@ class Set<V = any> {
                     entries[last].next = entry.next;
                 }
 
-                entry.next = this.StartOfFreeList - this.freeList;
-
-                this.freeList = i;
+                entry.next = DELETED_ENTRY;
                 this.freeCount++;
+                while (this.first < this.count && this._entries[this.first].next < -1) {
+                    this.first++;
+                }
+
                 return true;
             }
 
@@ -3989,22 +4126,42 @@ class Set<V = any> {
     // state borrows the set itself, and may not keep a field read out of it.
     @borrows("this")
     private *iter() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 const value = this._entries[i].value;
                 yield value;
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
 
     @borrows("this")
     private *iterEntries() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 // (two reads of the field, as Map's two: one value put into the tuple twice crashed under -mm=own)
                 const key = this._entries[i].value;
                 const value = this._entries[i].value;
                 yield <[V, V]>[key, value];
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
