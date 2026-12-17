@@ -3035,6 +3035,10 @@ namespace JSON {
         } else if (typeof value == "undefined") {
             return new JsonValue();
         } else if (typeof value == "array") {
+            if (given === null) {
+                return new JsonValue();
+            }
+
             const result = JsonValue.newArray();
             for (const element of value) {
                 result.push(toValue(element));
@@ -3042,7 +3046,9 @@ namespace JSON {
 
             return result;
         } else if (typeof value == "class") {
-            if (value instanceof ObjectDictionary) {
+            if (given === null) {
+                return new JsonValue();
+            } else if (value instanceof ObjectDictionary) {
                 return fieldsToValue(given);
             } else {
                 if (value instanceof JsonValue) {
@@ -3063,14 +3069,27 @@ namespace JSON {
             }
         } else if (typeof value == "interface") {
             // the object it holds, its keys known at run time
-            return anyToValue(<any>value);
+            if (__MEMORY_MODEL__ == "own") {
+                // (which reads no `any` by key)
+                throw new TypeError("JSON.stringify of an interface value is not supported under -mm=own");
+            } else {
+                return anyToValue(<any>value);
+            }
         } else if (typeof value == "function") {
             return new JsonValue();
         } else if (typeof value == "tuple") {
-            return fieldsToValue(value);
+            if (value === undefined) {
+                return new JsonValue();
+            } else {
+                return fieldsToValue(value!);
+            }
         } else if (typeof value == "object") {
-            // an object literal with methods
-            return fieldsToValue(value);
+            // (`{ a: number } | null` is "object" when it is null too, TypeScriptCompiler#1734)
+            if (value === null || value === undefined) {
+                return new JsonValue();
+            } else {
+                return fieldsToValue(value!);
+            }
         } else if (typeof value == "bigint") {
             throw new TypeError("JSON.stringify cannot serialize a BigInt");
         } else if (typeof value == "number") {
