@@ -613,13 +613,18 @@ namespace __Array {
         return newArray;
     }
 
-    // One level of nesting taken away: [[1, 2], [3]].flat() is [1, 2, 3]. Only one level: a depth
-    // would make the result's type depend on a number.
-    @sharesElements
-    function flat<T>(this: T[][]): T[] {
-        const result: T[] = [];
+    // One level of nesting taken away: [[1, 2], [3]].flat() is [1, 2, 3], and an element that is no array is kept,
+    // [1, [2, 3]].flat() (TypeScriptCompiler#1670). Only one level: a depth would make the result's type depend on a
+    // number.
+    @sharesElements("inner")
+    function flat<T>(this: T[]): (T extends (infer I)[] ? I : T)[] {
+        const result: (T extends (infer I)[] ? I : T)[] = [];
         for (const inner of this) {
-            for (const v of inner) result.push(v);
+            if (Array.isArray(inner)) {
+                for (const v of inner) result.push(v);
+            } else {
+                result.push(inner);
+            }
         }
 
         return result;
@@ -3018,6 +3023,8 @@ namespace JSON {
     // only when the function is used. An else chain: code after an `if` the type settles is still
     // compiled for that type, and a null cannot be cast to a number.
     function toValue<T, R = JsonValue>(value: T): R {
+        // (`value` by its own type: in the branch of a `typeof` it may have its kind only)
+        const given: T = value;
         if (typeof value == "string") {
             // a copy: the JsonValue keeps its string, and an array's element is only lent here
             return JsonValue.ofString(<string>value + "");
@@ -3035,17 +3042,30 @@ namespace JSON {
 
             return result;
         } else if (typeof value == "class") {
-            if (value instanceof JsonValue) {
-                // -mm=own: the value is only lent to JSON.stringify, and the result owns what it holds,
-                // so it holds a copy (elsewhere the result shares it)
-                if (__MEMORY_MODEL__ == "own") {
-                    return (<JsonValue>value).clone();
+            if (value instanceof ObjectDictionary) {
+                return fieldsToValue(given);
+            } else {
+                if (value instanceof JsonValue) {
+                    // -mm=own: the value is only lent to JSON.stringify, and the result owns what it holds,
+                    // so it holds a copy (elsewhere the result shares it)
+                    if (__MEMORY_MODEL__ == "own") {
+                        return (<JsonValue>value).clone();
+                    } else {
+                        return <JsonValue>value;
+                    }
+                }
+
+                if ("toJSON" in value) {
+                    return toValue(value.toJSON());
                 } else {
-                    return <JsonValue>value;
+                    return fieldsToValue(given);
                 }
             }
-
-            return toValue(value.toJSON());
+        } else if (typeof value == "interface") {
+            // the object it holds, its keys known at run time
+            return anyToValue(<any>value);
+        } else if (typeof value == "function") {
+            return new JsonValue();
         } else if (typeof value == "tuple") {
             return fieldsToValue(value);
         } else if (typeof value == "object") {
@@ -3053,8 +3073,10 @@ namespace JSON {
             return fieldsToValue(value);
         } else if (typeof value == "bigint") {
             throw new TypeError("JSON.stringify cannot serialize a BigInt");
-        } else {
+        } else if (typeof value == "number") {
             return JsonValue.ofNumber(<number>value);
+        } else {
+            return new JsonValue();
         }
     }
 
@@ -3065,10 +3087,10 @@ namespace JSON {
         if ("0" in value) {
             const result = JsonValue.newArray();
             for (const key in value) {
-                if (typeof value[key] == "function") {
+                if (typeof value[key] == "function" || typeof value[key] == "null" || value[key] === undefined) {
                     result.push(new JsonValue());
                 } else {
-                    result.push(toValue(value[key]));
+                    result.push(toValue(value[key]!));
                 }
             }
 
@@ -3078,10 +3100,12 @@ namespace JSON {
             for (const key in value) {
                 if (typeof value[key] == "function") {
                     // left out
-                } else if (typeof value[key] == "undefined") {
+                } else if (typeof value[key] == "null") {
+                    result.set(key, new JsonValue());
+                } else if (value[key] === undefined) {
                     // left out
                 } else {
-                    result.set(key, toValue(value[key]));
+                    result.set(key, toValue(value[key]!));
                 }
             }
 

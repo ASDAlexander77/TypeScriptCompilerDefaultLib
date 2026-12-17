@@ -701,6 +701,48 @@ export class MatchIndicesResults
     }    
 }
 
+// The names of the groups of a pattern that have one, and their numbers. The names are read from the pattern, where the
+// n-th group that captures is the n-th `(` that is no `(?` but a `(?<name>` (not in a class, nor escaped)
+function namedGroupsOf(source: string, names: string[], numbers: int[]): void {
+    const len: int = source.length;
+    let count: int = 0;
+    let inClass = false;
+    for (let i: int = 0; i < len; i++) {
+        const c = source[i];
+        if (c == '\\') {
+            i++;
+            continue;
+        }
+
+        if (inClass) {
+            inClass = c != ']';
+            continue;
+        }
+
+        if (c == '[') {
+            inClass = true;
+            continue;
+        }
+
+        if (c != '(') continue;
+
+        if (i + 1 >= len || source[i + 1] != '?') {
+            count++;
+            continue;
+        }
+
+        // (?<name> and not the looks behind, (?<= and (?<!
+        if (i + 3 >= len || source[i + 2] != '<' || source[i + 3] == '=' || source[i + 3] == '!') continue;
+
+        count++;
+        const end = source.indexOf(">", i + 3);
+        if (end < 0) break;
+        names.push(source.substring(i + 3, end));
+        numbers.push(count);
+        i = end;
+    }
+}
+
 @final
 export class MatchResults
 {
@@ -720,6 +762,11 @@ export class MatchResults
         return regexp_match_results_size(this.match);
     }
 
+    // where the match starts in the text
+    get index(): number {
+        return this.lastIndex + regexp_match_results_prefix_length(this.match);
+    }
+
     // where the match starts, counted from where the search did
     get start(): index {
         return regexp_match_results_prefix_length(this.match);
@@ -734,51 +781,65 @@ export class MatchResults
         return new MatchIndicesResults(this.match, this.lastIndex);
     }
 
-    // what the named groups of the pattern matched, by name; undefined when it has none. The names are read from the
-    // pattern, where the n-th group that captures is the n-th `(` that is no `(?` but a `(?<name>` (not in a class, nor
-    // escaped). An unmatched group gives "", as by its number
+    // what the named groups of the pattern matched, by name; undefined when it has none. An unmatched group gives "", as
+    // by its number
     get groups(): { [key: string]: string } | undefined {
-        const source = this.source;
-        const len: int = source.length;
         const names: string[] = [];
         const numbers: int[] = [];
-        let count: int = 0;
-        let inClass = false;
-        for (let i: int = 0; i < len; i++) {
-            const c = source[i];
-            if (c == '\\') {
-                i++;
-                continue;
-            }
+        namedGroupsOf(this.source, names, numbers);
+        if (names.length == 0) return undefined;
 
-            if (inClass) {
-                inClass = c != ']';
-                continue;
-            }
-
-            if (c == '[') {
-                inClass = true;
-                continue;
-            }
-
-            if (c != '(') continue;
-
-            if (i + 1 >= len || source[i + 1] != '?') {
-                count++;
-                continue;
-            }
-
-            // (?<name> and not the looks behind, (?<= and (?<!
-            if (i + 3 >= len || source[i + 2] != '<' || source[i + 3] == '=' || source[i + 3] == '!') continue;
-
-            count++;
-            const end = source.indexOf(">", i + 3);
-            if (end < 0) break;
-            names.push(source.substring(i + 3, end));
-            numbers.push(count);
-            i = end;
+        const result: { [key: string]: string } = {};
+        for (let i = 0; i < names.length; i++) {
+            result[names[i]] = this.get(numbers[i]);
         }
 
+        return result;
+    }
+}
+
+// What String.match and matchAll give: what was matched and what each group of it did, as an array of strings, with
+// where it starts. The compiler makes a string[] of it where one is expected, and for an array's methods (`m.map(f)`).
+// Of a global match, which gives every match, index is -1.
+@final
+export class RegExpMatchArray
+{
+    private items: string[] = [];
+
+    constructor(public index: number, public input: string, private source = "") {
+    }
+
+    // what is matched, put in by match and matchAll
+    add(item: string): void {
+        this.items.push(item);
+    }
+
+    [index: number]: string;
+
+    get(index: number) {
+        return index < this.items.length ? this.items[index] : "";
+    }
+
+    get length() {
+        return this.items.length;
+    }
+
+    toString() {
+        let text = "";
+        for (let i = 0; i < this.items.length; i++) {
+            if (i > 0) text += ",";
+            text += this.items[i];
+        }
+
+        return text;
+    }
+
+    // what the named groups of the pattern matched, by name; undefined when it has none. An unmatched group gives "", as
+    // by its number
+    get groups(): { [key: string]: string } | undefined {
+        const names: string[] = [];
+        const numbers: int[] = [];
+        namedGroupsOf(this.source, names, numbers);
         if (names.length == 0) return undefined;
 
         const result: { [key: string]: string } = {};
@@ -806,7 +867,7 @@ export class RegExp
 
     private match: Opaque | null = null;
 
-    constructor(private source: string, private flags = "") {
+    constructor(public source: string, private flags = "") {
         // TODO: finish flags - g, if it is provided it should change lastIndex
         // for now all regex changes lastIndex;
         for (const c of flags)
@@ -1215,14 +1276,14 @@ namespace __String {
         return result;
     }
 
-    export function match(this: string, expr: RegExp): string[] | null {
+    export function match(this: string, expr: RegExp): RegExpMatchArray | null {
         if (!expr.global)
         {
             const result = expr.exec(this);
             if (result != null)
             {
                 // -mm=own: into a local first, which the return then moves (as matchAll's yield does)
-                const groups: string[] = [...result];
+                const groups: RegExpMatchArray = matchOf(result, this, expr);
                 return groups;
             }
 
@@ -1232,7 +1293,7 @@ namespace __String {
         // the whole string is searched, whatever lastIndex an earlier test/exec left
         expr.lastIndex = 0;
 
-        let results: string[] = [];
+        const results: RegExpMatchArray = newMatch(-1, this, expr);
         while (true)
         {
             const result = expr.exec(this);
@@ -1240,7 +1301,7 @@ namespace __String {
                 break;
 
             const matched = result[0];
-            results.push(matched);
+            results.add(matched);
             if (!skipEmptyMatch(this, expr, matched))
                 break;
         }
@@ -1251,7 +1312,7 @@ namespace __String {
     }
 
     @borrows("this", "expr")
-    export function *matchAll(this: string, expr: RegExp): Iterator<string[]> {
+    export function *matchAll(this: string, expr: RegExp): Iterator<RegExpMatchArray> {
         // as in JavaScript; a non-global exec never moves lastIndex, so this looped forever
         if (!expr.global)
             throw new TypeError("matchAll must be called with a global RegExp");
@@ -1267,13 +1328,29 @@ namespace __String {
                 break;
 
             // -mm=own: groups is read only to be yielded, so the yield moves it to the caller
-            const groups = [...result];
+            const groups: RegExpMatchArray = matchOf(result, this, expr);
             // typed: skipEmptyMatch is declared below, after the generator's state is laid out
             const more: boolean = skipEmptyMatch(this, expr, result.get(0));
             yield groups;
             if (!more)
                 break;
         }
+    }
+
+    // A match holds the text searched and the pattern. Under -mm=own one that outlives them holds copies: there every
+    // match of matchAll copies the text
+    function newMatch(index: number, s: string, expr: RegExp): RegExpMatchArray {
+        if (__MEMORY_MODEL__ === "own") {
+            return new RegExpMatchArray(index, s.clone(), expr.source.clone());
+        } else {
+            return new RegExpMatchArray(index, s, expr.source);
+        }
+    }
+
+    function matchOf(result: MatchResults, s: string, expr: RegExp): RegExpMatchArray {
+        const groups = newMatch(result.index, s, expr);
+        for (let i = 0; i < result.length; i++) groups.add(result.get(i));
+        return groups;
     }
 
     // A global exec that matched the empty string leaves lastIndex where it was, and the next
@@ -1831,12 +1908,12 @@ export class String {
         return this.value.localeCompare(compareString, locale);
     }
 
-    public match(expr: RegExp): string[] | null {
+    public match(expr: RegExp): RegExpMatchArray | null {
         return this.value.match(expr);
     }
 
     @borrows("this", "expr")
-    public matchAll(expr: RegExp): Iterator<string[]> {
+    public matchAll(expr: RegExp): Iterator<RegExpMatchArray> {
         return this.value.matchAll(expr);
     }
 
