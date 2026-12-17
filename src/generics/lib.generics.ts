@@ -105,8 +105,14 @@ function __moveAll<T>(source: T[], target: T[]): void {
 }
 
 namespace __Array {
-    function at<T>(this: T[], index: int) {
-        return this[index];
+    // a negative index counts from the end; undefined where there is no element
+    function at<T>(this: T[], index: int): T | undefined {
+        const i = index < 0 ? index + this.length : index;
+        if (i < 0 || i >= this.length) {
+            return undefined;
+        }
+
+        return this[i];
     }
 
     @sharesElements
@@ -776,7 +782,7 @@ class Array<T> {
     }
 
     public at(index: int) {
-        return this[index];
+        return this[index < 0 ? index + this.length : index];
     }
 
     @sharesElements
