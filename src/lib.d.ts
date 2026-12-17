@@ -25,6 +25,18 @@ declare function isNaN(val: number): boolean;
 declare function isFinite(val: number): boolean;
 
 @owned
+declare function encodeURIComponent(text: string): string;
+
+@owned
+declare function encodeURI(text: string): string;
+
+@owned
+declare function decodeURIComponent(text: string): string;
+
+@owned
+declare function decodeURI(text: string): string;
+
+@owned
 declare namespace __Boolean {
     function toString(this: boolean): string;
 }

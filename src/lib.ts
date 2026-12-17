@@ -58,6 +58,99 @@ export function isFinite(val: number): boolean {
     return !isNaN(val) && val != Number.POSITIVE_INFINITY && val != Number.NEGATIVE_INFINITY;
 }
 
+// the bytes of the text, which are its UTF-8, each as %XX but letters, digits and those in `kept`
+function uriEncode(text: string, kept: string): string {
+    const digits = "0123456789ABCDEF";
+    const parts: string[] = [];
+    const len: int = text.length;
+    let start: int = 0;
+    for (let i: int = 0; i < len; i++) {
+        const c = text[i];
+        if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || kept.includes(<string>c)) {
+            continue;
+        }
+
+        const code = text.charCodeAt(i) & 255;
+        parts.push(text.substring(start, i), "%", digits.charAt(code >> 4), digits.charAt(code & 15));
+        start = i + 1;
+    }
+
+    parts.push(text.substring(start));
+    return parts.join();
+}
+
+function hexDigit(text: string, at: int): int {
+    const c = at < text.length ? text.charCodeAt(at) : 0;
+    if (c >= 48 && c <= 57) return c - 48;
+    if (c >= 65 && c <= 70) return c - 55;
+    if (c >= 97 && c <= 102) return c - 87;
+    return -1;
+}
+
+function escapedByte(text: string, at: int): int {
+    const high = at < text.length && text[at] == '%' ? hexDigit(text, at + 1) : -1;
+    const low = high < 0 ? -1 : hexDigit(text, at + 2);
+    if (low < 0) throw new URIError("URI malformed");
+    return high * 16 + low;
+}
+
+// each %XX as the byte it says, but one of a character in `kept`, which stays as it is written. What is not %XX, and
+// bytes that are no UTF-8, are a URIError
+function uriDecode(text: string, kept: string): string {
+    const parts: string[] = [];
+    const len: int = text.length;
+    let start: int = 0;
+    let i: int = 0;
+    while (i < len) {
+        if (text[i] != '%') {
+            i++;
+            continue;
+        }
+
+        // the first byte says how many the character has, and the least it may be written as
+        const first = escapedByte(text, i);
+        // (0: a string ends at its first zero byte)
+        const count: int = first == 0 ? 0 : first < 0x80 ? 1 : first < 0xC2 ? 0 : first < 0xE0 ? 2 : first < 0xF0 ? 3 : first < 0xF5 ? 4 : 0;
+        if (count == 0) throw new URIError("URI malformed");
+
+        const character = "".clone().resize(count);
+        character[0] = <char>first;
+        for (let n: int = 1; n < count; n++) {
+            const next = escapedByte(text, i + n * 3);
+            const least = n > 1 ? 0x80 : first == 0xE0 ? 0xA0 : first == 0xF0 ? 0x90 : 0x80;
+            const most = n > 1 ? 0xBF : first == 0xED ? 0x9F : first == 0xF4 ? 0x8F : 0xBF;
+            if (next < least || next > most) throw new URIError("URI malformed");
+            character[n] = <char>next;
+        }
+
+        if (count > 1 || !kept.includes(character)) {
+            parts.push(text.substring(start, i), character);
+            start = i + count * 3;
+        }
+
+        i += count * 3;
+    }
+
+    parts.push(text.substring(start));
+    return parts.join();
+}
+
+export function encodeURIComponent(text: string): string {
+    return uriEncode(text, "-_.!~*'()");
+}
+
+export function encodeURI(text: string): string {
+    return uriEncode(text, "-_.!~*'();/?:@&=+$,#");
+}
+
+export function decodeURIComponent(text: string): string {
+    return uriDecode(text, "");
+}
+
+export function decodeURI(text: string): string {
+    return uriDecode(text, ";/?:@&=+$,#");
+}
+
 namespace __Boolean {
     export function toString(this: boolean) {
         return <string>this;

@@ -597,13 +597,18 @@ namespace __Array {
         return newArray;
     }
 
-    // One level of nesting taken away: [[1, 2], [3]].flat() is [1, 2, 3]. Only one level: a depth
-    // would make the result's type depend on a number.
-    @sharesElements
-    function flat<T>(this: T[][]): T[] {
-        const result: T[] = [];
+    // One level of nesting taken away: [[1, 2], [3]].flat() is [1, 2, 3], and an element that is no array is kept,
+    // [1, [2, 3]].flat() (TypeScriptCompiler#1670). Only one level: a depth would make the result's type depend on a
+    // number.
+    @sharesElements("inner")
+    function flat<T>(this: T[]): (T extends (infer I)[] ? I : T)[] {
+        const result: (T extends (infer I)[] ? I : T)[] = [];
         for (const inner of this) {
-            for (const v of inner) result.push(v);
+            if (Array.isArray(inner)) {
+                for (const v of inner) result.push(v);
+            } else {
+                result.push(inner);
+            }
         }
 
         return result;

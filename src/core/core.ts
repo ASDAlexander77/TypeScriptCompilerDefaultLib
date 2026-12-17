@@ -75,6 +75,13 @@ export class SyntaxError extends Error {
     }
 }
 
+export class URIError extends Error {
+    public constructor(message?: string, filename?: string, line?: int) {
+        super(message, filename, line);
+        this.name = "URIError";
+    }
+}
+
 export class ReferenceError extends Error {
     public constructor(message?: string, filename?: string, line?: int) {
         super(message, filename, line);

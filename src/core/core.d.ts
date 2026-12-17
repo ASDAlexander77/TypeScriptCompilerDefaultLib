@@ -28,6 +28,11 @@ declare class SyntaxError extends Error {
 }
 
 @owned
+declare class URIError extends Error {
+    constructor(message?: string, filename?: string, line?: int);
+}
+
+@owned
 declare class ReferenceError extends Error {
     constructor(message?: string, filename?: string, line?: int);
 }
