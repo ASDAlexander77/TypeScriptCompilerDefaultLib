@@ -156,7 +156,7 @@ declare class BigInt {
 declare class Date {
     private timestamp: time_t;
     
-    constructor (valueOrYear?: time_t | i32, monthIndex?: i32, day?: i32, hours?: i32, minutes?: i32, seconds?: i32, milliseconds?: i32);
+    constructor (valueOrYear?: number | string | Date, monthIndex?: i32, day?: i32, hours?: i32, minutes?: i32, seconds?: i32, milliseconds?: i32);
 
     static now(): time_t;
     

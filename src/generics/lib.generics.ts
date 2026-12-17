@@ -327,6 +327,8 @@ namespace __Array {
             // an element that is null or undefined is "" (TypeScriptCompiler#1674)
             if (this[i] == null) {
                 if (i > 0) parts.push(separator + "");
+            } else if (typeof this[i] == "class") {
+                parts.push((i > 0 ? separator : "") + __elementText(this[i]));
             } else if (i > 0) {
                 parts.push(separator + this[i]);
             } else {
@@ -3004,12 +3006,14 @@ function __finally<T>(this: T, onFinally: () => void): T {
 
 // JSON.stringify, over JsonValue (src/lib.ts, with JSON.parse). Generic: it is told what it was given by
 // the type each call is made with. An object literal's or a tuple's fields are walked by `for...in`, which
-// the compiler makes for each field of the type; a class has no such walk and goes by its `toJSON()`.
+// the compiler makes for each field of the type; a class goes by its `toJSON()` if it has one, else by its fields.
 namespace JSON {
     // A value as a JsonValue. R: a signature is read before lib.ts declares JsonValue, a default type
     // only when the function is used. An else chain: code after an `if` the type settles is still
     // compiled for that type, and a null cannot be cast to a number.
     function toValue<T, R = JsonValue>(value: T): R {
+        // (`value` by its own type: in the branch of a `typeof` it may have its kind only)
+        const given: T = value;
         if (typeof value == "string") {
             // a copy: the JsonValue keeps its string, and an array's element is only lent here
             return JsonValue.ofString(<string>value + "");
@@ -3027,17 +3031,30 @@ namespace JSON {
 
             return result;
         } else if (typeof value == "class") {
-            if (value instanceof JsonValue) {
-                // -mm=own: the value is only lent to JSON.stringify, and the result owns what it holds,
-                // so it holds a copy (elsewhere the result shares it)
-                if (__MEMORY_MODEL__ == "own") {
-                    return (<JsonValue>value).clone();
+            if (value instanceof ObjectDictionary) {
+                return fieldsToValue(given);
+            } else {
+                if (value instanceof JsonValue) {
+                    // -mm=own: the value is only lent to JSON.stringify, and the result owns what it holds,
+                    // so it holds a copy (elsewhere the result shares it)
+                    if (__MEMORY_MODEL__ == "own") {
+                        return (<JsonValue>value).clone();
+                    } else {
+                        return <JsonValue>value;
+                    }
+                }
+
+                if ("toJSON" in value) {
+                    return toValue(value.toJSON());
                 } else {
-                    return <JsonValue>value;
+                    return fieldsToValue(given);
                 }
             }
-
-            return toValue(value.toJSON());
+        } else if (typeof value == "interface") {
+            // the object it holds, its keys known at run time
+            return anyToValue(<any>value);
+        } else if (typeof value == "function") {
+            return new JsonValue();
         } else if (typeof value == "tuple") {
             return fieldsToValue(value);
         } else if (typeof value == "object") {
@@ -3045,8 +3062,10 @@ namespace JSON {
             return fieldsToValue(value);
         } else if (typeof value == "bigint") {
             throw new TypeError("JSON.stringify cannot serialize a BigInt");
-        } else {
+        } else if (typeof value == "number") {
             return JsonValue.ofNumber(<number>value);
+        } else {
+            return new JsonValue();
         }
     }
 
@@ -3057,10 +3076,10 @@ namespace JSON {
         if ("0" in value) {
             const result = JsonValue.newArray();
             for (const key in value) {
-                if (typeof value[key] == "function") {
+                if (typeof value[key] == "function" || typeof value[key] == "null" || value[key] === undefined) {
                     result.push(new JsonValue());
                 } else {
-                    result.push(toValue(value[key]));
+                    result.push(toValue(value[key]!));
                 }
             }
 
@@ -3070,10 +3089,12 @@ namespace JSON {
             for (const key in value) {
                 if (typeof value[key] == "function") {
                     // left out
-                } else if (typeof value[key] == "undefined") {
+                } else if (typeof value[key] == "null") {
+                    result.set(key, new JsonValue());
+                } else if (value[key] === undefined) {
                     // left out
                 } else {
-                    result.set(key, toValue(value[key]));
+                    result.set(key, toValue(value[key]!));
                 }
             }
 
@@ -3229,6 +3250,22 @@ type MapEntry<TKey, TValue> = [hashCode: uint, next: int, order: s64, key: TKey,
 
 const DELETED_ENTRY = -2;
 
+// The text of a Map's or a Set's element. A function has none here (a Set of listeners, TypeScriptCompiler#1636), and an
+// object of a class without a toString is JavaScript's: `new Set<C>()` did not compile (#1693)
+function __elementText<T>(value: T): string {
+    if (typeof value == "function") {
+        return "[Function]";
+    } else if (typeof value == "class") {
+        if ("toString" in value) {
+            return <string>value;
+        } else {
+            return "[object Object]";
+        }
+    } else {
+        return <string>value + "";
+    }
+}
+
 // -mm=own: keys and values are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
 class Map<K = any, V = any> {
@@ -3331,6 +3368,18 @@ class Map<K = any, V = any> {
     @borrows("this")
     [Symbol.iterator]() {
         return this.entries();
+    }
+
+    // (TypeScriptCompiler#1685)
+    toString() {
+        let result = "";
+        for (let i = this.first; i < this.count; i++) {
+            if (this._entries[i].next < -1) continue;
+            if (result.length > 0) result += ", ";
+            result += __elementText(this._entries[i].key) + " => " + __elementText(this._entries[i].value);
+        }
+
+        return `Map(${this.size}) { ${result} }`;
     }
 
     private initialize(capacity: int) {
@@ -3887,9 +3936,7 @@ class Set<V = any> {
         let first = true;
         for (const value of this.iter()) {
             if (!first) result += ", ";
-            // (a Set of listeners: a function has no text here, TypeScriptCompiler#1636)
-            if (typeof value == "function") result += "[Function]";
-            else result += <string>value;
+            result += __elementText(value);
             first = false;
         }
 

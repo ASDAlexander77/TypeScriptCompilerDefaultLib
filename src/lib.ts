@@ -173,16 +173,75 @@ export class Boolean {
 
 namespace __Number {
 
-    export function toExponential(this: number, fractionDigits = 0) {
-        return convertNumber(50, `%.${fractionDigits}e`, this);
+    // C's %f (`exponential`: %e) with `digits` after the point. Of two texts as near, JavaScript takes the larger,
+    // `(2.5).toFixed(0)` is "3", and C the even one: such a value, whose text ends in a 5 one digit on, is written as the
+    // next double.
+    function rounded(value: number, digits: int, exponential: boolean): string {
+        const kind = exponential ? "e" : "f";
+        const size = digits + 80;
+        const exact = convertNumber(size, `%.${digits + 30}${kind}`, value);
+        let end = exact.length;
+        if (exponential) end = exact.indexOf("e");
+        let tie = exact.substring(end - 30, end - 29) == "5";
+        for (let i = end - 29; tie && i < end; i++) {
+            if (exact.substring(i, i + 1) != "0") tie = false;
+        }
+
+        return convertNumber(size, `%.${digits}${kind}`, tie ? value * (1 + 2 ** (-52)) : value);
+    }
+
+    // "1.5e-04", as C writes it, is "1.5e-4" (TypeScriptCompiler#1689)
+    function shortExponent(text: string): string {
+        const start = text.indexOf("e") + 2;
+        let digit = start;
+        while (digit < text.length - 1 && text.substring(digit, digit + 1) == "0") digit++;
+        return text.substring(0, start) + text.substring(digit);
+    }
+
+    // without `fractionDigits`, as many as the number has
+    export function toExponential(this: number, fractionDigits = -1) {
+        const value = this;
+        if (!isFinite(value)) {
+            return <string>value;
+        }
+
+        if (fractionDigits >= 0) {
+            return shortExponent(rounded(value, fractionDigits, true));
+        }
+
+        let digits = 0;
+        let text = rounded(value, 0, true);
+        while (digits < 16 && parseFloat(text) != value) {
+            digits++;
+            text = rounded(value, digits, true);
+        }
+
+        return shortExponent(text);
     }
 
     export function toFixed(this: number, digits = 0) {
-        return convertNumber(50, `%.${digits}f`, this);
+        const value = this;
+        if (!isFinite(value) || value >= 1e21 || value <= -1e21) {
+            return <string>value;
+        }
+
+        return rounded(value, digits, false);
     }
 
+    // `precision` digits in all: with an exponent where that is under -6 or the digits do not reach the point
     export function toPrecision(this: number, precision = 0) {
-        return convertNumber(50, `%.${precision}g`, this);
+        const value = this;
+        if (precision <= 0 || !isFinite(value)) {
+            return <string>value;
+        }
+
+        const text = rounded(value, precision - 1, true);
+        const exponent = <int>parseFloat(text.substring(text.indexOf("e") + 1));
+        if (exponent < -6 || exponent >= precision) {
+            return shortExponent(text);
+        }
+
+        return rounded(value, precision - 1 - exponent, false);
     }
 
     // In `radix` (2 to 36), as JavaScript writes it: `(255).toString(16)` is "ff" (it was C's "%a",
@@ -294,7 +353,7 @@ export class Number {
         return Number.isInteger(value) && value >= Number.MIN_SAFE_INTEGER && value <= Number.MAX_SAFE_INTEGER;
     }
 
-    public toExponential(fractionDigits = 0) {
+    public toExponential(fractionDigits = -1) {
         return this.value.toExponential(fractionDigits);
     }
 
@@ -354,13 +413,22 @@ export class BigInt {
 @final
 export class Date {
     private timestamp: time_t;
-    constructor (valueOrYear?: time_t | i32, monthIndex?: i32, day = 1, hours = 0, minutes = 0, seconds = 0, milliseconds = 0) {
-        if (valueOrYear != undefined)
+    // `text`: as Date.parse reads it (it was taken for a number, TypeScriptCompiler#1687)
+    constructor (valueOrYear?: number | string | Date, monthIndex?: i32, day = 1, hours = 0, minutes = 0, seconds = 0, milliseconds = 0) {
+        if (typeof valueOrYear == "string")
+        {
+            this.timestamp = Date.parse(valueOrYear);
+        }
+        else if (valueOrYear instanceof Date)
+        {
+            this.timestamp = valueOrYear.timestamp;
+        }
+        else if (typeof valueOrYear == "number")
         {
             if (monthIndex != undefined) {
-                this.timestamp = maketime(valueOrYear - 1900, monthIndex, day, hours, minutes, seconds, milliseconds); 
+                this.timestamp = maketime(<i32>valueOrYear - 1900, monthIndex, day, hours, minutes, seconds, milliseconds); 
             } else {
-                this.timestamp = valueOrYear;
+                this.timestamp = <time_t>valueOrYear;
             }
         }
         else
