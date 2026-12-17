@@ -294,12 +294,43 @@ declare class MatchResults
 
     get length(): index;
 
+    get index(): number;
+
     get start(): index;
 
     get indices(): MatchIndicesResults/* | undefined*/;    
 
     get groups(): { [key: string]: string } | undefined;
 }
+
+@final
+@owned
+declare class RegExpMatchArray
+{
+    private items: string[];
+
+    index: number;
+
+    input: string;
+
+    private source: string;
+
+    constructor(index: number, input: string, source?: string);
+
+    add(item: string): void;
+
+    [index: number]: string;
+
+    get(index: number): string;
+
+    get length(): index;
+
+    toString(): string;
+
+    get groups(): { [key: string]: string } | undefined;
+}
+
+type RegExpExecArray = MatchResults;
 
 @final
 @owned
@@ -318,7 +349,7 @@ declare class RegExp {
 
     private match: Opaque | null;
 
-    private expr: string;
+    source: string;
 
     private flags: string;
 
@@ -363,10 +394,10 @@ declare namespace __String {
 
     function localeCompare(this: string, compareString: string, locale?: string): int;
 
-    function match(this: string, expr: RegExp): string[] | null;
+    function match(this: string, expr: RegExp): RegExpMatchArray | null;
 
     @borrows("this", "expr")
-    function matchAll(this: string, expr: RegExp): Iterator<string[]>;
+    function matchAll(this: string, expr: RegExp): Iterator<RegExpMatchArray>;
 
     function normalize(this: string, form?: string): string;
     
@@ -447,10 +478,10 @@ declare class String {
 
     localeCompare(this: string, compareString: string, locale?: string): int;
 
-    match(this: string, expr: RegExp): string[] | null;
+    match(this: string, expr: RegExp): RegExpMatchArray | null;
 
     @borrows("this", "expr")
-    matchAll(this: string, expr: RegExp): Iterator<string[]>;
+    matchAll(this: string, expr: RegExp): Iterator<RegExpMatchArray>;
 
     normalize(this: string, form?: string): string;
     
