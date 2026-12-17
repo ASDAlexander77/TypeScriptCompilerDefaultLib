@@ -66,7 +66,13 @@ static std::vector<const char*> formats {
 static time_t utc_time(std::tm *tm)
 {
 #ifdef _WIN32
-    return _mkgmtime(tm);
+    // by arithmetic: _mkgmtime has no time before 1970 (TypeScriptCompiler#1762)
+    auto year = static_cast<long long>(tm->tm_year) + 1900 - (tm->tm_mon < 2 ? 1 : 0);
+    auto era = (year >= 0 ? year : year - 399) / 400;
+    auto yearOfEra = year - era * 400;
+    auto dayOfYear = (153 * (tm->tm_mon < 2 ? tm->tm_mon + 10 : tm->tm_mon - 2) + 2) / 5 + tm->tm_mday - 1;
+    auto days = era * 146097 + yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear - 719468;
+    return ((days * 24 + tm->tm_hour) * 60 + tm->tm_min) * 60 + tm->tm_sec;
 #else
     return timegm(tm);
 #endif
@@ -251,7 +257,17 @@ extern "C" TSLANG_EXPORT long long parse_date(const char* dateStr)
         else
         {
             tm.tm_isdst = -1;
-            time = std::mktime(&tm);
+            auto local = tm;
+            time = std::mktime(&local);
+#ifdef _WIN32
+            if (time == -1 && tm.tm_year < 70)
+            {
+                // in the standard time of today
+                long timezone = 0;
+                _get_timezone(&timezone);
+                time = utc_time(&tm) + timezone;
+            }
+#endif
             if (time == -1)
             {
                 continue;

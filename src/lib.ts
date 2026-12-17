@@ -410,6 +410,34 @@ export class BigInt {
     }    
 }
 
+// A Date's time is whole milliseconds; one outside the range of JavaScript's dates is an invalid date, whose number is NaN
+// (TypeScriptCompiler#1748)
+function __isInvalidTime(time: time_t): boolean {
+    return time < -8640000000000000 || time > 8640000000000000;
+}
+
+function __timeOf(time: number): time_t {
+    if (time >= -8640000000000000 && time <= 8640000000000000) {
+        return <time_t>time;
+    }
+
+    return -8640000000000001;
+}
+
+function __numberOfTime(time: time_t): number {
+    if (__isInvalidTime(time)) {
+        return NaN;
+    }
+
+    return <number>time;
+}
+
+// (before 1970 too: -1 is 999 ms of the second before)
+function __millisecondsOf(time: time_t): i32 {
+    const rest = <i32>(time % 1000);
+    return rest < 0 ? rest + 1000 : rest;
+}
+
 @final
 export class Date {
     private timestamp: time_t;
@@ -417,7 +445,7 @@ export class Date {
     constructor (valueOrYear?: number | string | Date, monthIndex?: i32, day = 1, hours = 0, minutes = 0, seconds = 0, milliseconds = 0) {
         if (typeof valueOrYear == "string")
         {
-            this.timestamp = Date.parse(valueOrYear);
+            this.timestamp = __timeOf(Date.parse(valueOrYear));
         }
         else if (valueOrYear instanceof Date)
         {
@@ -428,7 +456,7 @@ export class Date {
             if (monthIndex != undefined) {
                 this.timestamp = maketime(<i32>valueOrYear - 1900, monthIndex, day, hours, minutes, seconds, milliseconds); 
             } else {
-                this.timestamp = <time_t>valueOrYear;
+                this.timestamp = __timeOf(valueOrYear);
             }
         }
         else
@@ -445,7 +473,7 @@ export class Date {
         return getMilliseconds();
     }
 
-    static parse(dateString: string): time_t {
+    static parse(dateString: string): number {
 
         const result = parse_date(dateString);
         if (result == -1)
@@ -475,7 +503,7 @@ export class Date {
     }    
 
     getMilliseconds(): i32 {
-        return this.timestamp % 1000;
+        return __millisecondsOf(this.timestamp);
     }
 
     getMinutes(): i32 {
@@ -490,8 +518,8 @@ export class Date {
         return localtime_tm(this.timestamp).tm_sec;
     }      
 
-    getTime(): long {
-        return this.timestamp;
+    getTime(): number {
+        return __numberOfTime(this.timestamp);
     } 
 
     getTimezoneOffset(): i32 {
@@ -515,7 +543,7 @@ export class Date {
     }    
 
     getUTCMilliseconds(): i32 {
-        return this.timestamp % 1000;
+        return __millisecondsOf(this.timestamp);
     }
 
     getUTCMinutes(): i32 {
@@ -535,107 +563,187 @@ export class Date {
     }  
 
     setDate(mday: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = localtime_tm(this.timestamp);
-        this.timestamp = maketime(lt.tm_year, lt.tm_mon, mday, lt.tm_hour, lt.tm_min, lt.tm_sec, this.timestamp % 1000); 
+        this.timestamp = maketime(lt.tm_year, lt.tm_mon, mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
     }    
 
     setFullYear(year: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = localtime_tm(this.timestamp);
-        this.timestamp = maketime(year - 1900, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, this.timestamp % 1000); 
+        this.timestamp = maketime(year - 1900, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
     }    
 
     setHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(lt.tm_year, lt.tm_mon, lt.tm_mday, hours, 
-            minutes == undefined ? lt.tm_min : minutes, seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? this.timestamp % 1000 : ms); 
+            minutes == undefined ? lt.tm_min : minutes, seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
     }        
 
     setMilliseconds(ms: i32) {
-        this.timestamp += ms - this.timestamp % 1000;
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
+        this.timestamp += ms - __millisecondsOf(this.timestamp);
     }
 
     setMinutes(minutes: i32, seconds?: i32, ms?: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, minutes, 
-            seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? this.timestamp % 1000 : ms); 
+            seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
     }        
 
     setMonth(month: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = localtime_tm(this.timestamp);
-        this.timestamp = maketime(lt.tm_year, month, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, this.timestamp % 1000); 
+        this.timestamp = maketime(lt.tm_year, month, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
     }        
 
     setSeconds(seconds: i32, ms?: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, seconds, 
-            ms == undefined ? this.timestamp % 1000 : ms); 
+            ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
     }        
 
-    setTime(time: long) {
-        this.timestamp = time; 
+    setTime(time: number) {
+        this.timestamp = __timeOf(time); 
     }        
 
     setUTCDate(mday: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = gmtime_tm(this.timestamp);
-        this.timestamp = makegmtime(lt.tm_year, lt.tm_mon, mday, lt.tm_hour, lt.tm_min, lt.tm_sec, this.timestamp % 1000); 
+        this.timestamp = makegmtime(lt.tm_year, lt.tm_mon, mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
     }    
 
     setUTCFullYear(year: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = gmtime_tm(this.timestamp);
-        this.timestamp = makegmtime(year - 1900, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, this.timestamp % 1000); 
+        this.timestamp = makegmtime(year - 1900, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
     }    
 
     setUTCHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = gmtime_tm(this.timestamp);
         this.timestamp = makegmtime(lt.tm_year, lt.tm_mon, lt.tm_mday, hours, 
-            minutes == undefined ? lt.tm_min : minutes, seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? this.timestamp % 1000 : ms); 
+            minutes == undefined ? lt.tm_min : minutes, seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
     }        
 
     setUTCMilliseconds(ms: i32) {
-        this.timestamp += ms - this.timestamp % 1000;
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
+        this.timestamp += ms - __millisecondsOf(this.timestamp);
     }
 
     setUTCMinutes(minutes: i32, seconds?: i32, ms?: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = gmtime_tm(this.timestamp);
         this.timestamp = makegmtime(lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, minutes, 
-            seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? this.timestamp % 1000 : ms); 
+            seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
     }        
 
     setUTCMonth(month: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = gmtime_tm(this.timestamp);
-        this.timestamp = makegmtime(lt.tm_year, month, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, this.timestamp % 1000); 
+        this.timestamp = makegmtime(lt.tm_year, month, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
     }        
 
     setUTCSeconds(seconds: i32, ms?: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = gmtime_tm(this.timestamp);
         this.timestamp = makegmtime(lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, seconds, 
-            ms == undefined ? this.timestamp % 1000 : ms); 
+            ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
     }        
 
     setYear(year: i32) {
+        if (__isInvalidTime(this.timestamp)) {
+            return;
+        }
+
         let lt = localtime_tm(this.timestamp);
-        this.timestamp = maketime(year, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, this.timestamp % 1000); 
+        this.timestamp = maketime(year, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
     }      
 
     toDateString() {
+        if (__isInvalidTime(this.timestamp)) {
+            return "Invalid Date" + "";
+        }
+
         return time_format(100, "%#x", this.timestamp, false);
     }
 
     toISOString() {
-        const ms = convertInteger(50, ".%03dZ", this.timestamp % 1000);
+        if (__isInvalidTime(this.timestamp)) {
+            throw new RangeError("Invalid time value");
+        }
+
+        const ms = convertInteger(50, ".%03dZ", __millisecondsOf(this.timestamp));
         return time_format(100, "%FT%T", this.timestamp, true) + ms;
     }
 
     toJSON() {
-        const ms = convertInteger(50, ".%03dZ", this.timestamp % 1000);
+        if (__isInvalidTime(this.timestamp)) {
+            return null!;
+        }
+
+        const ms = convertInteger(50, ".%03dZ", __millisecondsOf(this.timestamp));
         return time_format(100, "%FT%T", this.timestamp, true) + ms;
     }
 
     toLocaleDateString(locale = "") {
+        if (__isInvalidTime(this.timestamp)) {
+            return "Invalid Date" + "";
+        }
+
         return time_format_locale(100, "%#x", this.timestamp, locale, false);
     }
 
     toLocaleString(locale = "", options?: { timeZone?: string }) {
+        if (__isInvalidTime(this.timestamp)) {
+            return "Invalid Date" + "";
+        }
+
         if (options != undefined && options.timeZone == 'UTC') {
             return time_format_locale(100, "%#c", this.timestamp, locale, true);
         }
@@ -644,6 +752,10 @@ export class Date {
     }    
 
     toLocaleTimeString(locale = "", options?: { timeZone?: string }) {
+        if (__isInvalidTime(this.timestamp)) {
+            return "Invalid Date" + "";
+        }
+
         if (options != undefined && options.timeZone == 'UTC') {
             return time_format_locale(100, "%X", this.timestamp, locale, true);
         }
@@ -652,25 +764,37 @@ export class Date {
     }    
 
     toString() {
+        if (__isInvalidTime(this.timestamp)) {
+            return "Invalid Date" + "";
+        }
+
         return timestamp_to_string(26, this.timestamp);// + time_format(100, "%z", this.timestamp, false);
     }
 
     toTimeString() {
+        if (__isInvalidTime(this.timestamp)) {
+            return "Invalid Date" + "";
+        }
+
         // TODO: in linux %Z is not returning right value and crashes  "%T %Z"
         return time_format(100, "%T", this.timestamp, false);
     }   
 
     toUTCString() {
+        if (__isInvalidTime(this.timestamp)) {
+            return "Invalid Date" + "";
+        }
+
         return time_to_string(26, this.timestamp, true);// + time_format(100, "%z", this.timestamp, true);
     }
 
     valueOf() {
-        return this.timestamp;
+        return __numberOfTime(this.timestamp);
     }
 
     [Symbol.toPrimitive](hint: string) : string | number {
         if (hint === "number") {
-            return <number>this.timestamp;
+            return __numberOfTime(this.timestamp);
         }
         
         if (hint === "string") {

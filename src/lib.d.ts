@@ -160,7 +160,7 @@ declare class Date {
 
     static now(): time_t;
     
-    static parse(dateString: string): time_t;
+    static parse(dateString: string): number;
 
     static UTC(year: i32, monthIndex?: i32, day?: i32, hours?: i32, minutes?: i32, seconds?: i32, milliseconds?: i32): time_t;
 
@@ -180,7 +180,7 @@ declare class Date {
 
     getSeconds(): i32;
 
-    getTime(): long;
+    getTime(): number;
 
     getTimezoneOffset(): i32;
 
@@ -216,7 +216,7 @@ declare class Date {
 
     setSeconds(seconds: i32, ms?: i32);
 
-    setTime(time: long);
+    setTime(time: number);
 
     setUTCDate(mday: i32);
 
@@ -252,7 +252,7 @@ declare class Date {
 
     toUTCString(): string;
 
-    valueOf(): time_t;
+    valueOf(): number;
 
     [Symbol.toPrimitive](hint: string) : string | number;
 }

@@ -102,9 +102,15 @@ export function maketime(year: i32, month: i32, day: i32, hour: i32, minutes: i3
 
 @nodrops declare function gmtime_r(time: Reference<time_t>, tm: Reference<c_tm>) : Reference<c_tm>;
 @nodrops declare function localtime_r(time: Reference<time_t>, tm: Reference<c_tm>) : Reference<c_tm>;
+// the whole seconds of a time in ms: those before it, for one before 1970 too
+function __secondsOf(time: long): long {
+    const seconds: long = time / 1000;
+    return seconds * 1000 > time ? seconds - 1 : seconds;
+}
+
 function c_time(time: long, isUtc: boolean): c_tm {
     let tmDest: c_tm = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    let timeInSec: time_t = time / 1000;
+    let timeInSec: time_t = __secondsOf(time);
     if (isUtc) {
         gmtime_r(Ref(timeInSec), Ref(tmDest));
     } else {
@@ -140,7 +146,7 @@ export function gettimezone(): i32 {
 @nodrops declare function ctime_r(time: Reference<time_t>, buffer: string): Opaque;
 @dllname("timestamp_to_string")
 export function timestamp_to_string(maxsize: index, time: long): string {
-    let timeInSec: time_t = time / 1000;
+    let timeInSec: time_t = __secondsOf(time);
     let buffer : char[] = [];
     buffer.length = maxsize;
     const s = <string> <Opaque> Ref(buffer[0]);

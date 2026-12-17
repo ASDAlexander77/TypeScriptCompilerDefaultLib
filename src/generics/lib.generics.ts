@@ -105,8 +105,14 @@ function __moveAll<T>(source: T[], target: T[]): void {
 }
 
 namespace __Array {
-    function at<T>(this: T[], index: int) {
-        return this[index];
+    // a negative index counts from the end; undefined where there is no element
+    function at<T>(this: T[], index: int): T | undefined {
+        const i = index < 0 ? index + this.length : index;
+        if (i < 0 || i >= this.length) {
+            return undefined;
+        }
+
+        return this[i];
     }
 
     @sharesElements
@@ -665,8 +671,18 @@ class Array<T> {
         this.data.length = count;
     }
 
+    // (`new Array<number>(n)` of a number n: n of them, as JavaScript has it, not one that is n, TypeScriptCompiler#1761)
     constructor(...args: T[]) {
-        this.data = args;
+        if (typeof args[0] == "number") {
+            if (args.length == 1) {
+                this.data = [];
+                this.data.length = <int>args[0];
+            } else {
+                this.data = args;
+            }
+        } else {
+            this.data = args;
+        }
     }
 
     public [index: int]: T;
@@ -766,7 +782,7 @@ class Array<T> {
     }
 
     public at(index: int) {
-        return this[index];
+        return this[index < 0 ? index + this.length : index];
     }
 
     @sharesElements
@@ -3026,6 +3042,11 @@ namespace JSON {
         // (`value` by its own type: in the branch of a `typeof` it may have its kind only)
         const given: T = value;
         if (typeof value == "string") {
+            // (a null of it: an invalid Date's toJSON, TypeScriptCompiler#1748)
+            if (given === null) {
+                return new JsonValue();
+            }
+
             // a copy: the JsonValue keeps its string, and an array's element is only lent here
             return JsonValue.ofString(<string>value + "");
         } else if (typeof value == "boolean") {
