@@ -387,6 +387,12 @@ namespace __Array {
                 for (let i = 1; i in this; i++) result = func(result, this[i], i);
                 return result;
             }
+            else if (typeof this[0] == "number") {
+                // integers given to a function of numbers (`[1, 2].reduce(add)`, TypeScriptCompiler#1712)
+                let result = <V><any>this[0];
+                for (let i = 1; i in this; i++) result = func(result, this[i], i);
+                return result;
+            }
         }
         else {
             let result = initial;
@@ -407,6 +413,11 @@ namespace __Array {
 
             if (__is<V, T>(this[0])) {
                 let result = <V>this[this.length - 1];
+                for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
+                return result;
+            }
+            else if (typeof this[0] == "number") {
+                let result = <V><any>this[this.length - 1];
                 for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
                 return result;
             }
