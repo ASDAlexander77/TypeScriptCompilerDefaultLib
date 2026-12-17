@@ -23,10 +23,11 @@ namespace process {
 }
 ```
 
-- `argv()[0]` is the program. A compiled program's arguments follow it. Under the JIT the program
-  is `tslang`, so its options come next, then the script, then the script's own arguments - the way
-  `node script.js a b` gives `["node", "script.js", "a", "b"]`. On Linux and Android the arguments
-  are read from `/proc/self/cmdline`, on Windows from `GetCommandLineW`.
+- `argv()[0]` is the program, and its arguments follow it. Under the JIT the program is the script:
+  `tslang --opt script.ts a b` gives `["script.ts", "a", "b"]`, what `main(argc, argv)` gets, without
+  tslang's own options. (Up to `v0.0-pre-alpha159` it gave tslang's whole command line.) Arguments
+  that start with `-` go after a `--`: `tslang script.ts -- a --b`. A compiled program's arguments are
+  read from `/proc/self/cmdline` on Linux and Android, from `GetCommandLineW` on Windows.
 - `setEnv` and `unsetEnv` change the environment of this process and of the processes it starts.
   A name that is empty or has an `=` in it is an `Error` (`EINVAL`). Unsetting a variable that is
   not set is no error. On Windows the variables are read and written through the Win32 API, which

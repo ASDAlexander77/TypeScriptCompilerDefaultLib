@@ -2484,8 +2484,8 @@ function __os_error<T = int>(length: T): Error {
 // The process, as Node's `process` has it, with functions where Node has properties: process.argv()
 // rather than process.argv. See docs/process-fs.md.
 namespace process {
-    // The command line: argv()[0] is the program. Under the JIT the program is tslang, so its
-    // options come next, then the script, then the script's arguments - as with `node script.js`.
+    // The command line: argv()[0] is the program - under the JIT the script, as tslang was given it -
+    // and the program's arguments follow. tslang's own options are not in it.
     function argv<T = int>(): string[] {
         const args: string[] = [];
         const count = tslang_process_argc();
