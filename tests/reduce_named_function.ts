@@ -12,4 +12,4 @@ assert([1.5, 2].reduce(add) == 3.5, "numbers");
 assert([5].reduce(add) == 5, "one element");
 assert([1, 2].reduce(add, 10) == 13, "an initial value");
 assert(["a", "b"].reduce((a, b) => a + b) == "ab", "strings");
-print("done.");
+print("ALL DONE");

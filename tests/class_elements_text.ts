@@ -24,4 +24,4 @@ const map = new Map<Plain, Plain[]>();
 map.set(plain, [plain]);
 assert(map.get(plain)![0].n == 1, "a Map of them");
 assert(map.toString() == "Map(1) { [object Object] => [object Object] }", "its text");
-print("done.");
+print("ALL DONE");

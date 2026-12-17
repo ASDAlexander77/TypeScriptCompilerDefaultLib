@@ -15,4 +15,4 @@ function daysBetween(from: string, to: string) {
 }
 
 assert(daysBetween("2024-02-28", "2024-03-01") == 2, "days");
-print("done.");
+print("ALL DONE");

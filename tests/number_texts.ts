@@ -24,4 +24,4 @@ same((0.0000001234).toPrecision(2), "1.2e-7");
 same((0.00001234).toPrecision(2), "0.000012");
 same((99.99).toPrecision(3), "100");
 same((12).toPrecision(), "12");
-print("done.");
+print("ALL DONE");

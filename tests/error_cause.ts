@@ -29,4 +29,4 @@ try {
 }
 
 assert(seen == "Missingxy", "a subclass");
-print("done.");
+print("ALL DONE");
