@@ -1,5 +1,5 @@
-// a rest parameter typed Array<T> is a T[] (#1705)
 // not own
+// a rest parameter typed Array<T> is a T[] (#1705)
 
 function count(...xs: Array<number>) {
     return xs.length;
