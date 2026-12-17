@@ -324,7 +324,10 @@ namespace __Array {
         const parts: string[] = [];
         const length = this.length;
         for (let i = 0; i < length; i++) {
-            if (i > 0) {
+            // an element that is null or undefined is "" (TypeScriptCompiler#1674)
+            if (this[i] == null) {
+                if (i > 0) parts.push(separator + "");
+            } else if (i > 0) {
                 parts.push(separator + this[i]);
             } else {
                 parts.push("" + this[i]);
@@ -928,7 +931,7 @@ type TypedArrayTotal<T> = T extends s64 ? T : T extends u64 ? T : number;
 // holds a count of them and none owns them alone. The length is fixed, as in JavaScript: there is no
 // push, pop, shift, unshift or splice. Not here: set(array, offset), which the indexer's set(index,
 // value) takes the name of, as a class cannot overload a method; `buffer`, as its elements are not
-// an ArrayBuffer's bytes (a DataView reads those); and the static from, of and BYTES_PER_ELEMENT, as Uint8Array and its kin are type names.
+// an ArrayBuffer's bytes (a DataView reads those). `from` takes an array, not any iterable.
 class TypedArray<T> {
     private store: Shared<T[]>;
     private first: int;
@@ -964,6 +967,26 @@ class TypedArray<T> {
         this.first = 0;
         this.count = source.length;
         this.store = new Shared<T[]>(data);
+    }
+
+    // Uint8Array.of(1, 2), Float64Array.from([1.5, 2.5], x => x * 2) (TypeScriptCompiler#1675)
+    public static of(...values: T[]): TypedArray<T> {
+        const result = new TypedArray<T>(values.length);
+        for (let i = 0; i < values.length; i++) result.set(i, values[i]);
+        return result;
+    }
+
+    public static from<U>(source: U[], map?: (value: U, index: int) => number): TypedArray<T> {
+        const result = new TypedArray<T>(source.length);
+        for (let i = 0; i < source.length; i++) {
+            result.set(i, map ? <T>map(source[i], i) : <T>source[i]);
+        }
+
+        return result;
+    }
+
+    public static get BYTES_PER_ELEMENT(): int {
+        return sizeof<T>();
     }
 
     public [index: int]: T;
