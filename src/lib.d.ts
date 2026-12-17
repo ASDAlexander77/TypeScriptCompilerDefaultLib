@@ -272,7 +272,9 @@ declare class MatchResults
 
     private lastIndex: index;
 
-    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index);
+    private source: string;
+
+    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string);
 
     [index: number]: string;
 
@@ -283,6 +285,8 @@ declare class MatchResults
     get start(): index;
 
     get indices(): MatchIndicesResults/* | undefined*/;    
+
+    get groups(): { [key: string]: string } | undefined;
 }
 
 @final

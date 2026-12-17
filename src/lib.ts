@@ -543,7 +543,7 @@ export class MatchIndicesResults
 @final
 export class MatchResults
 {
-    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0) {
+    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "") {
     }
 
     [index: number]: string;
@@ -571,6 +571,61 @@ export class MatchResults
         // a new one each time: it holds no state of its own, and a cached one in a field could
         // only be lent out, never returned, under -mm=own
         return new MatchIndicesResults(this.match, this.lastIndex);
+    }
+
+    // what the named groups of the pattern matched, by name; undefined when it has none. The names are read from the
+    // pattern, where the n-th group that captures is the n-th `(` that is no `(?` but a `(?<name>` (not in a class, nor
+    // escaped). An unmatched group gives "", as by its number
+    get groups(): { [key: string]: string } | undefined {
+        const source = this.source;
+        const len: int = source.length;
+        const names: string[] = [];
+        const numbers: int[] = [];
+        let count: int = 0;
+        let inClass = false;
+        for (let i: int = 0; i < len; i++) {
+            const c = source[i];
+            if (c == '\\') {
+                i++;
+                continue;
+            }
+
+            if (inClass) {
+                inClass = c != ']';
+                continue;
+            }
+
+            if (c == '[') {
+                inClass = true;
+                continue;
+            }
+
+            if (c != '(') continue;
+
+            if (i + 1 >= len || source[i + 1] != '?') {
+                count++;
+                continue;
+            }
+
+            // (?<name> and not the looks behind, (?<= and (?<!
+            if (i + 3 >= len || source[i + 2] != '<' || source[i + 3] == '=' || source[i + 3] == '!') continue;
+
+            count++;
+            const end = source.indexOf(">", i + 3);
+            if (end < 0) break;
+            names.push(source.substring(i + 3, end));
+            numbers.push(count);
+            i = end;
+        }
+
+        if (names.length == 0) return undefined;
+
+        const result: { [key: string]: string } = {};
+        for (let i = 0; i < names.length; i++) {
+            result[names[i]] = this.get(numbers[i]);
+        }
+
+        return result;
     }
 }
 
@@ -640,7 +695,7 @@ export class RegExp
 
         this.match = cmatch;
 
-        return new MatchResults(cmatch, this.hasIndices, lastIndex);
+        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source);
     }
 
     test(s: string) {
