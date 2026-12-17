@@ -3,8 +3,26 @@ const LC_COLLATE = 1;
 // `message` stays the first field, right after the vtable: the report of an uncaught exception reads it there
 // (TypeScriptCompiler's UncaughtException.h). `name` comes after the constructor's fields, so it is a field a
 // subclass may set (`this.name = "ValidationError"`), as in JavaScript.
+// `new Error(message, { cause: e })`
+export type ErrorOptions = { cause?: any };
+
 export class Error {
-    public constructor(public message?: string, public filename?: string, public line?: int) {
+    public message?: string;
+
+    public filename?: string;
+
+    public line?: int;
+
+    // (the second argument: the options, as in JavaScript, or a file's name as Firefox has it)
+    public constructor(message?: string, filename?: string | ErrorOptions, line?: int) {
+        this.message = message;
+        this.line = line;
+        if (typeof filename == "string") {
+            this.filename = filename;
+        } else if (filename !== undefined) {
+            this.cause = filename.cause;
+        }
+
         // where it is made: the return addresses, named only when `stack` is read. 32, as the library's own
         // frames (the capture, the constructors) come first and are left out: the program's are after them
         const frames: index[] = [];
@@ -18,6 +36,9 @@ export class Error {
     private stackFrames: index[];
 
     private stackText?: string;
+
+    // what led to it (TypeScriptCompiler#1702)
+    public cause?: any;
 
     // JavaScript's Error.prototype.toString: "Name: message", or the name alone when there is no message
     public toString(): string {
@@ -55,35 +76,35 @@ export class Error {
 }
 
 export class RangeError extends Error {
-    public constructor(message?: string, filename?: string, line?: int) {
+    public constructor(message?: string, filename?: string | ErrorOptions, line?: int) {
         super(message, filename, line);
         this.name = "RangeError";
     }
 }
 
 export class TypeError extends Error {
-    public constructor(message?: string, filename?: string, line?: int) {
+    public constructor(message?: string, filename?: string | ErrorOptions, line?: int) {
         super(message, filename, line);
         this.name = "TypeError";
     }
 }
 
 export class SyntaxError extends Error {
-    public constructor(message?: string, filename?: string, line?: int) {
+    public constructor(message?: string, filename?: string | ErrorOptions, line?: int) {
         super(message, filename, line);
         this.name = "SyntaxError";
     }
 }
 
 export class URIError extends Error {
-    public constructor(message?: string, filename?: string, line?: int) {
+    public constructor(message?: string, filename?: string | ErrorOptions, line?: int) {
         super(message, filename, line);
         this.name = "URIError";
     }
 }
 
 export class ReferenceError extends Error {
-    public constructor(message?: string, filename?: string, line?: int) {
+    public constructor(message?: string, filename?: string | ErrorOptions, line?: int) {
         super(message, filename, line);
         this.name = "ReferenceError";
     }
