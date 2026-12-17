@@ -38,7 +38,8 @@ extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_str_length(std::c
 
 extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_position(std::cmatch *cm, size_t subIndex)
 {
-    return static_cast<size_t>(cm->position(subIndex));
+    // (not cm->position(): libc++ has no start to count from after a search that goes on, see get_match_flags_at)
+    return static_cast<size_t>(cm->prefix().length() + (cm->operator[](subIndex).first - cm->operator[](0).first));
 }
 
 extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_length(std::cmatch *cm, size_t subIndex)
@@ -142,7 +143,17 @@ static std::regex make_regex(const char *expr, const char *flags)
 static std::regex_constants::match_flag_type get_match_flags_at(const char *flags, size_t position)
 {
     auto matchFlags = get_match_flags(flags);
-    return position > 0 ? matchFlags | std::regex_constants::match_prev_avail : matchFlags;
+    if (position > 0)
+    {
+        matchFlags |= std::regex_constants::match_prev_avail;
+#ifdef _LIBCPP_VERSION
+        // libc++'s `^` matches at the start of a search in spite of match_prev_avail, which also takes match_not_bol
+        // away. Its regex_iterator goes on with this flag, and then `^` looks at the character before
+        matchFlags |= std::regex_constants::__no_update_pos;
+#endif
+    }
+
+    return matchFlags;
 }
 
 // the search starts at `position` of `s`; the result is counted from there
