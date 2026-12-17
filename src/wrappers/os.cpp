@@ -219,13 +219,40 @@ extern "C" TSLANG_EXPORT void tslang_os_result_copy_to(char *buffer, int count)
 
 // ---- process ----
 
-// The command line as the operating system gave it to the process: under the JIT that is tslang's
-// own, with the script after its options. Taken once: it does not change.
+// What tslang gives a program its JIT runs, the same as `main`'s: the script, then the script's own
+// arguments, UTF-8. Found in tslang by name (TypeScriptCompiler's jit.cpp), so a compiled program has
+// none, and neither has an older tslang: the process's command line is taken then.
+#ifndef _WIN32
+extern "C" __attribute__((weak)) int __tslang_program_arguments(const char *const **argv);
+#endif
+
+static int jit_arguments(const char *const **argv)
+{
+#ifdef _WIN32
+    using ProgramArguments = int (*)(const char *const **);
+    auto given = reinterpret_cast<ProgramArguments>(
+        GetProcAddress(GetModuleHandleW(nullptr), "__tslang_program_arguments"));
+    return given ? given(argv) : 0;
+#else
+    return __tslang_program_arguments ? __tslang_program_arguments(argv) : 0;
+#endif
+}
+
+// The command line as the operating system gave it to the process, or the JIT's (above). Taken once:
+// it does not change.
 static std::vector<std::string> arguments;
 static std::once_flag argumentsTaken;
 
 static void take_arguments()
 {
+    const char *const *given = nullptr;
+    auto givenCount = jit_arguments(&given);
+    if (givenCount > 0)
+    {
+        arguments.assign(given, given + givenCount);
+        return;
+    }
+
 #ifdef _WIN32
     int count = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &count);

@@ -20,8 +20,8 @@ function envValue(name: string): string {
 }
 
 function main() {
-    // argv()[0] is the program: the test's executable, or tslang under the JIT, followed there by
-    // the script. Either way one of them names this test.
+    // argv()[0] is the program: the test's executable, or the script under the JIT (with a tslang up to
+    // alpha159, tslang itself, followed by the script). Either way one of them names this test.
     const args = process.argv();
     assert(args.length >= 1, "the program is the first argument");
     let named = false;
