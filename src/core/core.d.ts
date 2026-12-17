@@ -1,12 +1,15 @@
+declare type ErrorOptions = { cause?: any };
+
 @owned
 declare class Error {
     public message?: string;
     public filename?: string;
     public line?: int;
-    constructor(message?: string, filename?: string, line?: int);
+    constructor(message?: string, filename?: string | ErrorOptions, line?: int);
     public name: string;
     private stackFrames: index[];
     private stackText?: string;
+    public cause?: any;
     public toString(): string;
     public get stack(): string;
     public set stack(value: string);
@@ -14,22 +17,27 @@ declare class Error {
 
 @owned
 declare class RangeError extends Error {
-    constructor(message?: string, filename?: string, line?: int);
+    constructor(message?: string, filename?: string | ErrorOptions, line?: int);
 }
 
 @owned
 declare class TypeError extends Error {
-    constructor(message?: string, filename?: string, line?: int);
+    constructor(message?: string, filename?: string | ErrorOptions, line?: int);
 }
 
 @owned
 declare class SyntaxError extends Error {
-    constructor(message?: string, filename?: string, line?: int);
+    constructor(message?: string, filename?: string | ErrorOptions, line?: int);
+}
+
+@owned
+declare class URIError extends Error {
+    constructor(message?: string, filename?: string | ErrorOptions, line?: int);
 }
 
 @owned
 declare class ReferenceError extends Error {
-    constructor(message?: string, filename?: string, line?: int);
+    constructor(message?: string, filename?: string | ErrorOptions, line?: int);
 }
 
 @owned

@@ -25,6 +25,18 @@ declare function isNaN(val: number): boolean;
 declare function isFinite(val: number): boolean;
 
 @owned
+declare function encodeURIComponent(text: string): string;
+
+@owned
+declare function encodeURI(text: string): string;
+
+@owned
+declare function decodeURIComponent(text: string): string;
+
+@owned
+declare function decodeURI(text: string): string;
+
+@owned
 declare namespace __Boolean {
     function toString(this: boolean): string;
 }
@@ -144,7 +156,7 @@ declare class BigInt {
 declare class Date {
     private timestamp: time_t;
     
-    constructor (valueOrYear?: time_t | i32, monthIndex?: i32, day?: i32, hours?: i32, minutes?: i32, seconds?: i32, milliseconds?: i32);
+    constructor (valueOrYear?: number | string | Date, monthIndex?: i32, day?: i32, hours?: i32, minutes?: i32, seconds?: i32, milliseconds?: i32);
 
     static now(): time_t;
     
@@ -272,7 +284,9 @@ declare class MatchResults
 
     private lastIndex: index;
 
-    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index);
+    private source: string;
+
+    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string);
 
     [index: number]: string;
 
@@ -280,7 +294,11 @@ declare class MatchResults
 
     get length(): index;
 
+    get start(): index;
+
     get indices(): MatchIndicesResults/* | undefined*/;    
+
+    get groups(): { [key: string]: string } | undefined;
 }
 
 @final
@@ -359,6 +377,7 @@ declare namespace __String {
     function repeat(this: string, count: int): string;
 
     function replace(this: string, pattern: string | RegExp, replacement: string): string;
+    function __replaceWith(this: string, pattern: string | RegExp, all: boolean, f: (match: string, ...rest: string[]) => string): string;
 
     function replaceAll(this: string, pattern: string | RegExp, replacement: string): string;
     

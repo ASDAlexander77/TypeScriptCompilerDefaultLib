@@ -53,6 +53,12 @@ function __is_any<V extends never>(t: V): t is V {
     return true;
 }
 
+// `__fits<string, __KnownType<T>>("")`: false of a T that is `any`, so that the branch is not made for it
+type __KnownType<T> = symbol extends T ? number : string;
+function __fits<V extends T, T>(t: V): t is V {
+    return true;
+}
+
 // What toSpliced gives, for T[] and Array<T> alike: a copy of `source` with `deleteCount` elements at
 // `start` replaced by `items`. A negative start counts from the end; both are clamped into range.
 // The items are moved in (their caller gives them up, as push's do); the rest are shared, as slice's.
@@ -193,8 +199,8 @@ namespace __Array {
 
     // A callback takes the element and its index, as JavaScript gives them; one that takes the element only
     // is given as one taking both (the compiler's fewer-parameters thunk).
-    function every<T>(this: T[], func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (!func(this[i], i)) return false;
+    function every<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
+        for (let i = 0; i < this.length; i++) if (!func(this[i], i, this)) return false;
         return true;
     }
 
@@ -229,44 +235,44 @@ namespace __Array {
     }
 
     @sharesElements
-    function filter<T>(this: T[], func: (v: T, i: number) => boolean) {
+    function filter<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
         let result: T[] = [];
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) result.push(this[i]);
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) result.push(this[i]);
         return result;
     }
 
     @sharesElements
-    function* filter2<T>(this: T[], func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) yield this[i];
+    function* filter2<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) yield this[i];
     }
 
-    function find<T>(this: T[], func: (v: T, i: number) => boolean): T | undefined {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return this[i];
+    function find<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean): T | undefined {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    function findIndex<T>(this: T[], func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return i;
+    function findIndex<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return i;
         return -1;
     }
 
     // undefined when there is none, as find gives: it gave -1, which is findLastIndex's answer
-    function findLast<T>(this: T[], func: (v: T, i: number) => boolean): T | undefined {
-        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i)) return this[i];
+    function findLast<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean): T | undefined {
+        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    function findLastIndex<T>(this: T[], func: (v: T, i: number) => boolean) {
+    function findLastIndex<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
         for (let i = this.length - 1; i >= 0; i--) {
             const v = this[i];
-            if (func(v, i)) return i;
+            if (func(v, i, this)) return i;
         }
 
         return -1;
     }
 
-    function forEach<T>(this: T[], func: (v: T, i: number) => void) {
-        for (let i = 0; i < this.length; i++) func(this[i], i);
+    function forEach<T>(this: T[], func: (v: T, i: number, array: T[]) => void) {
+        for (let i = 0; i < this.length; i++) func(this[i], i, this);
     }
 
     function includes<T>(this: T[], searchElement: T, fromIndex = 0) {
@@ -318,7 +324,12 @@ namespace __Array {
         const parts: string[] = [];
         const length = this.length;
         for (let i = 0; i < length; i++) {
-            if (i > 0) {
+            // an element that is null or undefined is "" (TypeScriptCompiler#1674)
+            if (this[i] == null) {
+                if (i > 0) parts.push(separator + "");
+            } else if (typeof this[i] == "class") {
+                parts.push((i > 0 ? separator : "") + __elementText(this[i]));
+            } else if (i > 0) {
                 parts.push(separator + this[i]);
             } else {
                 parts.push("" + this[i]);
@@ -353,10 +364,10 @@ namespace __Array {
         return -1;
     }
 
-    function map<T, V>(this: T[], func: (v: T, i: number) => V) {
+    function map<T, V>(this: T[], func: (v: T, i: number, array: T[]) => V) {
         let result: V[] = [];
         result.length = this.length;
-        for (let i = 0; i in this; i++) result[i] = func(this[i], i);
+        for (let i = 0; i in this; i++) result[i] = func(this[i], i, this);
         return result;
     }
 
@@ -373,6 +384,12 @@ namespace __Array {
 
             if (__is<V, T>(this[0])) {
                 let result = <V>this[0];
+                for (let i = 1; i in this; i++) result = func(result, this[i], i);
+                return result;
+            }
+            else if (typeof this[0] == "number") {
+                // integers given to a function of numbers (`[1, 2].reduce(add)`, TypeScriptCompiler#1712)
+                let result = <V><any>this[0];
                 for (let i = 1; i in this; i++) result = func(result, this[i], i);
                 return result;
             }
@@ -396,6 +413,11 @@ namespace __Array {
 
             if (__is<V, T>(this[0])) {
                 let result = <V>this[this.length - 1];
+                for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
+                return result;
+            }
+            else if (typeof this[0] == "number") {
+                let result = <V><any>this[this.length - 1];
                 for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
                 return result;
             }
@@ -448,8 +470,8 @@ namespace __Array {
         return newArray;
     }
 
-    function some<T>(this: T[], func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return true;
+    function some<T>(this: T[], func: (v: T, i: number, array: T[]) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return true;
         return false;
     }
 
@@ -605,12 +627,12 @@ namespace __Array {
 
     // map, then flat: each element becomes the elements of the array `func` gives for it
     @sharesElements
-    function flatMap<T, V>(this: T[], func: (v: T, i: number) => V[]): V[] {
+    function flatMap<T, V>(this: T[], func: (v: T, i: number, array: T[]) => V[]): V[] {
         const result: V[] = [];
         for (let i = 0; i < this.length; i++) {
             // read, as flat reads: func may give an array it holds on to (the same one for every
             // element, a row of a table), so nothing is moved out of it
-            const mapped = func(this[i], i);
+            const mapped = func(this[i], i, this);
             for (const v of mapped) result.push(v);
         }
 
@@ -769,7 +791,7 @@ class Array<T> {
         return this.join();
     }
 
-    public every(func: (v: T, i: number) => boolean) {
+    public every(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.every(func);
     }
 
@@ -779,33 +801,33 @@ class Array<T> {
     }
 
     @sharesElements
-    public filter(func: (v: T, i: number) => boolean) {
+    public filter(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.filter(func);
     }
 
     @borrows("this", "func")
     @sharesElements
-    public filter2(func: (v: T, i: number) => boolean) {
+    public filter2(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.filter2(func);
     }
 
-    public find(func: (v: T, i: number) => boolean) {
+    public find(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.find(func);
     }
 
-    public findIndex(func: (v: T, i: number) => boolean) {
+    public findIndex(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.findIndex(func);
     }
 
-    public findLast(func: (v: T, i: number) => boolean) {
+    public findLast(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.findLast(func);
     }
 
-    public findLastIndex(func: (v: T, i: number) => boolean) {
+    public findLastIndex(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.findLastIndex(func);
     }
 
-    public forEach(func: (v: T, i: number) => void) {
+    public forEach(func: (v: T, i: number, array: T[]) => void) {
         this.data.forEach(func);
     }
 
@@ -830,7 +852,7 @@ class Array<T> {
         return this.data.lastIndexOf(searchElement, fromIndex);
     }
 
-    public map<V>(func: (v: T, i: number) => V) {
+    public map<V>(func: (v: T, i: number, array: T[]) => V) {
         return this.data.map<V>(func);
     }
 
@@ -851,7 +873,7 @@ class Array<T> {
         return this.data.slice(start, end);
     }
 
-    public some(func: (v: T, i: number) => boolean) {
+    public some(func: (v: T, i: number, array: T[]) => boolean) {
         return this.data.some(func);
     }
 
@@ -887,7 +909,7 @@ class Array<T> {
     }
 
     @sharesElements
-    public flatMap<V>(func: (v: T, i: number) => V[]): V[] {
+    public flatMap<V>(func: (v: T, i: number, array: T[]) => V[]): V[] {
         return this.data.flatMap<V>(func);
     }
 
@@ -907,13 +929,17 @@ static class Array {
     }
 }
 
+// what a typed array's elements add up to with no initial value: a number, as each is in JavaScript (the total of two u8
+// was a u8, TypeScriptCompiler#1631), but a 64-bit element's own type, a bigint's
+type TypedArrayTotal<T> = T extends s64 ? T : T extends u64 ? T : number;
+
 // A window of `count` elements, from `first` on, of an array that other TypedArrays may share, as
 // in JavaScript: subarray() gives a second window onto the same elements, so a write through one is
 // seen through the other. The elements are held through a Shared handle, so under -mm=own each window
 // holds a count of them and none owns them alone. The length is fixed, as in JavaScript: there is no
 // push, pop, shift, unshift or splice. Not here: set(array, offset), which the indexer's set(index,
 // value) takes the name of, as a class cannot overload a method; `buffer`, as its elements are not
-// an ArrayBuffer's bytes (a DataView reads those); and the static from, of and BYTES_PER_ELEMENT, as Uint8Array and its kin are type names.
+// an ArrayBuffer's bytes (a DataView reads those). `from` takes an array, not any iterable.
 class TypedArray<T> {
     private store: Shared<T[]>;
     private first: int;
@@ -949,6 +975,26 @@ class TypedArray<T> {
         this.first = 0;
         this.count = source.length;
         this.store = new Shared<T[]>(data);
+    }
+
+    // Uint8Array.of(1, 2), Float64Array.from([1.5, 2.5], x => x * 2) (TypeScriptCompiler#1675)
+    public static of(...values: T[]): TypedArray<T> {
+        const result = new TypedArray<T>(values.length);
+        for (let i = 0; i < values.length; i++) result.set(i, values[i]);
+        return result;
+    }
+
+    public static from<U>(source: U[], map?: (value: U, index: int) => number): TypedArray<T> {
+        const result = new TypedArray<T>(source.length);
+        for (let i = 0; i < source.length; i++) {
+            result.set(i, map ? <T>map(source[i], i) : <T>source[i]);
+        }
+
+        return result;
+    }
+
+    public static get BYTES_PER_ELEMENT(): int {
+        return sizeof<T>();
     }
 
     public [index: int]: T;
@@ -1107,13 +1153,13 @@ class TypedArray<T> {
         }
     }
 
-    public every(func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.count; i++) if (!func(this[i], i)) return false;
+    public every(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+        for (let i = 0; i < this.count; i++) if (!func(this[i], i, this)) return false;
         return true;
     }
 
-    public some(func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.count; i++) if (func(this[i], i)) return true;
+    public some(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+        for (let i = 0; i < this.count; i++) if (func(this[i], i, this)) return true;
         return false;
     }
 
@@ -1124,38 +1170,38 @@ class TypedArray<T> {
         return this;
     }
 
-    public filter(func: (v: T, i: number) => boolean): TypedArray<T> {
+    public filter(func: (v: T, i: number, array: TypedArray<T>) => boolean): TypedArray<T> {
         const data: T[] = [];
         for (let i = 0; i < this.count; i++) {
             const v = this[i];
-            if (func(v, i)) data.push(v);
+            if (func(v, i, this)) data.push(v);
         }
 
         return new TypedArray<T>(data);
     }
 
-    public find(func: (v: T, i: number) => boolean): T | undefined {
-        for (let i = 0; i < this.count; i++) if (func(this[i], i)) return this[i];
+    public find(func: (v: T, i: number, array: TypedArray<T>) => boolean): T | undefined {
+        for (let i = 0; i < this.count; i++) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findIndex(func: (v: T, i: number) => boolean) {
-        for (let i = 0; i < this.count; i++) if (func(this[i], i)) return i;
+    public findIndex(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+        for (let i = 0; i < this.count; i++) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public findLast(func: (v: T, i: number) => boolean): T | undefined {
-        for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i)) return this[i];
+    public findLast(func: (v: T, i: number, array: TypedArray<T>) => boolean): T | undefined {
+        for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findLastIndex(func: (v: T, i: number) => boolean) {
-        for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i)) return i;
+    public findLastIndex(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+        for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public forEach(func: (v: T, i: number) => void) {
-        for (let i = 0; i < this.count; i++) func(this[i], i);
+    public forEach(func: (v: T, i: number, array: TypedArray<T>) => void) {
+        for (let i = 0; i < this.count; i++) func(this[i], i, this);
     }
 
     // SameValueZero, as in JavaScript: NaN is found, where indexOf does not find it
@@ -1206,20 +1252,21 @@ class TypedArray<T> {
     }
 
     // a TypedArray of the same kind, as in JavaScript: each result is stored as a T
-    public map(func: (v: T, i: number) => T): TypedArray<T> {
+    public map(func: (v: T, i: number, array: TypedArray<T>) => T): TypedArray<T> {
         const data: T[] = [];
         data.length = this.count;
-        for (let i = 0; i < this.count; i++) data[i] = func(this[i], i);
+        for (let i = 0; i < this.count; i++) data[i] = func(this[i], i, this);
         return new TypedArray<T>(data);
     }
 
-    public reduce<V = T>(func: (v: V, t: T, i: number) => V, initial?: V): V {
+    public reduce<V = TypedArrayTotal<T>>(func: (v: V, t: T, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.count <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
             }
 
-            if (__is<V, T>(this[0])) {
+            const first = <TypedArrayTotal<T>>this[0];
+            if (__is<V, TypedArrayTotal<T>>(first)) {
                 let result = <V>this[0];
                 for (let i = 1; i < this.count; i++) result = func(result, this[i], i);
                 return result;
@@ -1232,13 +1279,14 @@ class TypedArray<T> {
         }
     }
 
-    public reduceRight<V = T>(func: (v: V, t: T, i: number) => V, initial?: V): V {
+    public reduceRight<V = TypedArrayTotal<T>>(func: (v: V, t: T, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.count <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
             }
 
-            if (__is<V, T>(this[0])) {
+            const first = <TypedArrayTotal<T>>this[0];
+            if (__is<V, TypedArrayTotal<T>>(first)) {
                 let result = <V>this[this.count - 1];
                 for (let i = this.count - 2; i >= 0; i--) result = func(result, this[i], i);
                 return result;
@@ -1511,13 +1559,13 @@ class ConvertingTypedArray<S> {
         }
     }
 
-    public every(func: (v: number, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (!func(this[i], i)) return false;
+    public every(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean) {
+        for (let i = 0; i < this.length; i++) if (!func(this[i], i, this)) return false;
         return true;
     }
 
-    public some(func: (v: number, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return true;
+    public some(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return true;
         return false;
     }
 
@@ -1528,38 +1576,38 @@ class ConvertingTypedArray<S> {
         return this;
     }
 
-    public filter(func: (v: number, i: number) => boolean): ConvertingTypedArray<S> {
+    public filter(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean): ConvertingTypedArray<S> {
         const data: number[] = [];
         for (let i = 0; i < this.length; i++) {
             const v = this[i];
-            if (func(v, i)) data.push(v);
+            if (func(v, i, this)) data.push(v);
         }
 
         return new ConvertingTypedArray<S>(data);
     }
 
-    public find(func: (v: number, i: number) => boolean): number | undefined {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return this[i];
+    public find(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean): number | undefined {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findIndex(func: (v: number, i: number) => boolean) {
-        for (let i = 0; i < this.length; i++) if (func(this[i], i)) return i;
+    public findIndex(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean) {
+        for (let i = 0; i < this.length; i++) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public findLast(func: (v: number, i: number) => boolean): number | undefined {
-        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i)) return this[i];
+    public findLast(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean): number | undefined {
+        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findLastIndex(func: (v: number, i: number) => boolean) {
-        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i)) return i;
+    public findLastIndex(func: (v: number, i: number, array: ConvertingTypedArray<S>) => boolean) {
+        for (let i = this.length - 1; i >= 0; i--) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public forEach(func: (v: number, i: number) => void) {
-        for (let i = 0; i < this.length; i++) func(this[i], i);
+    public forEach(func: (v: number, i: number, array: ConvertingTypedArray<S>) => void) {
+        for (let i = 0; i < this.length; i++) func(this[i], i, this);
     }
 
     // SameValueZero: NaN is found, where indexOf does not find it
@@ -1610,9 +1658,9 @@ class ConvertingTypedArray<S> {
     }
 
     // each result is converted as a write is: a Uint8ClampedArray's map clamps
-    public map(func: (v: number, i: number) => number): ConvertingTypedArray<S> {
+    public map(func: (v: number, i: number, array: ConvertingTypedArray<S>) => number): ConvertingTypedArray<S> {
         const result = new ConvertingTypedArray<S>(this.length);
-        for (let i = 0; i < this.length; i++) result[i] = func(this[i], i);
+        for (let i = 0; i < this.length; i++) result[i] = func(this[i], i, this);
         return result;
     }
 
@@ -2964,7 +3012,7 @@ function __finally<T>(this: T, onFinally: () => void): T {
 
 // JSON.stringify, over JsonValue (src/lib.ts, with JSON.parse). Generic: it is told what it was given by
 // the type each call is made with. An object literal's or a tuple's fields are walked by `for...in`, which
-// the compiler makes for each field of the type; a class has no such walk and goes by its `toJSON()`.
+// the compiler makes for each field of the type; a class goes by its `toJSON()` if it has one, else by its fields.
 namespace JSON {
     // A value as a JsonValue. R: a signature is read before lib.ts declares JsonValue, a default type
     // only when the function is used. An else chain: code after an `if` the type settles is still
@@ -3055,6 +3103,45 @@ namespace JSON {
         }
     }
 
+    // what an `any` holds is known at run time only (TypeScriptCompiler#1623)
+    function anyToValue<R = JsonValue>(value: any): R {
+        if (value === undefined || value === null || typeof value === "function") {
+            return new JsonValue();
+        }
+
+        if (typeof value === "string") {
+            return JsonValue.ofString(`${value}`);
+        }
+
+        if (typeof value === "boolean") {
+            return JsonValue.ofBoolean(<boolean>value);
+        }
+
+        if (typeof value === "number") {
+            return JsonValue.ofNumber(<number>value);
+        }
+
+        if (typeof value === "array") {
+            const list = JsonValue.newArray();
+            const length = <number>value.length;
+            for (let i = 0; i < length; i++) {
+                list.push(anyToValue(value[i]));
+            }
+
+            return list;
+        }
+
+        const result = JsonValue.newObject();
+        for (const key in value) {
+            const field = value[key];
+            if (field !== undefined && typeof field !== "function") {
+                result.set(key, anyToValue(field));
+            }
+        }
+
+        return result;
+    }
+
     // `replacer` is there for `JSON.stringify(value, null, 2)`: only null is taken
     function stringify<T, S = string>(value: T, replacer?: null, space?: S): string {
         // one call of toValue: under -mm=own a value used on two paths counts as moved on the first
@@ -3063,7 +3150,16 @@ namespace JSON {
             spacing = indent(<S>space);
         }
 
-        return toValue(value).stringify(spacing);
+        if (__MEMORY_MODEL__ == "own") {
+            // (which reads no `any` by key: the compiler says so)
+            return toValue(value).stringify(spacing);
+        } else {
+            if (__fits<string, __KnownType<T>>("")) {
+                return toValue(value).stringify(spacing);
+            } else {
+                return anyToValue(<any>value).stringify(spacing);
+            }
+        }
     }
 }
 
@@ -3135,19 +3231,42 @@ namespace EqualityHelper {
 // a tuple, not an object type: the entries are values in the array, written in place through Ref(entries[i])
 // (an object type is a reference, TypeScriptCompiler#1205: each entry would be an object of its own, and a slot
 // the array grew by would hold none)
-type MapEntry<TKey, TValue> = [hashCode: uint, next: int, key: TKey, value: TValue];
+// Entries stand in the order they were added (`order` grows along them and is never given twice). A deleted one
+// stays where it is, a gap, until the gaps are closed (`next` is DELETED_ENTRY).
+type MapEntry<TKey, TValue> = [hashCode: uint, next: int, order: s64, key: TKey, value: TValue];
+
+const DELETED_ENTRY = -2;
+
+// The text of a Map's or a Set's element. A function has none here (a Set of listeners, TypeScriptCompiler#1636), and an
+// object of a class without a toString is JavaScript's: `new Set<C>()` did not compile (#1693)
+function __elementText<T>(value: T): string {
+    if (typeof value == "function") {
+        return "[Function]";
+    } else if (typeof value == "class") {
+        if ("toString" in value) {
+            return <string>value;
+        } else {
+            return "[object Object]";
+        }
+    } else {
+        return <string>value + "";
+    }
+}
 
 // -mm=own: keys and values are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
 class Map<K = any, V = any> {
 
-    const StartOfFreeList = -3;
-
     private buckets: int[];
     private _entries: MapEntry<K, V>[];
-    private freeList: int;
+    // the slots used, the gaps of deleted entries among them
     private count: int;
     private freeCount: int;
+    // no entry is before this slot
+    private first: int;
+    private lastOrder: s64;
+    // times the entries changed their slots, or were all dropped
+    private moves: int;
     private version: int;
 
     constructor(values?: [K, V][]) {
@@ -3162,7 +3281,7 @@ class Map<K = any, V = any> {
     }
 
     get size() {
-        // the entries deleted are on the free list, still counted
+        // the entries deleted are gaps, still counted
         return this.count - this.freeCount;
     }
 
@@ -3176,8 +3295,9 @@ class Map<K = any, V = any> {
             for (let i = 0; i < buckets.length; i++) buckets[i] = 0;
 
             this.count = 0;
-            this.freeList = -1;
             this.freeCount = 0;
+            this.first = 0;
+            this.moves++;
             this._entries.length = 0;
         }
     }
@@ -3215,9 +3335,19 @@ class Map<K = any, V = any> {
     }
 
     forEach(f: (value: V, key: K, map: Map<K, V>) => void) {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 f(this._entries[i].value, this._entries[i].key, this);
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
@@ -3227,6 +3357,18 @@ class Map<K = any, V = any> {
         return this.entries();
     }
 
+    // (TypeScriptCompiler#1685)
+    toString() {
+        let result = "";
+        for (let i = this.first; i < this.count; i++) {
+            if (this._entries[i].next < -1) continue;
+            if (result.length > 0) result += ", ";
+            result += __elementText(this._entries[i].key) + " => " + __elementText(this._entries[i].value);
+        }
+
+        return `Map(${this.size}) { ${result} }`;
+    }
+
     private initialize(capacity: int) {
         const size = PrimeHelpers.getPrime(capacity);
         let buckets: int[] = [];
@@ -3234,7 +3376,6 @@ class Map<K = any, V = any> {
         let entries: MapEntry<K, V>[] = [];
         entries.length = size;
 
-        this.freeList = -1;
         this.buckets = buckets;
         this._entries = entries;
 
@@ -3283,8 +3424,50 @@ class Map<K = any, V = any> {
         }
     }
 
+    // room for one more entry at the end: the gaps closed when there are many, else a longer array
     private resize() {
-        this.resizeHelper(PrimeHelpers.expandPrime(this.count), false);
+        if (this.freeCount > 0 && this.freeCount >= this.count / 4) {
+            this.closeGaps();
+        }
+        else {
+            this.resizeHelper(PrimeHelpers.expandPrime(this.count), false);
+        }
+    }
+
+    // by exchanges, which move nothing out of the array (-mm=own); the deleted entries end up last and are dropped
+    private closeGaps() {
+        const size = this._entries.length;
+        const count = this.count;
+        let to = 0;
+        for (let i = 0; i < count; i++) {
+            if (this._entries[i].next >= -1) {
+                if (i != to) {
+                    [this._entries[to], this._entries[i]] = [this._entries[i], this._entries[to]];
+                }
+
+                to++;
+            }
+        }
+
+        this._entries.length = to;
+        this.count = to;
+        this.freeCount = 0;
+        this.first = 0;
+        this.moves++;
+        this.resizeHelper(size, false);
+    }
+
+    // The slot after the entry numbered `order`: an iteration asks it when what ran since its last step closed the
+    // gaps, or cleared all.
+    private slotAfter(order: s64): int {
+        let from = 0;
+        let to = this.count;
+        while (from < to) {
+            const middle = (from + to) >> 1;
+            if (this._entries[middle].order > order) to = middle; else from = middle + 1;
+        }
+
+        return from;
     }
 
     private tryInsert(key: K, value: V, behavior: InsertionBehavior): boolean {
@@ -3319,32 +3502,28 @@ class Map<K = any, V = any> {
         // chain.
         let index = found;
         let next = 0;
+        let order: s64 = 0;
         if (found >= 0) {
             next = this._entries[found].next;
+            order = this._entries[found].order;
         }
         else {
-            if (this.freeCount > 0) {
-                index = this.freeList;
-                this.freeList = this.StartOfFreeList - this._entries[this.freeList].next;
-                this.freeCount--;
-            }
-            else {
-                let count = this.count;
-                if (count == this._entries.length) {
-                    this.resize();
-                    bucket = this.getBucket(hashCode);
-                }
-
-                index = count;
-                this.count = count + 1;
+            // always at the end, never in a deleted one's slot: entries are iterated in the order they were added
+            // (TypeScriptCompiler#1679)
+            if (this.count == this._entries.length) {
+                this.resize();
+                bucket = this.getBucket(hashCode);
             }
 
+            index = this.count;
+            this.count++;
+            order = ++this.lastOrder;
             next = bucket - 1; // Value in _buckets is 1-based
         }
 
         // a tuple of the entry's fields, in their order: under -mm=own an object literal that holds
         // what it owns moves only into a local, a tuple anywhere
-        this._entries[index] = <MapEntry<K, V>>[hashCode, next, key, value];
+        this._entries[index] = <MapEntry<K, V>>[hashCode, next, order, key, value];
 
         if (found < 0) {
             this.setBucket(hashCode, index + 1); // Value in _buckets is 1-based
@@ -3437,10 +3616,12 @@ class Map<K = any, V = any> {
                     entries[last].next = entry.next;
                 }
 
-                entry.next = this.StartOfFreeList - this.freeList;
-
-                this.freeList = i;
+                entry.next = DELETED_ENTRY;
                 this.freeCount++;
+                while (this.first < this.count && this._entries[this.first].next < -1) {
+                    this.first++;
+                }
+
                 return true;
             }
 
@@ -3462,7 +3643,9 @@ class Map<K = any, V = any> {
     // state borrows the map itself, and may not keep a field read out of it.
     @borrows("this")
     private *iter() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 const key = this._entries[i].key;
                 const value = this._entries[i].value;
@@ -3470,25 +3653,53 @@ class Map<K = any, V = any> {
                 // (a labelled one was `{"key": ..., "value": ...}`)
                 yield <[K, V]>[key, value];
             }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
+            }
         }
     }
 
     @borrows("this")
     private *iterKey() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 const key = this._entries[i].key;
                 yield key;
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
 
     @borrows("this")
     private *iterValue() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 const value = this._entries[i].value;
                 yield value;
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
@@ -3534,20 +3745,23 @@ static class Map {
 // a tuple, not an object type: the entries are values in the array, written in place through Ref(entries[i])
 // (an object type is a reference, TypeScriptCompiler#1205: each entry would be an object of its own, and a slot
 // the array grew by would hold none)
-type SetEntry<TValue> = [hashCode: uint, next: int, value: TValue];
+// (in the order they were added, as a Map's)
+type SetEntry<TValue> = [hashCode: uint, next: int, order: s64, value: TValue];
 
 // -mm=own: elements are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
 class Set<V = any> {
 
-    const StartOfFreeList = -3;
-
     private buckets: int[];
     private _entries: SetEntry<V>[];
-    private freeList: int;
+    // the slots used, the gaps of deleted entries among them
     private count: int;
-    private freeList: int;
     private freeCount: int;
+    // no entry is before this slot
+    private first: int;
+    private lastOrder: s64;
+    // times the entries changed their slots, or were all dropped
+    private moves: int;
     private version: int;
 
     constructor(values?: V[]) {
@@ -3561,7 +3775,7 @@ class Set<V = any> {
     }
 
     get size() {
-        // the entries deleted are on the free list, still counted
+        // the entries deleted are gaps, still counted
         return this.count - this.freeCount;
     }
 
@@ -3575,8 +3789,9 @@ class Set<V = any> {
             for (let i = 0; i < buckets.length; i++) buckets[i] = 0;
 
             this.count = 0;
-            this.freeList = -1;
             this.freeCount = 0;
+            this.first = 0;
+            this.moves++;
             this._entries.length = 0;
         }
     }
@@ -3610,10 +3825,21 @@ class Set<V = any> {
         return this.iter();
     }
 
-    forEach(f: (value: V, map: Set<V>) => void) {
-        for (let i = 0; i < this.count; i++) {
+    // the value twice, as JavaScript gives it: a Map's callback takes (value, key, map)
+    forEach(f: (value: V, value2: V, set: Set<V>) => void) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
-                f(this._entries[i].value, this);
+                f(this._entries[i].value, this._entries[i].value, this);
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
@@ -3697,7 +3923,7 @@ class Set<V = any> {
         let first = true;
         for (const value of this.iter()) {
             if (!first) result += ", ";
-            result += <string>value;
+            result += __elementText(value);
             first = false;
         }
 
@@ -3711,7 +3937,6 @@ class Set<V = any> {
         let entries: SetEntry<V>[] = [];
         entries.length = size;
 
-        this.freeList = -1;
         this.buckets = buckets;
         this._entries = entries;
 
@@ -3760,8 +3985,50 @@ class Set<V = any> {
         }
     }
 
+    // room for one more entry at the end: the gaps closed when there are many, else a longer array
     private resize() {
-        this.resizeHelper(PrimeHelpers.expandPrime(this.count), false);
+        if (this.freeCount > 0 && this.freeCount >= this.count / 4) {
+            this.closeGaps();
+        }
+        else {
+            this.resizeHelper(PrimeHelpers.expandPrime(this.count), false);
+        }
+    }
+
+    // by exchanges, which move nothing out of the array (-mm=own); the deleted entries end up last and are dropped
+    private closeGaps() {
+        const size = this._entries.length;
+        const count = this.count;
+        let to = 0;
+        for (let i = 0; i < count; i++) {
+            if (this._entries[i].next >= -1) {
+                if (i != to) {
+                    [this._entries[to], this._entries[i]] = [this._entries[i], this._entries[to]];
+                }
+
+                to++;
+            }
+        }
+
+        this._entries.length = to;
+        this.count = to;
+        this.freeCount = 0;
+        this.first = 0;
+        this.moves++;
+        this.resizeHelper(size, false);
+    }
+
+    // The slot after the entry numbered `order`: an iteration asks it when what ran since its last step closed the
+    // gaps, or cleared all.
+    private slotAfter(order: s64): int {
+        let from = 0;
+        let to = this.count;
+        while (from < to) {
+            const middle = (from + to) >> 1;
+            if (this._entries[middle].order > order) to = middle; else from = middle + 1;
+        }
+
+        return from;
     }
 
     private AddIfNotPresent(value: V, behavior: InsertionBehavior): boolean {
@@ -3793,26 +4060,19 @@ class Set<V = any> {
             return false;
         }
 
-        let index = 0;
-        if (this.freeCount > 0) {
-            index = this.freeList;
-            this.freeList = this.StartOfFreeList - this._entries[this.freeList].next;
-            this.freeCount--;
+        // at the end, as a Map's entry
+        if (this.count == this._entries.length) {
+            this.resize();
+            bucket = this.getBucket(hashCode);
         }
-        else {
-            let count = this.count;
-            if (count == this._entries.length) {
-                this.resize();
-                bucket = this.getBucket(hashCode);
-            }
 
-            index = count;
-            this.count = count + 1;
-        }
+        const index = this.count;
+        this.count++;
+        const order = ++this.lastOrder;
 
         // a tuple of the entry's fields, in their order: under -mm=own an object literal that holds
         // what it owns moves only into a local, a tuple anywhere
-        this._entries[index] = <SetEntry<V>>[hashCode, bucket - 1 /* Value in _buckets is 1-based */, value];
+        this._entries[index] = <SetEntry<V>>[hashCode, bucket - 1 /* Value in _buckets is 1-based */, order, value];
 
         this.setBucket(hashCode, index + 1); // Value in _buckets is 1-based
         this.version++;
@@ -3873,10 +4133,12 @@ class Set<V = any> {
                     entries[last].next = entry.next;
                 }
 
-                entry.next = this.StartOfFreeList - this.freeList;
-
-                this.freeList = i;
+                entry.next = DELETED_ENTRY;
                 this.freeCount++;
+                while (this.first < this.count && this._entries[this.first].next < -1) {
+                    this.first++;
+                }
+
                 return true;
             }
 
@@ -3898,22 +4160,42 @@ class Set<V = any> {
     // state borrows the set itself, and may not keep a field read out of it.
     @borrows("this")
     private *iter() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 const value = this._entries[i].value;
                 yield value;
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
 
     @borrows("this")
     private *iterEntries() {
-        for (let i = 0; i < this.count; i++) {
+        let moves = this.moves;
+        for (let i = this.first; i < this.count;) {
+            const order = this._entries[i].order;
             if (this._entries[i].next >= -1) {
                 // (two reads of the field, as Map's two: one value put into the tuple twice crashed under -mm=own)
                 const key = this._entries[i].value;
                 const value = this._entries[i].value;
                 yield <[V, V]>[key, value];
+            }
+
+            if (moves == this.moves) {
+                i++;
+            }
+            else {
+                i = this.slotAfter(order);
+                moves = this.moves;
             }
         }
     }
@@ -4163,22 +4445,21 @@ namespace __Iterator
 
 // The address an object is known by in a weak table. A value typed `object` is boxed as `any`, and
 // every conversion of an instance to `object` makes a new box (TypeScriptCompiler#1196), so its
-// address is read from the box: a class instance or an array is one pointer, an interface is its
-// vtable and then the instance. Anything else in a box (an object literal held by value, a function)
+// address is read from the box: a class instance, an array or an object literal is one pointer, an interface is its
+// vtable and then the instance. Anything else in a box (a tuple held by value, a function)
 // has no address of its own: the box is the key then, and only the same `object` value finds it.
 function __weakKeyAddress<K>(key: K): index {
-    if (__is<object, K>(key)) {
-        const box: Reference<[size: index, type: string, first: index, second: index]> = Deref(<Reference<Opaque>>Ref(key));
-        if (box.type == "class" || box.type == "array") {
-            return box.first;
-        }
-
-        if (box.type == "interface") {
-            return box.second;
-        }
+    let boxed: object = <object>key;
+    const box: Reference<[size: index, type: string, first: index, second: index]> = Deref(<Reference<Opaque>>Ref(boxed));
+    if (box.type == "class" || box.type == "array" || box.type == "object") {
+        return box.first;
     }
 
-    return <index><Opaque>key;
+    if (box.type == "interface") {
+        return box.second;
+    }
+
+    return <index><Opaque>boxed;
 }
 
 class GcWeakLink<T extends object> {

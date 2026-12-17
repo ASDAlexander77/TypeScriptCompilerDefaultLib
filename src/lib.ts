@@ -58,6 +58,99 @@ export function isFinite(val: number): boolean {
     return !isNaN(val) && val != Number.POSITIVE_INFINITY && val != Number.NEGATIVE_INFINITY;
 }
 
+// the bytes of the text, which are its UTF-8, each as %XX but letters, digits and those in `kept`
+function uriEncode(text: string, kept: string): string {
+    const digits = "0123456789ABCDEF";
+    const parts: string[] = [];
+    const len: int = text.length;
+    let start: int = 0;
+    for (let i: int = 0; i < len; i++) {
+        const c = text[i];
+        if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || kept.includes(<string>c)) {
+            continue;
+        }
+
+        const code = text.charCodeAt(i) & 255;
+        parts.push(text.substring(start, i), "%", digits.charAt(code >> 4), digits.charAt(code & 15));
+        start = i + 1;
+    }
+
+    parts.push(text.substring(start));
+    return parts.join();
+}
+
+function hexDigit(text: string, at: int): int {
+    const c = at < text.length ? text.charCodeAt(at) : 0;
+    if (c >= 48 && c <= 57) return c - 48;
+    if (c >= 65 && c <= 70) return c - 55;
+    if (c >= 97 && c <= 102) return c - 87;
+    return -1;
+}
+
+function escapedByte(text: string, at: int): int {
+    const high = at < text.length && text[at] == '%' ? hexDigit(text, at + 1) : -1;
+    const low = high < 0 ? -1 : hexDigit(text, at + 2);
+    if (low < 0) throw new URIError("URI malformed");
+    return high * 16 + low;
+}
+
+// each %XX as the byte it says, but one of a character in `kept`, which stays as it is written. What is not %XX, and
+// bytes that are no UTF-8, are a URIError
+function uriDecode(text: string, kept: string): string {
+    const parts: string[] = [];
+    const len: int = text.length;
+    let start: int = 0;
+    let i: int = 0;
+    while (i < len) {
+        if (text[i] != '%') {
+            i++;
+            continue;
+        }
+
+        // the first byte says how many the character has, and the least it may be written as
+        const first = escapedByte(text, i);
+        // (0: a string ends at its first zero byte)
+        const count: int = first == 0 ? 0 : first < 0x80 ? 1 : first < 0xC2 ? 0 : first < 0xE0 ? 2 : first < 0xF0 ? 3 : first < 0xF5 ? 4 : 0;
+        if (count == 0) throw new URIError("URI malformed");
+
+        const character = "".clone().resize(count);
+        character[0] = <char>first;
+        for (let n: int = 1; n < count; n++) {
+            const next = escapedByte(text, i + n * 3);
+            const least = n > 1 ? 0x80 : first == 0xE0 ? 0xA0 : first == 0xF0 ? 0x90 : 0x80;
+            const most = n > 1 ? 0xBF : first == 0xED ? 0x9F : first == 0xF4 ? 0x8F : 0xBF;
+            if (next < least || next > most) throw new URIError("URI malformed");
+            character[n] = <char>next;
+        }
+
+        if (count > 1 || !kept.includes(character)) {
+            parts.push(text.substring(start, i), character);
+            start = i + count * 3;
+        }
+
+        i += count * 3;
+    }
+
+    parts.push(text.substring(start));
+    return parts.join();
+}
+
+export function encodeURIComponent(text: string): string {
+    return uriEncode(text, "-_.!~*'()");
+}
+
+export function encodeURI(text: string): string {
+    return uriEncode(text, "-_.!~*'();/?:@&=+$,#");
+}
+
+export function decodeURIComponent(text: string): string {
+    return uriDecode(text, "");
+}
+
+export function decodeURI(text: string): string {
+    return uriDecode(text, ";/?:@&=+$,#");
+}
+
 namespace __Boolean {
     export function toString(this: boolean) {
         return <string>this;
@@ -80,16 +173,75 @@ export class Boolean {
 
 namespace __Number {
 
-    export function toExponential(this: number, fractionDigits = 0) {
-        return convertNumber(50, `%.${fractionDigits}e`, this);
+    // C's %f (`exponential`: %e) with `digits` after the point. Of two texts as near, JavaScript takes the larger,
+    // `(2.5).toFixed(0)` is "3", and C the even one: such a value, whose text ends in a 5 one digit on, is written as the
+    // next double.
+    function rounded(value: number, digits: int, exponential: boolean): string {
+        const kind = exponential ? "e" : "f";
+        const size = digits + 80;
+        const exact = convertNumber(size, `%.${digits + 30}${kind}`, value);
+        let end = exact.length;
+        if (exponential) end = exact.indexOf("e");
+        let tie = exact.substring(end - 30, end - 29) == "5";
+        for (let i = end - 29; tie && i < end; i++) {
+            if (exact.substring(i, i + 1) != "0") tie = false;
+        }
+
+        return convertNumber(size, `%.${digits}${kind}`, tie ? value * (1 + 2 ** (-52)) : value);
+    }
+
+    // "1.5e-04", as C writes it, is "1.5e-4" (TypeScriptCompiler#1689)
+    function shortExponent(text: string): string {
+        const start = text.indexOf("e") + 2;
+        let digit = start;
+        while (digit < text.length - 1 && text.substring(digit, digit + 1) == "0") digit++;
+        return text.substring(0, start) + text.substring(digit);
+    }
+
+    // without `fractionDigits`, as many as the number has
+    export function toExponential(this: number, fractionDigits = -1) {
+        const value = this;
+        if (!isFinite(value)) {
+            return <string>value;
+        }
+
+        if (fractionDigits >= 0) {
+            return shortExponent(rounded(value, fractionDigits, true));
+        }
+
+        let digits = 0;
+        let text = rounded(value, 0, true);
+        while (digits < 16 && parseFloat(text) != value) {
+            digits++;
+            text = rounded(value, digits, true);
+        }
+
+        return shortExponent(text);
     }
 
     export function toFixed(this: number, digits = 0) {
-        return convertNumber(50, `%.${digits}f`, this);
+        const value = this;
+        if (!isFinite(value) || value >= 1e21 || value <= -1e21) {
+            return <string>value;
+        }
+
+        return rounded(value, digits, false);
     }
 
+    // `precision` digits in all: with an exponent where that is under -6 or the digits do not reach the point
     export function toPrecision(this: number, precision = 0) {
-        return convertNumber(50, `%.${precision}g`, this);
+        const value = this;
+        if (precision <= 0 || !isFinite(value)) {
+            return <string>value;
+        }
+
+        const text = rounded(value, precision - 1, true);
+        const exponent = <int>parseFloat(text.substring(text.indexOf("e") + 1));
+        if (exponent < -6 || exponent >= precision) {
+            return shortExponent(text);
+        }
+
+        return rounded(value, precision - 1 - exponent, false);
     }
 
     // In `radix` (2 to 36), as JavaScript writes it: `(255).toString(16)` is "ff" (it was C's "%a",
@@ -201,7 +353,7 @@ export class Number {
         return Number.isInteger(value) && value >= Number.MIN_SAFE_INTEGER && value <= Number.MAX_SAFE_INTEGER;
     }
 
-    public toExponential(fractionDigits = 0) {
+    public toExponential(fractionDigits = -1) {
         return this.value.toExponential(fractionDigits);
     }
 
@@ -261,13 +413,22 @@ export class BigInt {
 @final
 export class Date {
     private timestamp: time_t;
-    constructor (valueOrYear?: time_t | i32, monthIndex?: i32, day = 1, hours = 0, minutes = 0, seconds = 0, milliseconds = 0) {
-        if (valueOrYear != undefined)
+    // `text`: as Date.parse reads it (it was taken for a number, TypeScriptCompiler#1687)
+    constructor (valueOrYear?: number | string | Date, monthIndex?: i32, day = 1, hours = 0, minutes = 0, seconds = 0, milliseconds = 0) {
+        if (typeof valueOrYear == "string")
+        {
+            this.timestamp = Date.parse(valueOrYear);
+        }
+        else if (valueOrYear instanceof Date)
+        {
+            this.timestamp = valueOrYear.timestamp;
+        }
+        else if (typeof valueOrYear == "number")
         {
             if (monthIndex != undefined) {
-                this.timestamp = maketime(valueOrYear - 1900, monthIndex, day, hours, minutes, seconds, milliseconds); 
+                this.timestamp = maketime(<i32>valueOrYear - 1900, monthIndex, day, hours, minutes, seconds, milliseconds); 
             } else {
-                this.timestamp = valueOrYear;
+                this.timestamp = <time_t>valueOrYear;
             }
         }
         else
@@ -543,7 +704,7 @@ export class MatchIndicesResults
 @final
 export class MatchResults
 {
-    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0) {
+    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "") {
     }
 
     [index: number]: string;
@@ -559,6 +720,11 @@ export class MatchResults
         return regexp_match_results_size(this.match);
     }
 
+    // where the match starts, counted from where the search did
+    get start(): index {
+        return regexp_match_results_prefix_length(this.match);
+    }
+
     get indices() {
         // TODO: finish it
         //if (!this.hasIndices)
@@ -566,6 +732,61 @@ export class MatchResults
         // a new one each time: it holds no state of its own, and a cached one in a field could
         // only be lent out, never returned, under -mm=own
         return new MatchIndicesResults(this.match, this.lastIndex);
+    }
+
+    // what the named groups of the pattern matched, by name; undefined when it has none. The names are read from the
+    // pattern, where the n-th group that captures is the n-th `(` that is no `(?` but a `(?<name>` (not in a class, nor
+    // escaped). An unmatched group gives "", as by its number
+    get groups(): { [key: string]: string } | undefined {
+        const source = this.source;
+        const len: int = source.length;
+        const names: string[] = [];
+        const numbers: int[] = [];
+        let count: int = 0;
+        let inClass = false;
+        for (let i: int = 0; i < len; i++) {
+            const c = source[i];
+            if (c == '\\') {
+                i++;
+                continue;
+            }
+
+            if (inClass) {
+                inClass = c != ']';
+                continue;
+            }
+
+            if (c == '[') {
+                inClass = true;
+                continue;
+            }
+
+            if (c != '(') continue;
+
+            if (i + 1 >= len || source[i + 1] != '?') {
+                count++;
+                continue;
+            }
+
+            // (?<name> and not the looks behind, (?<= and (?<!
+            if (i + 3 >= len || source[i + 2] != '<' || source[i + 3] == '=' || source[i + 3] == '!') continue;
+
+            count++;
+            const end = source.indexOf(">", i + 3);
+            if (end < 0) break;
+            names.push(source.substring(i + 3, end));
+            numbers.push(count);
+            i = end;
+        }
+
+        if (names.length == 0) return undefined;
+
+        const result: { [key: string]: string } = {};
+        for (let i = 0; i < names.length; i++) {
+            result[names[i]] = this.get(numbers[i]);
+        }
+
+        return result;
     }
 }
 
@@ -620,7 +841,7 @@ export class RegExp
             return null;
         }
 
-        const cmatch = regexp_exec(this.source, this.flags, Ref(s[this.lastIndex]), this.match);
+        const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, this.match);
         if (!cmatch)
         {
             if (this.global) 
@@ -635,7 +856,7 @@ export class RegExp
 
         this.match = cmatch;
 
-        return new MatchResults(cmatch, this.hasIndices, lastIndex);
+        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source);
     }
 
     test(s: string) {
@@ -647,7 +868,7 @@ export class RegExp
                 return false;
             }
 
-            const result = regexp_test(this.source, this.flags, Ref(s[this.lastIndex]));
+            const result = regexp_test(this.source, this.flags, s, this.lastIndex);
             if (result >= 0)
             {
                 this.lastIndex += <index> result;
@@ -658,13 +879,13 @@ export class RegExp
             return false;
         }
 
-        return regexp_test(this.source, this.flags, s) >= 0;
+        return regexp_test(this.source, this.flags, s, 0) >= 0;
     }
 
     // Where the first match starts, or -1. It gave where the match ends, less one: right only for
     // a match of one character.
     search(s: string): int {
-        const cmatch = regexp_exec(this.source, this.flags, s, null);
+        const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
         if (!cmatch)
             return -1;
 
@@ -678,7 +899,7 @@ export class RegExp
         if (this.global)
             return this.replaceAll(s, replacement);
 
-        const cmatch = regexp_exec(this.source, this.flags, s, null);
+        const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
         if (cmatch)
         {
             const r = regexp_match_results_format(cmatch, replacement);
@@ -728,7 +949,7 @@ export class RegExp
         if (len == 0)
         {
             // an empty string the separator matches has no pieces
-            const cmatch = regexp_exec(this.source, this.flags, s, null);
+            const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
             if (cmatch)
             {
                 regexp_free(cmatch);
@@ -745,7 +966,7 @@ export class RegExp
         let q: index = 0;
         while (q < len)
         {
-            const found = regexp_exec(this.source, this.flags, Ref(s[q]), cmatch);
+            const found = regexp_exec(this.source, this.flags, s, q, cmatch);
             if (!found)
                 break;
 
@@ -1138,6 +1359,61 @@ namespace __String {
         }
     }
     
+    // `s.replace(pattern, f)` and, with `all`, `s.replaceAll(pattern, f)`: the compiler calls it when f is a function. f is
+    // given what JavaScript gives it - the match, its groups, where it is, the string - the place as text, as each is here
+    export function __replaceWith(this: string, pattern: string | RegExp, all: boolean, f: (match: string, ...rest: string[]) => string): string {
+        const parts: string[] = [];
+        const len = this.length;
+        let from: index = 0;
+        if (typeof pattern == "string") {
+            let at: index = 0;
+            while (at <= len) {
+                const found = this.indexOf(pattern, at);
+                if (found == -1 || (found >= len && pattern != ""))
+                    break;
+
+                parts.push(this.substring(from, found));
+                parts.push(f(pattern + "", `${found}`, this + ""));
+                from = found + pattern.length;
+                at = pattern == "" ? from + 1 : from;
+                if (!all)
+                    break;
+            }
+        }
+        else
+        {
+            if (all && !pattern.global)
+                throw new TypeError("replaceAll must be called with a global RegExp");
+
+            // the whole string is searched, as for a match with the "g" flag
+            pattern.lastIndex = 0;
+            while (true)
+            {
+                const start = pattern.global ? pattern.lastIndex : 0;
+                const result = pattern.exec(this);
+                if (result == null)
+                    break;
+
+                const matched = result.get(0);
+                const found = start + result.start;
+                const rest: string[] = [];
+                for (let i = 1; i < result.length; i++)
+                    rest.push(result.get(i));
+
+                rest.push(`${found}`);
+                rest.push(this + "");
+                parts.push(this.substring(from, found));
+                from = found + matched.length;
+                parts.push(f(matched + "", ...rest));
+                if (!pattern.global || !skipEmptyMatch(this, pattern, matched))
+                    break;
+            }
+        }
+
+        parts.push(this.substring(from));
+        return join(parts);
+    }
+
     export function replaceAll(this: string, pattern: string | RegExp, replacement: string): string {
         if (typeof pattern == "string") {
             if (pattern == "") {
