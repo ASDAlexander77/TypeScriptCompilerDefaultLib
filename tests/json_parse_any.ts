@@ -1,3 +1,4 @@
+// not own: -mm=own reads no `any` by key (JsonValue.parse is the one to use there)
 // JSON.parse gives what JavaScript's does, in an `any`: members read by name (TypeScriptCompiler#1782)
 function main() {
     const o = JSON.parse('{"a":1,"b":[true,null,"s"],"c":{"d":2.5}}');
