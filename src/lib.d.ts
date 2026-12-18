@@ -202,37 +202,37 @@ declare class Date {
 
     getYear(): i32;
 
-    setDate(mday: i32);
+    setDate(mday: i32): number;
 
-    setFullYear(year: i32);
+    setFullYear(year: i32): number;
 
-    setHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32);
+    setHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32): number;
 
-    setMilliseconds(ms: i32);
+    setMilliseconds(ms: i32): number;
 
-    setMinutes(minutes: i32, seconds?: i32, ms?: i32);
+    setMinutes(minutes: i32, seconds?: i32, ms?: i32): number;
 
-    setMonth(month: i32);
+    setMonth(month: i32): number;
 
-    setSeconds(seconds: i32, ms?: i32);
+    setSeconds(seconds: i32, ms?: i32): number;
 
-    setTime(time: number);
+    setTime(time: number): number;
 
-    setUTCDate(mday: i32);
+    setUTCDate(mday: i32): number;
 
-    setUTCFullYear(year: i32);
+    setUTCFullYear(year: i32): number;
 
-    setUTCHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32);
+    setUTCHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32): number;
 
-    setUTCMilliseconds(ms: i32);
+    setUTCMilliseconds(ms: i32): number;
 
-    setUTCMinutes(minutes: i32, seconds?: i32, ms?: i32);
+    setUTCMinutes(minutes: i32, seconds?: i32, ms?: i32): number;
 
-    setUTCMonth(month: i32);
+    setUTCMonth(month: i32): number;
 
-    setUTCSeconds(seconds: i32, ms?: i32);
+    setUTCSeconds(seconds: i32, ms?: i32): number;
 
-    setYear(year: i32);
+    setYear(year: i32): number;
 
     toDateString(): string;
 
@@ -764,7 +764,7 @@ declare class ArrayBuffer {
     get byteLength(): int;
     static isView(arrayBuffer: ArrayBuffer): boolean;
     resize(newLength: int): void;
-    slice(start?: int, end?: int): ArrayBuffer;
+    slice(start?: number, end?: number): ArrayBuffer;
     transfer(newByteLength?: int): ArrayBuffer;
     transferToFixedLength(newByteLength?: int): ArrayBuffer;
     @lends("this")
