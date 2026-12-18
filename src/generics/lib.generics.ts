@@ -413,6 +413,13 @@ namespace __Array {
                 for (let i = 1; i in this; i++) result = func(result, this[i], i);
                 return result;
             }
+
+            // an `undefined` given as the first value, of an accumulator that may be undefined (`xs.reduce<T | undefined>(f,
+            // undefined)` of strings): from it, as JavaScript starts from the value given (TypeScriptCompiler#1879; the
+            // function returned nothing)
+            let result = initial;
+            for (let i = 0; i in this; i++) result = func(<V>result, this[i], i);
+            return <V>result;
         }
         else {
             let result = initial;
@@ -441,6 +448,11 @@ namespace __Array {
                 for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
                 return result;
             }
+
+            // (as reduce)
+            let result = initial;
+            for (let i = this.length - 1; i in this; i--) result = func(<V>result, this[i], i);
+            return <V>result;
         }
         else {
             let result = initial;
