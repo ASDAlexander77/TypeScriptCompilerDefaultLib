@@ -651,6 +651,10 @@ namespace __Array {
             }
 
             return result;
+        } else if (__MEMORY_MODEL__ == "own") {
+            // (-mm=own: the elements would be boxed into a second holder, which own does not prove; this branch is
+            // compiled for the one-level form too)
+            throw new TypeError("flat with a depth is not supported under -mm=own");
         } else {
             const result: any[] = [];
             for (const inner of this) {
