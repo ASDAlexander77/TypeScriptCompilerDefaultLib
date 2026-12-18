@@ -925,7 +925,6 @@ declare namespace JSON {
 @owned
 declare function fetch(url: string, init?: { method?: string, headers?: [string, string][], body?: string }): Response;
 
-@owned
 declare function setTimeout(callback: () => void, ms?: number): number;
 declare function setInterval(callback: () => void, ms?: number): number;
 declare function clearTimeout(id?: number): void;
@@ -935,6 +934,7 @@ declare namespace performance {
     function now(): number;
 }
 
+@owned
 declare namespace console {
     function readLine(): string | null;
 
