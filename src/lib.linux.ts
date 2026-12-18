@@ -136,6 +136,18 @@ export function localtime_tm(time: long): tm {
     return to_tm(c_time(time, false));
 }
 
+@nodrops declare function usleep(usec: u32): int;
+@dllname("sleep_ms")
+export function sleep_ms(ms: i32): void {
+    // (in parts: usleep may refuse a second or more)
+    let left = ms;
+    while (left > 0) {
+        const part = left > 500 ? 500 : left;
+        usleep(<u32>part * 1000);
+        left -= part;
+    }
+}
+
 declare const timezone: int;
 @dllname("gettimezone")
 export function gettimezone(): i32 {

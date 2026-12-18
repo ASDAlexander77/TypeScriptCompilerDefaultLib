@@ -28,6 +28,12 @@ export function parseInt(val: string, radix = 0) {
         radix = zero == 48 /* 0 */ && (x == 120 /* x */ || x == 88 /* X */) ? 16 : 10;
     }
 
+    // a radix outside 2 to 36 reads no number (JavaScript's NaN; an int has none, so 0): strtol was given it, an invalid
+    // parameter that ended the program (`["10", "10"].map(parseInt)`, radix 1, TypeScriptCompiler#1827)
+    if (radix < 0 || radix == 1 || radix > 36) {
+        return 0;
+    }
+
     return strtol(val, null, radix == 0 ? 10 : radix);
 }
 
@@ -312,10 +318,51 @@ namespace __Number {
         return fractionPart.length > 0 ? sign + integerPart + "." + fractionPart : sign + integerPart;
     }
 
-    // The locale and its options are taken, as JavaScript takes them, but not applied: there is no locale
-    // data, so it is the text toString gives (`(12).toLocaleString()` is "12"), as for arrays (GitHub #1203).
+    // As en-US writes it, whatever locale is asked (there is no locale data): groups of three digits by ",", at most
+    // 3 fraction digits, `(1234567.891).toLocaleString()` is "1,234,567.891" (TypeScriptCompiler#1831). The options
+    // useGrouping, minimumFractionDigits and maximumFractionDigits are applied; style "percent" multiplies by 100.
     export function toLocaleString(this: number, locales?: string | string[], options?: ToLocaleStringOptions) {
-        return <string>this;
+        let value: number = this;
+        let suffix = "";
+        let grouping = true;
+        let minimum = 0;
+        let maximum = 3;
+        if (options) {
+            if (options.style == "percent") {
+                value = value * 100;
+                suffix = "%";
+                maximum = 0;
+            }
+
+            if (options.useGrouping === false) grouping = false;
+            if (options.minimumFractionDigits !== undefined) minimum = <number>options.minimumFractionDigits;
+            if (options.maximumFractionDigits !== undefined) maximum = <number>options.maximumFractionDigits;
+            if (maximum < minimum) maximum = minimum;
+        }
+
+        if (value != value) return "NaN";
+        if (value == Number.POSITIVE_INFINITY) return "∞" + suffix;
+        if (value == Number.NEGATIVE_INFINITY) return "-∞" + suffix;
+        const negative = value < 0 || (value == 0 && 1 / value < 0);
+        const fixed = (negative ? -value : value).toFixed(maximum);
+        const point = fixed.indexOf(".");
+        const integerPart = point < 0 ? fixed : fixed.substring(0, point);
+        let fractionPart = point < 0 ? "" : fixed.substring(point + 1);
+        while (fractionPart.length > minimum && fractionPart.endsWith("0")) {
+            fractionPart = fractionPart.substring(0, fractionPart.length - 1);
+        }
+
+        let grouped = "";
+        if (grouping) {
+            for (let i = 0; i < integerPart.length; i++) {
+                if (i > 0 && (integerPart.length - i) % 3 == 0) grouped += ",";
+                grouped += integerPart.substring(i, i + 1);
+            }
+        } else {
+            grouped = integerPart;
+        }
+
+        return (negative ? "-" : "") + grouped + (fractionPart.length > 0 ? "." + fractionPart : "") + suffix;
     }
 }
 
@@ -1864,6 +1911,7 @@ namespace __String {
     }
 
     export function toLocaleLowerCase(this: string, locale = ""): string {
+        if (!isAscii(this)) return caseMapped(this, false);
         setlocale (LC_COLLATE, locale); 
         const lower = this.clone();
         const len = this.length;
@@ -1873,6 +1921,7 @@ namespace __String {
     }
 
     export function toLocaleUpperCase(this: string, locale = ""): string {
+        if (!isAscii(this)) return caseMapped(this, true);
         setlocale (LC_COLLATE, locale); 
         const upper = this.clone();
         const len = this.length;
@@ -1882,6 +1931,7 @@ namespace __String {
     }
 
     export function toLowerCase(this: string): string {
+        if (!isAscii(this)) return caseMapped(this, false);
         const lower = this.clone();
         const len = this.length;
         for (let i = 0; i < len; i++) lower[i] = tolower(this[i]);
@@ -1893,6 +1943,7 @@ namespace __String {
     }
 
     export function toUpperCase(this: string): string {
+        if (!isAscii(this)) return caseMapped(this, true);
         const upper = this.clone();
         const len = this.length;
         for (let i = 0; i < len; i++) upper[i] = toupper(this[i]);
@@ -1956,6 +2007,103 @@ class StringIterator implements ClassIterator<string> {
     }
 }
 */
+
+// are all the bytes of the text ASCII (below 0x80)?
+function isAscii(text: string): boolean {
+    const len: int = text.length;
+    for (let i: int = 0; i < len; i++) {
+        if ((<int>text[i] & 0x80) != 0) return false;
+    }
+
+    return true;
+}
+
+// The upper case of a code point, in the scripts most text uses: ASCII, Latin-1, Latin Extended-A, Greek and
+// Cyrillic (TypeScriptCompiler#1825); any other is itself
+function upperCodePoint(c: int): int {
+    if (c >= 0x61 && c <= 0x7A) return c - 0x20;
+    if (c < 0xB5) return c;
+    if (c == 0xB5) return 0x39C;
+    if (c >= 0xE0 && c <= 0xFE && c != 0xF7) return c - 0x20;
+    if (c == 0xFF) return 0x178;
+    if (c >= 0x100 && c <= 0x17F) {
+        if (c == 0x131) return 0x49;
+        if (c == 0x17F) return 0x53;
+        if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E)) return (c & 1) == 0 ? c - 1 : c;
+        if (c == 0x138 || c == 0x149 || c == 0x178) return c;
+        return (c & 1) == 1 ? c - 1 : c;
+    }
+
+    if (c >= 0x3B1 && c <= 0x3C9) return c == 0x3C2 ? 0x3A3 : c - 0x20;
+    if (c == 0x3AC) return 0x386;
+    if (c >= 0x3AD && c <= 0x3AF) return c - 0x25;
+    if (c == 0x3CC) return 0x38C;
+    if (c >= 0x3CD && c <= 0x3CE) return c - 0x3F;
+    if (c >= 0x430 && c <= 0x44F) return c - 0x20;
+    if (c >= 0x450 && c <= 0x45F) return c - 0x50;
+    return c;
+}
+
+// the lower case of a code point, as upperCodePoint
+function lowerCodePoint(c: int): int {
+    if (c >= 0x41 && c <= 0x5A) return c + 0x20;
+    if (c < 0xC0) return c;
+    if (c >= 0xC0 && c <= 0xDE && c != 0xD7) return c + 0x20;
+    if (c == 0x178) return 0xFF;
+    if (c >= 0x100 && c <= 0x17F) {
+        if (c == 0x130) return 0x69;
+        if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E)) return (c & 1) == 1 ? c + 1 : c;
+        if (c == 0x131 || c == 0x138 || c == 0x149 || c == 0x17F) return c;
+        return (c & 1) == 0 ? c + 1 : c;
+    }
+
+    if (c >= 0x391 && c <= 0x3A9 && c != 0x3A2) return c + 0x20;
+    if (c == 0x386) return 0x3AC;
+    if (c >= 0x388 && c <= 0x38A) return c + 0x25;
+    if (c == 0x38C) return 0x3CC;
+    if (c >= 0x38E && c <= 0x38F) return c + 0x3F;
+    if (c >= 0x410 && c <= 0x42F) return c + 0x20;
+    if (c >= 0x400 && c <= 0x40F) return c + 0x50;
+    return c;
+}
+
+// The text with each code point's case changed (strings are UTF-8): `"äöü".toUpperCase()` is "ÄÖÜ", "ß" upper is
+// "SS", as in JavaScript. A byte that does not start a code point is kept as it is.
+function caseMapped(text: string, upper: boolean): string {
+    const buffer: char[] = [];
+    const len: int = text.length;
+    let i: int = 0;
+    while (i < len) {
+        const b0: int = <int>text[i] & 0xFF;
+        let code: int = b0;
+        let size: int = 1;
+        if (b0 >= 0xF0 && i + 3 < len) {
+            code = ((b0 & 0x07) << 18) | ((<int>text[i + 1] & 0x3F) << 12) | ((<int>text[i + 2] & 0x3F) << 6) | (<int>text[i + 3] & 0x3F);
+            size = 4;
+        } else if (b0 >= 0xE0 && i + 2 < len) {
+            code = ((b0 & 0x0F) << 12) | ((<int>text[i + 1] & 0x3F) << 6) | (<int>text[i + 2] & 0x3F);
+            size = 3;
+        } else if (b0 >= 0xC0 && i + 1 < len) {
+            code = ((b0 & 0x1F) << 6) | (<int>text[i + 1] & 0x3F);
+            size = 2;
+        }
+
+        if (upper && code == 0xDF) {
+            buffer.push(<char>0x53);
+            buffer.push(<char>0x53);
+        } else if (size == 1 && b0 >= 0x80) {
+            buffer.push(<char>b0);
+        } else {
+            utf8Push(buffer, upper ? upperCodePoint(code) : lowerCodePoint(code));
+        }
+
+        i += size;
+    }
+
+    buffer.push(<char>0);
+    // a copy: buffer goes with this function
+    return <string><Opaque>Ref(buffer[0]) + "";
+}
 
 // `code`, a code point, as its UTF-8 bytes
 function utf8Push(buffer: char[], code: int): void {
@@ -3519,6 +3667,32 @@ export class JsonValue {
         return result;
     }
 
+    // A copy keeping, of each object in it, only the members named, in the order named: JSON.stringify's replacer
+    // array (TypeScriptCompiler#1830)
+    public kept(names: string[]): JsonValue {
+        if (this.tag == JSON_ARRAY) {
+            const list = JsonValue.newArray();
+            for (const item of this.items) {
+                list.push(item.kept(names));
+            }
+
+            return list;
+        }
+
+        if (this.tag == JSON_OBJECT) {
+            const members = JsonValue.newObject();
+            for (const name of names) {
+                if (this.has(name)) {
+                    members.set(name + "", this.get(name).kept(names));
+                }
+            }
+
+            return members;
+        }
+
+        return this.clone();
+    }
+
     // an object's keys, in their order
     // The value as JavaScript's JSON.parse gives it, in an `any`: an object is a dictionary of its members, an array
     // an any[], null null (TypeScriptCompiler#1782)
@@ -4087,6 +4261,117 @@ class JsonParser {
 export namespace JSON {
     export function parse(text: string): any {
         return JsonValue.parse(text).toAny();
+    }
+}
+
+// performance.now(): the milliseconds since it was first asked (TypeScriptCompiler#1834), to the millisecond the
+// system's clock gives (Date.now)
+let __performanceOrigin: number = -1;
+export static class performance {
+    public now(): number {
+        const t: number = Date.now();
+        if (__performanceOrigin < 0) __performanceOrigin = t;
+        return t - __performanceOrigin;
+    }
+}
+
+// setTimeout / setInterval (TypeScriptCompiler#1824, USER RULING 2026-12-18): a callback waits, and they run after main
+// returns (the compiler calls __run_timers then), in time order - by the time each is due, then by the order they were
+// set - the program sleeping until each is due. A delay under 1 ms is 1, as in Node.
+class __Timer {
+    constructor(public id: number, public due: number, public interval: number, public order: number, public callback: () => void) {}
+}
+
+let __timers: __Timer[] = [];
+let __timerLastId = 0;
+let __timerOrder = 0;
+
+// (each of setTimeout and setInterval keeps the callback itself: under -mm=own one given on to a function that keeps it
+// is refused)
+function __timerDelay(ms?: number): number {
+    return ms === undefined || !(ms >= 1) ? 1 : ms;
+}
+
+function __removeTimer(id: number): void {
+    for (let i = 0; i < __timers.length; i++) {
+        if (__timers[i].id == id) {
+            __timers.splice(i, 1);
+            return;
+        }
+    }
+}
+
+export function setTimeout(callback: () => void, ms?: number): number {
+    const now: number = Date.now();
+    __timerLastId++;
+    __timerOrder++;
+    // (-mm=own: an exported function only borrows its arguments, and the timer would keep the callback)
+    if (__MEMORY_MODEL__ == "own") {
+        throw new TypeError("setTimeout is not supported under -mm=own");
+    } else {
+        __timers.push(new __Timer(__timerLastId, now + __timerDelay(ms), -1, __timerOrder, callback));
+    }
+    return __timerLastId;
+}
+
+export function setInterval(callback: () => void, ms?: number): number {
+    const delay = __timerDelay(ms);
+    const now: number = Date.now();
+    __timerLastId++;
+    __timerOrder++;
+    // (-mm=own: an exported function only borrows its arguments, and the timer would keep the callback)
+    if (__MEMORY_MODEL__ == "own") {
+        throw new TypeError("setInterval is not supported under -mm=own");
+    } else {
+        __timers.push(new __Timer(__timerLastId, now + delay, delay, __timerOrder, callback));
+    }
+    return __timerLastId;
+}
+
+export function clearTimeout(id?: number): void {
+    if (id !== undefined) __removeTimer(id);
+}
+
+export function clearInterval(id?: number): void {
+    if (id !== undefined) __removeTimer(id);
+}
+
+// the timers' callbacks, each when it is due, until none waits
+@dllname("__run_timers")
+export function __run_timers(): void {
+    while (__timers.length > 0) {
+        let next = 0;
+        for (let i = 1; i < __timers.length; i++) {
+            const t = __timers[i];
+            const n = __timers[next];
+            if (t.due < n.due || (t.due == n.due && t.order < n.order)) {
+                next = i;
+            }
+        }
+
+        const timer = __timers[next];
+        const now: number = Date.now();
+        if (timer.due > now) {
+            sleep_ms(<i32>(timer.due - now));
+        }
+
+        if (timer.interval < 0) {
+            __timers.splice(next, 1);
+        }
+
+        timer.callback();
+
+        // an interval comes again, unless its callback cleared it
+        if (timer.interval >= 0) {
+            for (let i = 0; i < __timers.length; i++) {
+                if (__timers[i].id == timer.id) {
+                    timer.due += timer.interval;
+                    __timerOrder++;
+                    timer.order = __timerOrder;
+                    break;
+                }
+            }
+        }
     }
 }
 

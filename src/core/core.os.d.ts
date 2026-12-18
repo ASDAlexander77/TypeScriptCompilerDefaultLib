@@ -28,6 +28,9 @@ type tm = [tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32, tm
 
 @nodrops declare function gettimezone(): i32;
 
+// waits `ms` milliseconds (the timers, lib.ts); lib.wasm.ts has nothing to wait with, and does not
+@nodrops declare function sleep_ms(ms: i32): void;
+
 @nodrops @owned declare function timestamp_to_string(maxsize: index, time: long): string;
 @nodrops @owned declare function time_to_string(maxsize: index, time: long, isUtc: boolean): string;
 @nodrops @owned declare function time_format(maxsize: index, format: string, time: long, isUtc: boolean): string;
