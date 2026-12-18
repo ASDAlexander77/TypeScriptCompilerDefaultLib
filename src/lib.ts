@@ -1479,10 +1479,25 @@ namespace __String {
             return left.localeCompare(right, locale);
         }
 
+        // the letters first, their accents after (TypeScriptCompiler#1857): "éclair" goes between "banana" and "zebra",
+        // "resume" before "résumé". The C library's collation put an accented letter before every other
+        const left = accentFolded(this);
+        const right = accentFolded(compareString);
+        const folded = left !== this || right !== compareString;
+        if (folded && left === right && this !== compareString) {
+            if (left === this) {
+                return -1;
+            }
+
+            if (right === compareString) {
+                return 1;
+            }
+        }
+
         setlocale (LC_COLLATE, locale);        
-        const result = strcoll(this, compareString);
+        const result = folded && left !== right ? strcoll(left, right) : strcoll(this, compareString);
         setlocale (LC_COLLATE, "");   
-        return result;
+        return result < 0 ? -1 : result > 0 ? 1 : 0;
     }
 
     export function match(this: string, expr: RegExp): RegExpMatchArray | null {
@@ -1749,8 +1764,13 @@ namespace __String {
         }
     }
 
-    export function search(this: string, regexp: RegExp): int {
-        return regexp.search(this);
+    // a string is a pattern, as `new RegExp(s)` makes one (TypeScriptCompiler#1869: it crashed)
+    export function search(this: string, regexp: string | RegExp): int {
+        if (typeof regexp == "string") {
+            return new RegExp(<string>regexp).search(this);
+        }
+
+        return (<RegExp>regexp).search(this);
     }
 
     export function slice(this: string, indexStart: int = 0, indexEnd: int = this.length): string {
@@ -2105,6 +2125,55 @@ function caseMapped(text: string, upper: boolean): string {
     return <string><Opaque>Ref(buffer[0]) + "";
 }
 
+// The letters of Latin-1 (from U+00C0) and Latin Extended-A (U+0100) without their accents, '*' where none is a letter
+const LATIN1_BASE = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUY*saaaaaaaceeeeiiiidnooooo*ouuuuy*y";
+const LATIN_A_BASE = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+
+// The text with the accents taken off its Latin letters ("éclair" is "eclair"), for localeCompare; the text itself when
+// it has none
+function accentFolded(text: string): string {
+    if (isAscii(text)) return text;
+    const buffer: char[] = [];
+    const len: int = text.length;
+    let changed = false;
+    let i: int = 0;
+    while (i < len) {
+        const b0: int = <int>text[i] & 0xFF;
+        let code: int = b0;
+        let size: int = 1;
+        if (b0 >= 0xF0 && i + 3 < len) {
+            code = ((b0 & 0x07) << 18) | ((<int>text[i + 1] & 0x3F) << 12) | ((<int>text[i + 2] & 0x3F) << 6) | (<int>text[i + 3] & 0x3F);
+            size = 4;
+        } else if (b0 >= 0xE0 && i + 2 < len) {
+            code = ((b0 & 0x0F) << 12) | ((<int>text[i + 1] & 0x3F) << 6) | (<int>text[i + 2] & 0x3F);
+            size = 3;
+        } else if (b0 >= 0xC0 && i + 1 < len) {
+            code = ((b0 & 0x1F) << 6) | (<int>text[i + 1] & 0x3F);
+            size = 2;
+        }
+
+        let base: int = 0x2A;
+        if (code >= 0xC0 && code < 0x100) {
+            base = <int>LATIN1_BASE[code - 0xC0];
+        } else if (code >= 0x100 && code < 0x180) {
+            base = <int>LATIN_A_BASE[code - 0x100];
+        }
+
+        if (base != 0x2A) {
+            buffer.push(<char>base);
+            changed = true;
+        } else {
+            for (let j: int = 0; j < size; j++) buffer.push(text[i + j]);
+        }
+
+        i += size;
+    }
+
+    if (!changed) return text;
+    buffer.push(<char>0);
+    return <string><Opaque>Ref(buffer[0]) + "";
+}
+
 // `code`, a code point, as its UTF-8 bytes
 function utf8Push(buffer: char[], code: int): void {
     if (code < 0x80) {
@@ -2251,7 +2320,7 @@ export class String {
         return this.value.replaceAll(pattern, replacement);
     }
     
-    public search(regexp: RegExp): int {
+    public search(regexp: string | RegExp): int {
         return this.value.search(regexp);
     }
 
@@ -3722,6 +3791,38 @@ export class JsonValue {
         return null;
     }
 
+    // as toAny, each member's value given to JSON.parse's reviver, from the innermost out, and what it returns kept in its
+    // place: undefined leaves an object's member out (TypeScriptCompiler#1862)
+    public toAnyRevived(reviver: (key: string, value: any) => any): any {
+        switch (this.tag) {
+            case JSON_ARRAY: {
+                const elements: any[] = [];
+                for (let i = 0; i < this.items.length; i++) {
+                    elements.push(reviver("" + i, this.items[i].toAnyRevived(reviver)));
+                }
+
+                return elements;
+            }
+            case JSON_OBJECT: {
+                // (through an array, which takes what the reviver gives under -mm=own, where a dictionary did not; an
+                // undefined written to a dictionary is no entry)
+                const revived: any[] = [];
+                for (let i = 0; i < this.names.length; i++) {
+                    revived.push(reviver(this.names[i], this.items[i].toAnyRevived(reviver)));
+                }
+
+                const members: Record<string, any> = {};
+                for (let i = 0; i < this.names.length; i++) {
+                    members[this.names[i]] = revived.shift();
+                }
+
+                return members;
+            }
+        }
+
+        return this.toAny();
+    }
+
     public keys(): string[] {
         this.expect(JSON_OBJECT, "object");
         const result: string[] = [];
@@ -4259,7 +4360,12 @@ class JsonParser {
 // JSON.parse gives what JavaScript's does, in an `any` (`JSON.parse(t).a`, TypeScriptCompiler#1782); JsonValue.parse
 // gives the JsonValue, read by its accessors - as under -mm=own, which reads no `any` by key
 export namespace JSON {
-    export function parse(text: string): any {
+    // the reviver is given the whole text's value last, with the key ""
+    export function parse(text: string, reviver?: (key: string, value: any) => any): any {
+        if (reviver !== undefined) {
+            return reviver("", JsonValue.parse(text).toAnyRevived(reviver));
+        }
+
         return JsonValue.parse(text).toAny();
     }
 }
