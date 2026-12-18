@@ -41,6 +41,17 @@ declare class ReferenceError extends Error {
 }
 
 @owned
+declare class EvalError extends Error {
+    constructor(message?: string, filename?: string | ErrorOptions, line?: int);
+}
+
+@owned
+declare class AggregateError extends Error {
+    public errors: any[];
+    constructor(errors: any[], message?: string, options?: ErrorOptions);
+}
+
+@owned
 declare class SuppressedError extends Error {
     public error: any;
     public suppressed: any;

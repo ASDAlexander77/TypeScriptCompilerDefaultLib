@@ -634,147 +634,164 @@ export class Date {
         return localtime_tm(this.timestamp).tm_year;
     }  
 
-    setDate(mday: i32) {
+    // each setter gives the new time back, NaN for an invalid date, as JavaScript's (TypeScriptCompiler#1901)
+    setDate(mday: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(lt.tm_year, lt.tm_mon, mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        return this.getTime();
     }    
 
-    setFullYear(year: i32) {
+    setFullYear(year: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(year - 1900, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        return this.getTime();
     }    
 
-    setHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32) {
+    setHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(lt.tm_year, lt.tm_mon, lt.tm_mday, hours, 
             minutes == undefined ? lt.tm_min : minutes, seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
+        return this.getTime();
     }        
 
-    setMilliseconds(ms: i32) {
+    setMilliseconds(ms: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         this.timestamp += ms - __millisecondsOf(this.timestamp);
+        return this.getTime();
     }
 
-    setMinutes(minutes: i32, seconds?: i32, ms?: i32) {
+    setMinutes(minutes: i32, seconds?: i32, ms?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, minutes, 
             seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
+        return this.getTime();
     }        
 
-    setMonth(month: i32) {
+    setMonth(month: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(lt.tm_year, month, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        return this.getTime();
     }        
 
-    setSeconds(seconds: i32, ms?: i32) {
+    setSeconds(seconds: i32, ms?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, seconds, 
             ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
+        return this.getTime();
     }        
 
-    setTime(time: number) {
+    setTime(time: number): number {
         this.timestamp = __timeOf(time); 
+        return this.getTime();
     }        
 
-    setUTCDate(mday: i32) {
+    setUTCDate(mday: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = gmtime_tm(this.timestamp);
         this.timestamp = makegmtime(lt.tm_year, lt.tm_mon, mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        return this.getTime();
     }    
 
-    setUTCFullYear(year: i32) {
+    setUTCFullYear(year: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = gmtime_tm(this.timestamp);
         this.timestamp = makegmtime(year - 1900, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        return this.getTime();
     }    
 
-    setUTCHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32) {
+    setUTCHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = gmtime_tm(this.timestamp);
         this.timestamp = makegmtime(lt.tm_year, lt.tm_mon, lt.tm_mday, hours, 
             minutes == undefined ? lt.tm_min : minutes, seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
+        return this.getTime();
     }        
 
-    setUTCMilliseconds(ms: i32) {
+    setUTCMilliseconds(ms: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         this.timestamp += ms - __millisecondsOf(this.timestamp);
+        return this.getTime();
     }
 
-    setUTCMinutes(minutes: i32, seconds?: i32, ms?: i32) {
+    setUTCMinutes(minutes: i32, seconds?: i32, ms?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = gmtime_tm(this.timestamp);
         this.timestamp = makegmtime(lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, minutes, 
             seconds == undefined ? lt.tm_sec : seconds, ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
+        return this.getTime();
     }        
 
-    setUTCMonth(month: i32) {
+    setUTCMonth(month: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = gmtime_tm(this.timestamp);
         this.timestamp = makegmtime(lt.tm_year, month, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        return this.getTime();
     }        
 
-    setUTCSeconds(seconds: i32, ms?: i32) {
+    setUTCSeconds(seconds: i32, ms?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = gmtime_tm(this.timestamp);
         this.timestamp = makegmtime(lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, seconds, 
             ms == undefined ? __millisecondsOf(this.timestamp) : ms); 
+        return this.getTime();
     }        
 
-    setYear(year: i32) {
+    setYear(year: i32): number {
         if (__isInvalidTime(this.timestamp)) {
-            return;
+            return NaN;
         }
 
         let lt = localtime_tm(this.timestamp);
         this.timestamp = maketime(year, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        return this.getTime();
     }      
 
     toDateString() {
@@ -937,6 +954,49 @@ function namedGroupsOf(source: string, names: string[], numbers: int[]): void {
         numbers.push(count);
         i = end;
     }
+}
+
+// A replacement's `$<name>` as the number of the group of that name, `$0n` / `$nn` - what the regular expression library
+// reads; a name the pattern has no group of is nothing, as JavaScript has it. Without named groups the text is kept
+// as it is: `$<` is then itself (#1873)
+function namedReplacementOf(source: string, replacement: string): string {
+    if (replacement.indexOf("$<") < 0) return replacement;
+
+    const names: string[] = [];
+    const numbers: int[] = [];
+    namedGroupsOf(source, names, numbers);
+    if (names.length == 0) return replacement;
+
+    const len: int = replacement.length;
+    let result = "";
+    let i: int = 0;
+    while (i < len) {
+        const c = replacement[i];
+        if (c == '$' && i + 1 < len && replacement[i + 1] == '$') {
+            result += "$$";
+            i += 2;
+            continue;
+        }
+
+        if (c == '$' && i + 1 < len && replacement[i + 1] == '<') {
+            const end = replacement.indexOf(">", i + 2);
+            if (end >= 0) {
+                const at = names.indexOf(replacement.substring(i + 2, end));
+                if (at >= 0) {
+                    const n = numbers[at];
+                    result += n < 10 ? "$0" + n : "$" + n;
+                }
+
+                i = end + 1;
+                continue;
+            }
+        }
+
+        result += c;
+        i++;
+    }
+
+    return result;
 }
 
 @final
@@ -1159,7 +1219,7 @@ export class RegExp
         const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
         if (cmatch)
         {
-            const r = regexp_match_results_format(cmatch, replacement);
+            const r = regexp_match_results_format(cmatch, namedReplacementOf(this.source, replacement));
 
             const index = regexp_match_results_prefix_length(cmatch);
             const lastIndex = regexp_match_results_suffix_position(cmatch);
@@ -1181,7 +1241,7 @@ export class RegExp
     }
 
     replaceAll(s: string, replacement: string): string {
-        const r = regexp_replace(this.source, this.flags, s, replacement);
+        const r = regexp_replace(this.source, this.flags, s, namedReplacementOf(this.source, replacement));
         // no text comes back for a pattern that is not a regular expression
         if (r == null)
             throw new SyntaxError(`Invalid regular expression: /${this.source}/`);
@@ -2775,6 +2835,18 @@ enum States {
     View = 8,
 }
 
+// An index of slice(): from the end when negative, then within [0, length]; NaN is 0
+function __clampByteIndex(value: number, length: int): int {
+    if (value != value) return 0;
+    const whole = value < 0 ? Math.ceil(value) : Math.floor(value);
+    if (whole < 0) {
+        const fromEnd = whole + length;
+        return fromEnd < 0 ? 0 : <int>fromEnd;
+    }
+
+    return whole > length ? length : <int>whole;
+}
+
 @final
 export class ArrayBuffer {
     private arrayOfView: char[];
@@ -2844,18 +2916,11 @@ export class ArrayBuffer {
         }
     }
 
-    public slice(start = 0, end: int = this.arrayOfView.length) {
+    // (numbers, not ints: an index past int's range, `slice(0x100000000)`, is past the end, not 0, TypeScriptCompiler#1909)
+    public slice(from: number = 0, until: number = this.arrayOfView.length) {
         this.expectAttached();
-        if (start < 0 && -this.arrayOfView.length <= start) start += this.arrayOfView.length;
-        if (start < -this.arrayOfView.length) start = 0;
-        if (start >= this.arrayOfView.length) {
-            start = 0;
-            end = 0;
-        }
-
-        if (-this.arrayOfView.length <= end && end < 0) end += this.arrayOfView.length;
-        if (end < -this.arrayOfView.length) end = 0;
-        if (end >= this.arrayOfView.length) end = this.arrayOfView.length;
+        const start = __clampByteIndex(from, this.arrayOfView.length);
+        let end = __clampByteIndex(until, this.arrayOfView.length);
         if (start >= end) end = start; 
 
         const newArrayBuffer = new ArrayBuffer(0);
