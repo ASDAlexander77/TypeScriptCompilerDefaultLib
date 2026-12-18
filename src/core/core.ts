@@ -40,11 +40,16 @@ export class Error {
     // what led to it (TypeScriptCompiler#1702)
     public cause?: any;
 
-    // JavaScript's Error.prototype.toString: "Name: message", or the name alone when there is no message
+    // JavaScript's Error.prototype.toString: "Name: message", or the name alone when there is no message, the
+    // message alone when the name is empty (TypeScriptCompiler#1903)
     public toString(): string {
         const message = this.message;
         if (message === undefined || message == "") {
             return this.name;
+        }
+
+        if (this.name == "") {
+            return message;
         }
 
         return this.name + ": " + message;
@@ -107,6 +112,26 @@ export class ReferenceError extends Error {
     public constructor(message?: string, filename?: string | ErrorOptions, line?: int) {
         super(message, filename, line);
         this.name = "ReferenceError";
+    }
+}
+
+// JavaScript's EvalError, which nothing here throws (there is no eval), and AggregateError, the errors of
+// Promise.any when every promise fails (TypeScriptCompiler#1913)
+export class EvalError extends Error {
+    public constructor(message?: string, filename?: string | ErrorOptions, line?: int) {
+        super(message, filename, line);
+        this.name = "EvalError";
+    }
+}
+
+export class AggregateError extends Error {
+    public errors: any[];
+
+    // (a copy of the errors: -mm=own can't make the caller give its array up)
+    public constructor(errors: any[], message?: string, options?: ErrorOptions) {
+        super(message, options);
+        this.errors = errors.slice();
+        this.name = "AggregateError";
     }
 }
 
