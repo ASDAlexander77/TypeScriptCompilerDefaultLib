@@ -3066,7 +3066,8 @@ namespace Promise {
 // `catch` has nothing to catch and is the value; `finally` runs f and is the value. Unlike JavaScript,
 // f runs at the call, before the code after it. A value's own `then` wins over these. `catch` and
 // `finally` are reserved words, no function's name: the compiler looks `p.catch` up as `__catch`.
-function then<T, R>(this: T, onFulfilled: (value: T) => R): R {
+// (`p.then(f, onRejected)`: a promise that is a value was not rejected, so onRejected is never called, TypeScriptCompiler#1914)
+function then<T, R>(this: T, onFulfilled: (value: T) => R, onRejected?: (reason: any) => any): R {
     return onFulfilled(this);
 }
 
