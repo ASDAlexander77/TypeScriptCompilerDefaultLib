@@ -43,7 +43,7 @@ function writeByKey() {
 }
 
 function main() {
-    readByKey(JSON.parse(`{"name":"tslang","sizes":[1,2.5],"ok":true}`));
+    readByKey(JsonValue.parse(`{"name":"tslang","sizes":[1,2.5],"ok":true}`));
 
     // Under -mm=own, two writes by key to a JsonValue crash the compiler (TypeScriptCompiler,
     // a known issue); value.set(key, member) works there.

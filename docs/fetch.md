@@ -61,8 +61,8 @@ const posted = fetch("http://example.com/api", {
   `Headers..size` COMDAT symbols) when a program using `Headers` was compiled and
   linked against the static default lib. Parallel arrays sidestep it; header lists
   are always small, so the O(n) lookup cost is negligible.
-- **`json()` returns a `JsonValue`**, not an object with fields: the compiler has no
-  objects whose fields are found at run time. See `JSON.parse` in the README.
+- **`json()` returns a `JsonValue`**, read through its accessors, as `JsonValue.parse` gives one; `JSON.parse(await
+  r.text())` gives an `any` read by name. See `JSON.parse` in the README.
 
 ## Platform implementation
 

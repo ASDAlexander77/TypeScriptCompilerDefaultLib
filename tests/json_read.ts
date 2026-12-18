@@ -1,7 +1,7 @@
 // What works under every memory model, -mm=own too: parsing JSON, reading the result, and building a
 // value one step at a time.
 function main() {
-    const value = JSON.parse(`{"name":"tslang","sizes":[1,2.5],"ok":true}`);
+    const value = JsonValue.parse(`{"name":"tslang","sizes":[1,2.5],"ok":true}`);
     assert(value.get("name").asString() == "tslang", "a string");
     assert(value.get("sizes").at(1).asNumber() == 2.5, "an element");
     assert(value.get("ok").asBoolean(), "a boolean");
@@ -15,7 +15,7 @@ function main() {
 
     let failed = false;
     try {
-        JSON.parse("{");
+        JsonValue.parse("{");
     } catch (e: SyntaxError) {
         failed = true;
     }

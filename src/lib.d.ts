@@ -392,7 +392,7 @@ declare namespace __String {
 
     function lastIndexOf(this: string, searchString: string, position?: int): int;
 
-    function localeCompare(this: string, compareString: string, locale?: string): int;
+    function localeCompare(this: string, compareString: string, locale?: string, options?: { sensitivity?: string }): int;
 
     function match(this: string, expr: RegExp): RegExpMatchArray | null;
 
@@ -476,7 +476,7 @@ declare class String {
 
     lastIndexOf(this: string, searchString: string, position?: int): int;
 
-    localeCompare(this: string, compareString: string, locale?: string): int;
+    localeCompare(this: string, compareString: string, locale?: string, options?: { sensitivity?: string }): int;
 
     match(this: string, expr: RegExp): RegExpMatchArray | null;
 
@@ -909,6 +909,7 @@ declare class JsonValue {
     @keeps("value")
     set(key: number | string, value: JsonValue): this;
     clone(): JsonValue;
+    toAny(): any;
     keys(): string[];
     stringify(space?: string): string;
     toString(): string;
@@ -917,7 +918,7 @@ declare class JsonValue {
 
 @owned
 declare namespace JSON {
-    function parse(text: string): JsonValue;
+    function parse(text: string): any;
 }
 
 @owned
@@ -1122,3 +1123,6 @@ declare class JsxElement {
 @owned
 @keeps("children")
 declare function __jsx_Fragment(props: null, children: any[]): JsxElement;
+
+declare function __object_freeze(o: Opaque): void;
+declare function __object_is_frozen(o: Opaque): boolean;

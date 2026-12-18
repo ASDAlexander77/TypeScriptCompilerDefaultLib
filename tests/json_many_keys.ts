@@ -11,7 +11,7 @@ function build(count: int): string {
 }
 
 function check(count: int) {
-    const value = JSON.parse(build(count));
+    const value = JsonValue.parse(build(count));
     assert(value.length == count, "every member is there");
     for (let i = 0; i < count; i++) {
         assert(value.has(`key${i}`), "has each key");
@@ -34,10 +34,10 @@ function main() {
     check(5000);
 
     // a name given twice keeps its place and takes the last value, small and large
-    const twice = JSON.parse(`{"a":1,"b":2,"a":3}`);
+    const twice = JsonValue.parse(`{"a":1,"b":2,"a":3}`);
     assert(twice.length == 2 && twice.get("a").asNumber() == 3, "the last value, a few members");
 
-    const large = JSON.parse(build(100));
+    const large = JsonValue.parse(build(100));
     large.set("key7", JsonValue.ofNumber(700));
     assert(large.length == 100, "a member set again is not added");
     assert(large.get("key7").asNumber() == 700, "and has the new value");
@@ -61,7 +61,7 @@ function main() {
 
     // and the text is the same after a round trip
     const text = made.stringify();
-    assert(JSON.parse(text).stringify() == text, "a round trip");
+    assert(JsonValue.parse(text).stringify() == text, "a round trip");
 
     console.log("ALL DONE");
 }
