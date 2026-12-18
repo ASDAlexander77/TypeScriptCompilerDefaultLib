@@ -4,8 +4,31 @@
 /// <reference path="core/core.ts" />
 /// <reference path="generics/lib.generics.ts" />
 
-export function parseInt(val: string, radix = 10) {
-    return strtol(val, null, radix);
+// With no radix (or 0), a text starting "0x" or "0X" after white space and a sign is read in base 16, any other in base
+// 10, as JavaScript does: `parseInt("0x1f")` is 31 (TypeScriptCompiler#1801)
+export function parseInt(val: string, radix = 0) {
+    if (radix == 0 && val != null) {
+        let p = 0;
+        while (p < val.length) {
+            const space = val.charCodeAt(p);
+            if (space != 32 && (space < 9 || space > 13)) {
+                break;
+            }
+
+            p++;
+        }
+
+        const sign = p < val.length ? val.charCodeAt(p) : 0;
+        if (sign == 43 /* + */ || sign == 45 /* - */) {
+            p++;
+        }
+
+        const zero = p < val.length ? val.charCodeAt(p) : 0;
+        const x = p + 1 < val.length ? val.charCodeAt(p + 1) : 0;
+        radix = zero == 48 /* 0 */ && (x == 120 /* x */ || x == 88 /* X */) ? 16 : 10;
+    }
+
+    return strtol(val, null, radix == 0 ? 10 : radix);
 }
 
 // The number at the start of the text, after white space, as JavaScript reads it: NaN where there is none
@@ -177,6 +200,8 @@ namespace __Number {
     // `(2.5).toFixed(0)` is "3", and C the even one: such a value, whose text ends in a 5 one digit on, is written as the
     // next double.
     function rounded(value: number, digits: int, exponential: boolean): string {
+        // -0 is written as 0: `(-0).toFixed(1)` is "0.0" (TypeScriptCompiler#1801)
+        if (value == 0) value = 0;
         const kind = exponential ? "e" : "f";
         const size = digits + 80;
         const exact = convertNumber(size, `%.${digits + 30}${kind}`, value);
@@ -341,7 +366,7 @@ export class Number {
         return isNaN(value);
     }
 
-    public static parseInt(value: string, radix: number = 10): number {
+    public static parseInt(value: string, radix: number = 0): number {
         return parseInt(value, radix);
     }
 

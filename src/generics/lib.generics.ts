@@ -3127,7 +3127,7 @@ namespace JSON {
         if ("0" in value) {
             const result = JsonValue.newArray();
             for (const key in value) {
-                if (typeof value[key] == "function" || typeof value[key] == "null" || value[key] === undefined) {
+                if (typeof value[key] == "function" || typeof value[key] == "null" || typeof value[key] == "undefined" || value[key] === undefined) {
                     result.push(new JsonValue());
                 } else {
                     result.push(toValue(value[key]!));
@@ -3142,6 +3142,9 @@ namespace JSON {
                     // left out
                 } else if (typeof value[key] == "null") {
                     result.set(key, new JsonValue());
+                } else if (typeof value[key] == "undefined") {
+                    // left out: a field of type undefined, settled by its type, so the `!` below (never) is not
+                    // compiled for it (TypeScriptCompiler#1805)
                 } else if (value[key] === undefined) {
                     // left out
                 } else {
@@ -4329,6 +4332,31 @@ class ObjectDictionary<T = any> {
                 throw new TypeError("Cannot add property " + key + ", object is not extensible");
             }
 
+            // an array index ("0", "85") goes among the others, in ascending order, before every other key, as in
+            // JavaScript: `Object.fromEntries([[90, "a"], [85, "b"]])` is {"85":"b","90":"a"} (TypeScriptCompiler#1806)
+            const n = this.arrayIndexOf(key);
+            if (n >= 0) {
+                let at = 0;
+                while (at < this._keys.length) {
+                    const m = this.arrayIndexOf(this._keys[at]);
+                    if (m < 0 || m > n) {
+                        break;
+                    }
+
+                    at++;
+                }
+
+                if (at < this._keys.length) {
+                    this._keys.splice(at, 0, "" + key);
+                    this._values.splice(at, 0, value);
+                    for (let j = at; j < this._keys.length; j++) {
+                        this.index.set(this._keys[j], j);
+                    }
+
+                    return;
+                }
+            }
+
             // a copy of the key: the caller's stays the caller's
             this.index.set("" + key, this._values.length);
             this._keys.push("" + key);
@@ -4344,6 +4372,27 @@ class ObjectDictionary<T = any> {
     }
 
     [key: string]: T | undefined;
+
+    // the key as an array index, the number it is written as with no other text ("7", not "07" nor "7.0"), up to
+    // 2^32 - 2; -1 for any other key
+    private arrayIndexOf(key: string): number {
+        const length = key.length;
+        if (length == 0 || length > 10 || (length > 1 && key.charCodeAt(0) == 48 /* 0 */)) {
+            return -1;
+        }
+
+        let n: number = 0;
+        for (let i = 0; i < length; i++) {
+            const c = key.charCodeAt(i);
+            if (c < 48 || c > 57) {
+                return -1;
+            }
+
+            n = n * 10 + (c - 48);
+        }
+
+        return n <= 4294967294 ? n : -1;
+    }
 
     has(key: string): boolean {
         return this.index.has(key);
