@@ -591,10 +591,16 @@ namespace __Array {
             mergeSort(this, callbackfn);
         } else {
             mergeSort(this, (a: T, b: T) => {
-                const sa = <string>a;
-                const sb = <string>b;
-                if (sa == sb) return 0;
-                return sa > sb ? 1 : -1;
+                // functions have no text to order them by here: they keep their order (an `Array<() => void>`
+                // failed to compile, TypeScriptCompiler#1856)
+                if (typeof a == "function") {
+                    return 0;
+                } else {
+                    const sa = <string>a;
+                    const sb = <string>b;
+                    if (sa == sb) return 0;
+                    return sa > sb ? 1 : -1;
+                }
             });
         }
 
@@ -3331,6 +3337,19 @@ namespace HashHelpers {
             return hashCodeString(<string>key);
         }
 
+        // every NaN is one key, and -0 is 0, as JavaScript's SameValueZero has them (TypeScriptCompiler#1867): a NaN's
+        // bits differ with how it was made
+        if (typeof (key) == "number") {
+            const n = <number>key;
+            if (n != n) {
+                return 0x7FF80000;
+            }
+
+            if (n == 0) {
+                return 0;
+            }
+        }
+
         // a key typed `object` is a box, as `any` is, and each conversion of an instance to `object`
         // makes a new one: hashed by its address, a key was never found again (TypeScriptCompiler#1256).
         // Hashed as an `any` by what the box holds - the instance's pointer - the same instance gives
@@ -3348,6 +3367,13 @@ namespace EqualityHelper {
     function equals<K>(l: K, r: K): boolean {
         if (typeof (l) == "string") {
             return <string>l == <string>r;
+        }
+
+        // NaN is NaN (SameValueZero, TypeScriptCompiler#1867)
+        if (typeof (l) == "number") {
+            const a = <number>l;
+            const b = <number>r;
+            return a == b || (a != a && b != b);
         }
 
         return l == r;

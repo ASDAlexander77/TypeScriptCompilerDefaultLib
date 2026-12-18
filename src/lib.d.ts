@@ -412,7 +412,7 @@ declare namespace __String {
 
     function replaceAll(this: string, pattern: string | RegExp, replacement: string): string;
     
-    function search(this: string, regexp: RegExp): int;
+    function search(this: string, regexp: string | RegExp): int;
 
     function slice(this: string, indexStart?: int, indexEnd?: int): string;
 
@@ -495,7 +495,7 @@ declare class String {
 
     replaceAll(this: string, pattern: string | RegExp, replacement: string): string;
     
-    search(this: string, regexp: RegExp): int;
+    search(this: string, regexp: string | RegExp): int;
 
     slice(this: string, indexStart?: int, indexEnd?: int): string;
 
@@ -911,6 +911,7 @@ declare class JsonValue {
     clone(): JsonValue;
     kept(names: string[]): JsonValue;
     toAny(): any;
+    toAnyRevived(reviver: (key: string, value: any) => any): any;
     keys(): string[];
     stringify(space?: string): string;
     toString(): string;
@@ -919,7 +920,7 @@ declare class JsonValue {
 
 @owned
 declare namespace JSON {
-    function parse(text: string): any;
+    function parse(text: string, reviver?: (key: string, value: any) => any): any;
 }
 
 @owned
