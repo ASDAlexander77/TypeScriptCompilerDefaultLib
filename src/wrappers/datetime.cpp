@@ -195,8 +195,66 @@ static bool is_iso_date_only(const char *s)
     return *s == '\0';
 }
 
+// "1970" and "1970-06": ISO dates of a year, or of a month, alone - UTC, from the first day (TypeScriptCompiler#1893:
+// no format read them, "Invalid time value")
+static bool parse_iso_year_month(const char *s, long long &result)
+{
+    while (isspace((unsigned char)*s))
+    {
+        s++;
+    }
+
+    for (auto i = 0; i < 4; i++)
+    {
+        if (!isdigit((unsigned char)s[i]))
+        {
+            return false;
+        }
+    }
+
+    std::tm tm{};
+    tm.tm_year = (s[0] - '0') * 1000 + (s[1] - '0') * 100 + (s[2] - '0') * 10 + (s[3] - '0') - 1900;
+    tm.tm_mday = 1;
+    s += 4;
+    if (*s == '-')
+    {
+        if (!isdigit((unsigned char)s[1]) || !isdigit((unsigned char)s[2]))
+        {
+            return false;
+        }
+
+        auto month = (s[1] - '0') * 10 + (s[2] - '0');
+        if (month < 1 || month > 12)
+        {
+            return false;
+        }
+
+        tm.tm_mon = month - 1;
+        s += 3;
+    }
+
+    while (isspace((unsigned char)*s))
+    {
+        s++;
+    }
+
+    if (*s != '\0')
+    {
+        return false;
+    }
+
+    result = static_cast<long long>(utc_time(&tm)) * 1000;
+    return true;
+}
+
 extern "C" TSLANG_EXPORT long long parse_date(const char* dateStr)
 {
+    long long yearMonth;
+    if (parse_iso_year_month(dateStr, yearMonth))
+    {
+        return yearMonth;
+    }
+
     for (auto format : formats)
     {
         // a format that failed may have filled some fields
