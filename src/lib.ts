@@ -3495,6 +3495,34 @@ export class JsonValue {
     }
 
     // an object's keys, in their order
+    // The value as JavaScript's JSON.parse gives it, in an `any`: an object is a dictionary of its members, an array
+    // an any[], null null (TypeScriptCompiler#1782)
+    public toAny(): any {
+        switch (this.tag) {
+            case JSON_BOOLEAN: return this.flag;
+            case JSON_NUMBER: return this.num;
+            case JSON_STRING: return this.str;
+            case JSON_ARRAY: {
+                const elements: any[] = [];
+                for (const item of this.items) {
+                    elements.push(item.toAny());
+                }
+
+                return elements;
+            }
+            case JSON_OBJECT: {
+                const members: Record<string, any> = {};
+                for (let i = 0; i < this.names.length; i++) {
+                    members[this.names[i]] = this.items[i].toAny();
+                }
+
+                return members;
+            }
+        }
+
+        return null;
+    }
+
     public keys(): string[] {
         this.expect(JSON_OBJECT, "object");
         const result: string[] = [];
@@ -4029,9 +4057,11 @@ class JsonParser {
     }
 }
 
+// JSON.parse gives what JavaScript's does, in an `any` (`JSON.parse(t).a`, TypeScriptCompiler#1782); JsonValue.parse
+// gives the JsonValue, read by its accessors - as under -mm=own, which reads no `any` by key
 export namespace JSON {
-    export function parse(text: string): JsonValue {
-        return JsonValue.parse(text);
+    export function parse(text: string): any {
+        return JsonValue.parse(text).toAny();
     }
 }
 
@@ -5196,6 +5226,27 @@ export class JsxElement {
 
         return html;
     }
+}
+
+// The objects Object.freeze froze whose fields are fixed (an object literal's, a class's): the compiler asks
+// __object_is_frozen for Object.isFrozen, and before a write to a field of such an object in a program that freezes
+// one, which then throws a TypeError (TypeScriptCompiler#1787). Few are frozen: a list is enough.
+const __frozenObjects: Opaque[] = [];
+
+export function __object_freeze(o: Opaque): void {
+    if (!__object_is_frozen(o)) {
+        __frozenObjects.push(o);
+    }
+}
+
+export function __object_is_frozen(o: Opaque): boolean {
+    for (const frozen of __frozenObjects) {
+        if (frozen == o) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 // `<>...</>`'s tag where the program declares no `Fragment`: its children alone (a fragment has no

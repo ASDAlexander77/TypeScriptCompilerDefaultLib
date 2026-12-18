@@ -217,8 +217,9 @@ Globals (`src/lib.ts`):
   `Instant.epochNanoseconds` is a 64-bit `bigint`, so it holds the years 1677 to 2262. `Now` reads
   the clock to the millisecond.
 - `Headers`, `Response`, `fetch` — see [docs/fetch.md](docs/fetch.md)
-- `JSON.parse`, and the `JsonValue` it gives. There are no objects whose fields are found at run
-  time, so a value is read through accessors: `kind`, `isNull`, `asBoolean`, `asNumber`, `asString`,
+- `JSON.parse` gives what JavaScript's does, in an `any`: an object is a dictionary of its members, read by name
+  (`JSON.parse(text).name`, `.sizes[1]`), an array an `any[]` (not under `-mm=own`, which reads no `any` by key).
+  `JsonValue.parse` gives a `JsonValue`, read through accessors: `kind`, `isNull`, `asBoolean`, `asNumber`, `asString`,
   `length`, `at(i)`, `has(key)`, `get(key)`, `keys()`. Asking for the wrong kind is a `TypeError`; a
   key or index that is not there gives a JSON null. Text that is not JSON is a `SyntaxError`, and
   nesting past 512 levels a `RangeError`. A `\u0000` in a string is a `SyntaxError`, because a string
@@ -236,7 +237,7 @@ Globals (`src/lib.ts`):
   key crash the compiler for now: use `set` there.
 
   ```ts
-  const config = JSON.parse(`{"name":"tslang","sizes":[1,2]}`);
+  const config = JsonValue.parse(`{"name":"tslang","sizes":[1,2]}`);
   console.log(config["name"].asString(), config["sizes"][1].asNumber());
   ```
 - `console` (static): `log`, `warn`, `error`, `assert`, and `readLine`, which returns the next

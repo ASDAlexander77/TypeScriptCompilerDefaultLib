@@ -1,4 +1,4 @@
-// JSON.parse gives a JsonValue, read through its accessors; JSON.stringify takes numbers, strings,
+// JsonValue.parse gives a JsonValue, read through its accessors; JSON.stringify takes numbers, strings,
 // booleans, null, arrays of those, JsonValues and classes with toJSON(). Values are built one step at
 // a time, which works under every memory model; chained set() and push() too (see chained()).
 class Point {
@@ -25,7 +25,7 @@ class Person {
 
 function throwsSyntax(text: string): boolean {
     try {
-        JSON.parse(text);
+        JsonValue.parse(text);
     } catch (e: SyntaxError) {
         return true;
     }
@@ -34,7 +34,7 @@ function throwsSyntax(text: string): boolean {
 }
 
 function parsing() {
-    const value = JSON.parse(`  {"a": 1.5, "b": [true, false, null, "s"], "c": {"d": -2e2}, "a2": "x"}\n`);
+    const value = JsonValue.parse(`  {"a": 1.5, "b": [true, false, null, "s"], "c": {"d": -2e2}, "a2": "x"}\n`);
     assert(value.kind == "object", "an object");
     assert(value.length == 4, "four members");
     assert(value.get("a").asNumber() == 1.5, "a number");
@@ -51,23 +51,23 @@ function parsing() {
     const keys = value.keys();
     assert(keys.length == 4 && keys[0] == "a" && keys[3] == "a2", "keys in order");
 
-    assert(JSON.parse("[]").length == 0 && JSON.parse("{ }").length == 0, "empty");
-    assert(JSON.parse("0").asNumber() == 0 && JSON.parse("-0.5e1").asNumber() == -5, "bare numbers");
-    assert(JSON.parse(`"x"`).asString() == "x", "a bare string");
+    assert(JsonValue.parse("[]").length == 0 && JsonValue.parse("{ }").length == 0, "empty");
+    assert(JsonValue.parse("0").asNumber() == 0 && JsonValue.parse("-0.5e1").asNumber() == -5, "bare numbers");
+    assert(JsonValue.parse(`"x"`).asString() == "x", "a bare string");
 
     // the last of a repeated key wins, in the first one's place
-    const twice = JSON.parse(`{"k":1,"m":2,"k":3}`);
+    const twice = JsonValue.parse(`{"k":1,"m":2,"k":3}`);
     assert(twice.length == 2 && twice.get("k").asNumber() == 3 && twice.keys()[0] == "k", "repeated key");
 }
 
 function strings() {
-    assert(JSON.parse(`"a\\"\\\\\\/\\b\\f\\n\\r\\tz"`).asString() == "a\"\\/\b\f\n\r\tz", "the escapes");
-    assert(JSON.parse(`"\\u0041\\u00e9\\u20ac"`).asString() == "A\u00e9\u20ac", "\\u of each UTF-8 length");
-    assert(JSON.parse(`"\\ud83d\\ude00"`).asString() == "\u{1F600}", "a surrogate pair is one character");
-    assert(JSON.parse(`"\\ud83dx"`).asString() == "\uFFFDx", "a surrogate alone is U+FFFD");
-    assert(JSON.parse(`"\\ude00"`).asString() == "\uFFFD", "a low surrogate alone");
-    assert(JSON.parse(`"\\ud83d\\u0041"`).asString() == "\uFFFDA", "what follows a lone surrogate is kept");
-    assert(JSON.parse(`"h\u00e9"`).asString() == "h\u00e9", "UTF-8 goes through");
+    assert(JsonValue.parse(`"a\\"\\\\\\/\\b\\f\\n\\r\\tz"`).asString() == "a\"\\/\b\f\n\r\tz", "the escapes");
+    assert(JsonValue.parse(`"\\u0041\\u00e9\\u20ac"`).asString() == "A\u00e9\u20ac", "\\u of each UTF-8 length");
+    assert(JsonValue.parse(`"\\ud83d\\ude00"`).asString() == "\u{1F600}", "a surrogate pair is one character");
+    assert(JsonValue.parse(`"\\ud83dx"`).asString() == "\uFFFDx", "a surrogate alone is U+FFFD");
+    assert(JsonValue.parse(`"\\ude00"`).asString() == "\uFFFD", "a low surrogate alone");
+    assert(JsonValue.parse(`"\\ud83d\\u0041"`).asString() == "\uFFFDA", "what follows a lone surrogate is kept");
+    assert(JsonValue.parse(`"h\u00e9"`).asString() == "h\u00e9", "UTF-8 goes through");
 }
 
 function rejected() {
@@ -84,7 +84,7 @@ function rejected() {
     for (let i = 0; i < 100000; i++) deep += "[";
     let tooDeep = false;
     try {
-        JSON.parse(deep);
+        JsonValue.parse(deep);
     } catch (e: RangeError) {
         tooDeep = true;
     }
@@ -93,7 +93,7 @@ function rejected() {
 
     let wrongKind = false;
     try {
-        JSON.parse("1").asString();
+        JsonValue.parse("1").asString();
     } catch (e: TypeError) {
         wrongKind = true;
     }
@@ -131,7 +131,7 @@ function writing() {
     built.set("n", JsonValue.ofBoolean(true));
     assert(JSON.stringify(built) == `{"n":true,"list":["x",null],"empty":{},"none":[]}`, "set again keeps the place");
 
-    const indented = JSON.stringify(JSON.parse(`{"a":[1,{}],"b":"c"}`), null, 2);
+    const indented = JSON.stringify(JsonValue.parse(`{"a":[1,{}],"b":"c"}`), null, 2);
     assert(indented == `{\n  "a": [\n    1,\n    {}\n  ],\n  "b": "c"\n}`, "indented by a number");
     assert(JSON.stringify([1], null, "--") == "[\n--1\n]", "indented by a string");
     assert(JSON.stringify([1], null, 0) == "[1]", "indented by nothing");
@@ -173,9 +173,9 @@ function objects() {
 
 function roundTrip() {
     const text = `{"s":"a\\"b\\u00e9","n":[1,-2.5,1e+21],"o":{"t":true,"f":false,"z":null}}`;
-    const again = JSON.stringify(JSON.parse(text));
-    assert(JSON.stringify(JSON.parse(again)) == again, "stable through a round trip");
-    assert(JSON.parse(again).get("n").at(2).asNumber() == 1e21, "values survive");
+    const again = JSON.stringify(JsonValue.parse(text));
+    assert(JSON.stringify(JsonValue.parse(again)) == again, "stable through a round trip");
+    assert(JsonValue.parse(again).get("n").at(2).asNumber() == 1e21, "values survive");
 }
 
 function main() {
