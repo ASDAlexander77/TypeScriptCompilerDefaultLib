@@ -1479,25 +1479,38 @@ namespace __String {
             return left.localeCompare(right, locale);
         }
 
-        // the letters first, their accents after (TypeScriptCompiler#1857): "éclair" goes between "banana" and "zebra",
-        // "resume" before "résumé". The C library's collation put an accented letter before every other
-        const left = accentFolded(this);
-        const right = accentFolded(compareString);
-        const folded = left !== this || right !== compareString;
-        if (folded && left === right && this !== compareString) {
-            if (left === this) {
+        // the letters first, case aside, then their accents, then their case - lower before upper - as JavaScript's
+        // collation has it (TypeScriptCompiler#1857): "éclair" goes between "banana" and "Zebra", "resume" before "résumé",
+        // "a" before "A". The C library's collation put an accented letter before every other, and in the C locale (a
+        // Linux run) every capital before every small letter
+        if (this === compareString) {
+            return 0;
+        }
+
+        const letters = accentFolded(this).toLowerCase();
+        const otherLetters = accentFolded(compareString).toLowerCase();
+        if (letters !== otherLetters) {
+            setlocale (LC_COLLATE, locale);
+            const result = strcoll(letters, otherLetters);
+            setlocale (LC_COLLATE, "");
+            return result < 0 ? -1 : result > 0 ? 1 : 0;
+        }
+
+        const lower = this.toLowerCase();
+        const otherLower = compareString.toLowerCase();
+        if (lower !== otherLower) {
+            if (accentFolded(lower) === lower) {
                 return -1;
             }
 
-            if (right === compareString) {
+            if (accentFolded(otherLower) === otherLower) {
                 return 1;
             }
+
+            return lower < otherLower ? -1 : 1;
         }
 
-        setlocale (LC_COLLATE, locale);        
-        const result = folded && left !== right ? strcoll(left, right) : strcoll(this, compareString);
-        setlocale (LC_COLLATE, "");   
-        return result < 0 ? -1 : result > 0 ? 1 : 0;
+        return this < compareString ? 1 : -1;
     }
 
     export function match(this: string, expr: RegExp): RegExpMatchArray | null {

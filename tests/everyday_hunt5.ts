@@ -17,6 +17,7 @@ function main() {
     assert("éclair".localeCompare("apple") == 1 && "éclair".localeCompare("banana") == 1);
     assert(["éclair", "apple", "Zebra", "banana"].sort((a, b) => a.localeCompare(b)).join() == "apple,banana,éclair,Zebra");
     assert("resume".localeCompare("résumé") == -1 && "résumé".localeCompare("resume") == 1 && "a".localeCompare("a") == 0);
+    assert("a".localeCompare("A") == -1 && "A".localeCompare("a") == 1 && "apple".localeCompare("Banana") == -1 && "Zebra".localeCompare("apple") == 1);
 
     let calls = "";
     const fs: Array<() => void> = [];
