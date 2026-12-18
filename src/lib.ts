@@ -1393,7 +1393,20 @@ namespace __String {
         return -1;
     }     
 
-    export function localeCompare(this: string, compareString: string, locale = ""): int {
+    // `options.sensitivity` "base" or "accent": letters that differ only in case are equal, as JavaScript's Intl.Collator
+    // has them (TypeScriptCompiler#1790)
+    export function localeCompare(this: string, compareString: string, locale = "", options?: { sensitivity?: string }): int {
+        const sensitivity = options !== undefined ? options.sensitivity : undefined;
+        if (sensitivity === "base" || sensitivity === "accent") {
+            const left = this.toLowerCase();
+            const right = compareString.toLowerCase();
+            if (left === right) {
+                return 0;
+            }
+
+            return left.localeCompare(right, locale);
+        }
+
         setlocale (LC_COLLATE, locale);        
         const result = strcoll(this, compareString);
         setlocale (LC_COLLATE, "");   
@@ -2028,8 +2041,8 @@ export class String {
         return this.value.lastIndexOf(searchString, position);
     }
 
-    public localeCompare(compareString: string, locale?: string): int {
-        return this.value.localeCompare(compareString, locale);
+    public localeCompare(compareString: string, locale?: string, options?: { sensitivity?: string }): int {
+        return this.value.localeCompare(compareString, locale, options);
     }
 
     public match(expr: RegExp): RegExpMatchArray | null {
