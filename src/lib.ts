@@ -939,6 +939,49 @@ function namedGroupsOf(source: string, names: string[], numbers: int[]): void {
     }
 }
 
+// A replacement's `$<name>` as the number of the group of that name, `$0n` / `$nn` - what the regular expression library
+// reads; a name the pattern has no group of is nothing, as JavaScript has it. Without named groups the text is kept
+// as it is: `$<` is then itself (#1873)
+function namedReplacementOf(source: string, replacement: string): string {
+    if (replacement.indexOf("$<") < 0) return replacement;
+
+    const names: string[] = [];
+    const numbers: int[] = [];
+    namedGroupsOf(source, names, numbers);
+    if (names.length == 0) return replacement;
+
+    const len: int = replacement.length;
+    let result = "";
+    let i: int = 0;
+    while (i < len) {
+        const c = replacement[i];
+        if (c == '$' && i + 1 < len && replacement[i + 1] == '$') {
+            result += "$$";
+            i += 2;
+            continue;
+        }
+
+        if (c == '$' && i + 1 < len && replacement[i + 1] == '<') {
+            const end = replacement.indexOf(">", i + 2);
+            if (end >= 0) {
+                const at = names.indexOf(replacement.substring(i + 2, end));
+                if (at >= 0) {
+                    const n = numbers[at];
+                    result += n < 10 ? "$0" + n : "$" + n;
+                }
+
+                i = end + 1;
+                continue;
+            }
+        }
+
+        result += c;
+        i++;
+    }
+
+    return result;
+}
+
 @final
 export class MatchResults
 {
@@ -1159,7 +1202,7 @@ export class RegExp
         const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
         if (cmatch)
         {
-            const r = regexp_match_results_format(cmatch, replacement);
+            const r = regexp_match_results_format(cmatch, namedReplacementOf(this.source, replacement));
 
             const index = regexp_match_results_prefix_length(cmatch);
             const lastIndex = regexp_match_results_suffix_position(cmatch);
@@ -1181,7 +1224,7 @@ export class RegExp
     }
 
     replaceAll(s: string, replacement: string): string {
-        const r = regexp_replace(this.source, this.flags, s, replacement);
+        const r = regexp_replace(this.source, this.flags, s, namedReplacementOf(this.source, replacement));
         // no text comes back for a pattern that is not a regular expression
         if (r == null)
             throw new SyntaxError(`Invalid regular expression: /${this.source}/`);
