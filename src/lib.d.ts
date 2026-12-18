@@ -909,6 +909,7 @@ declare class JsonValue {
     @keeps("value")
     set(key: number | string, value: JsonValue): this;
     clone(): JsonValue;
+    kept(names: string[]): JsonValue;
     toAny(): any;
     keys(): string[];
     stringify(space?: string): string;
@@ -925,6 +926,15 @@ declare namespace JSON {
 declare function fetch(url: string, init?: { method?: string, headers?: [string, string][], body?: string }): Response;
 
 @owned
+declare function setTimeout(callback: () => void, ms?: number): number;
+declare function setInterval(callback: () => void, ms?: number): number;
+declare function clearTimeout(id?: number): void;
+declare function clearInterval(id?: number): void;
+
+declare namespace performance {
+    function now(): number;
+}
+
 declare namespace console {
     function readLine(): string | null;
 

@@ -295,6 +295,16 @@ namespace __Array {
         if (fromIndex < 0)
             fromIndex = 0;
 
+        // SameValueZero, as in JavaScript: NaN is found, where indexOf does not find it (TypeScriptCompiler#1841)
+        if (typeof searchElement == "number" && searchElement != searchElement) {
+            for (let i = fromIndex; i in this; i++) {
+                const v = this[i];
+                if (v != v) return true;
+            }
+
+            return false;
+        }
+
         for (let i = fromIndex; i in this; i++) {
             if (searchElement === this[i]) return true;
         }
@@ -330,8 +340,12 @@ namespace __Array {
         const parts: string[] = [];
         const length = this.length;
         for (let i = 0; i < length; i++) {
+            // a function's text, settled by the element's type first: an array of functions - a Map's value, whose
+            // toString joins it - did not compile, the branches below cast it to a string (TypeScriptCompiler#1828)
+            if (typeof this[i] == "function") {
+                parts.push((i > 0 ? separator : "") + __elementText(this[i]));
             // an element that is null or undefined is "" (TypeScriptCompiler#1674)
-            if (this[i] == null) {
+            } else if (this[i] == null) {
                 if (i > 0) parts.push(separator + "");
             } else if (typeof this[i] == "class") {
                 parts.push((i > 0 ? separator : "") + __elementText(this[i]));
@@ -623,17 +637,29 @@ namespace __Array {
     // [1, [2, 3]].flat() (TypeScriptCompiler#1670). Only one level: a depth would make the result's type depend on a
     // number.
     @sharesElements("inner")
-    function flat<T>(this: T[]): (T extends (infer I)[] ? I : T)[] {
-        const result: (T extends (infer I)[] ? I : T)[] = [];
-        for (const inner of this) {
-            if (Array.isArray(inner)) {
-                for (const v of inner) result.push(v);
-            } else {
-                result.push(inner);
+    // one level; with a depth (`flat(Infinity)`, `flat(2)`) that many, each element boxed: what an element of a deeper
+    // array is depends on the value (TypeScriptCompiler#1823)
+    function flat<T, D = undefined>(this: T[], depth?: D): D extends undefined ? (T extends (infer I)[] ? I : T)[] : any[] {
+        if (typeof depth == "undefined") {
+            const result: (T extends (infer I)[] ? I : T)[] = [];
+            for (const inner of this) {
+                if (Array.isArray(inner)) {
+                    for (const v of inner) result.push(v);
+                } else {
+                    result.push(inner);
+                }
             }
-        }
 
-        return result;
+            return result;
+        } else {
+            const result: any[] = [];
+            for (const inner of this) {
+                __flatInto(result, inner, <number>depth);
+            }
+
+            // (through any: this branch is compiled for the one-level form too, whose result is no any[])
+            return <any>result;
+        }
     }
 
     // map, then flat: each element becomes the elements of the array `func` gives for it
@@ -3209,22 +3235,44 @@ namespace JSON {
         return result;
     }
 
-    // `replacer` is there for `JSON.stringify(value, null, 2)`: only null is taken
-    function stringify<T, S = string>(value: T, replacer?: null, space?: S): string {
+    // the keys a replacer array keeps (`JSON.stringify(o, ["a", "c"])`, TypeScriptCompiler#1830); none for null
+    function replacerKeys<P>(replacer: P): string[] {
+        const keys: string[] = [];
+        if (typeof replacer == "array") {
+            for (const key of replacer) {
+                keys.push(`${key}`);
+            }
+        }
+
+        return keys;
+    }
+
+    // `replacer`: null, or an array of the keys to keep, in each object of the value
+    function stringify<T, S = string, P = null>(value: T, replacer?: P, space?: S): string {
         // one call of toValue: under -mm=own a value used on two paths counts as moved on the first
         let spacing = "";
         if (space != undefined) {
             spacing = indent(<S>space);
         }
 
+        let keys: string[] = [];
+        let filtered = false;
+        if (replacer != undefined) {
+            keys = replacerKeys(<P>replacer);
+            filtered = typeof replacer == "array";
+        }
+
         if (__MEMORY_MODEL__ == "own") {
             // (which reads no `any` by key: the compiler says so)
-            return toValue(value).stringify(spacing);
+            const json = toValue(value);
+            return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
         } else {
             if (__fits<string, __KnownType<T>>("")) {
-                return toValue(value).stringify(spacing);
+                const json = toValue(value);
+                return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
             } else {
-                return anyToValue(<any>value).stringify(spacing);
+                const json = anyToValue(<any>value);
+                return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
             }
         }
     }
@@ -3306,6 +3354,21 @@ const DELETED_ENTRY = -2;
 
 // The text of a Map's or a Set's element. A function has none here (a Set of listeners, TypeScriptCompiler#1636), and an
 // object of a class without a toString is JavaScript's: `new Set<C>()` did not compile (#1693)
+// `value` into `result`, an array's elements `depth` levels down (Array.flat with a depth)
+function __flatInto<E>(result: any[], value: E, depth: number): void {
+    if (typeof value == "array") {
+        if (depth >= 1) {
+            for (const v of value) {
+                __flatInto(result, v, depth - 1);
+            }
+        } else {
+            result.push(<any>value);
+        }
+    } else {
+        result.push(<any>value);
+    }
+}
+
 function __elementText<T>(value: T): string {
     if (typeof value == "function") {
         return "[Function]";
@@ -3916,8 +3979,15 @@ class Set<V = any> {
         return this.iter();
     }
 
+    // (each value's text: a Set has no join, and this did not compile when it was made, TypeScriptCompiler#1828)
     toString() {
-        return `Set(${this.size}) { ${this.join()} }`;
+        let result = "";
+        for (const value of this.iter()) {
+            if (result.length > 0) result += ", ";
+            result += __elementText(value);
+        }
+
+        return `Set(${this.size}) { ${result} }`;
     }
 
     difference(other: Set<V>): Set<V> {

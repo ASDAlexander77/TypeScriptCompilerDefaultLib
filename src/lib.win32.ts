@@ -151,6 +151,12 @@ export function localtime_tm(time: long): tm {
     return tmDest; // return ms
 }
 
+@nodrops declare function Sleep(ms: u32): void;
+@dllname("sleep_ms")
+export function sleep_ms(ms: i32): void {
+    Sleep(<u32>ms);
+}
+
 @nodrops declare function _get_timezone(time: Reference<i32>): int;
 @dllname("gettimezone")
 export function gettimezone(): i32 {

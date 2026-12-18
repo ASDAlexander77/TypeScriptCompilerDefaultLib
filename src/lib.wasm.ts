@@ -111,6 +111,11 @@ export function localtime_tm(time: long): tm {
     return c_time(time, false);
 }
 
+// no waiting here: the timers run in their order at once
+@dllname("sleep_ms")
+export function sleep_ms(ms: i32): void {
+}
+
 // seconds west of UTC, as libc's `timezone`
 @nodrops declare function tslang_wasm_timezone(): i32;
 @dllname("gettimezone")
