@@ -3362,6 +3362,15 @@ interface PromiseFulfilledResult<T> {
     value: T;
 }
 
+// the other two of Promise.allSettled's types, for code that writes them (TypeScriptCompiler#1944). A promise here is
+// settled when it is made, and a rejected one has thrown already, so allSettled gives only fulfilled results
+interface PromiseRejectedResult {
+    status: string;
+    reason: any;
+}
+
+type PromiseSettledResult<T> = PromiseFulfilledResult<T> | PromiseRejectedResult;
+
 // thrown where a chain of entries is found to go round, which only a change made by another thread
 // while this one reads can do
 const CHAIN_LOOPS = "Map or Set changed by another thread while in use";
