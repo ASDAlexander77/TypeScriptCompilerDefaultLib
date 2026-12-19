@@ -126,6 +126,8 @@ declare function GC_gcollect(): void;
 // malloc'ed C strings, given back with regexp_free_string: kept as pointers, not copied
 @nodrops declare function regexp_match_results_format(cm: Opaque, replacement: string): Opaque;
 @nodrops declare function regexp_replace(expr: string, flags: string, s: string, replacement: string): Opaque;
+// form 0 NFC, 1 NFD, 2 NFKC, 3 NFKD (TypeScriptCompiler#1979)
+@nodrops declare function string_normalize(s: string, form: int): Opaque;
 @nodrops declare function regexp_free_string(s: Opaque): void;
 @nodrops declare function regexp_free(cm: Opaque): void;
 

@@ -392,7 +392,7 @@ declare namespace __String {
 
     function lastIndexOf(this: string, searchString: string, position?: int): int;
 
-    function localeCompare(this: string, compareString: string, locale?: string, options?: { sensitivity?: string }): int;
+    function localeCompare(this: string, compareString: string, locale?: string, options?: { sensitivity?: string, numeric?: boolean }): int;
 
     function match(this: string, expr: RegExp): RegExpMatchArray | null;
 
@@ -476,7 +476,7 @@ declare class String {
 
     lastIndexOf(this: string, searchString: string, position?: int): int;
 
-    localeCompare(this: string, compareString: string, locale?: string, options?: { sensitivity?: string }): int;
+    localeCompare(this: string, compareString: string, locale?: string, options?: { sensitivity?: string, numeric?: boolean }): int;
 
     match(this: string, expr: RegExp): RegExpMatchArray | null;
 

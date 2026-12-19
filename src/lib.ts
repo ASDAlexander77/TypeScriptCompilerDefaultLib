@@ -1568,8 +1568,20 @@ namespace __String {
 
     // `options.sensitivity` "base" or "accent": letters that differ only in case are equal, as JavaScript's Intl.Collator
     // has them (TypeScriptCompiler#1790)
-    export function localeCompare(this: string, compareString: string, locale = "", options?: { sensitivity?: string }): int {
+    export function localeCompare(this: string, compareString: string, locale = "", options?: { sensitivity?: string, numeric?: boolean }): int {
         const sensitivity = options !== undefined ? options.sensitivity : undefined;
+        // `numeric: true`: a run of digits is compared by its value, "9" before "10", as Intl.Collator's numeric collation
+        // has it (TypeScriptCompiler#1977); the text between the runs as without it
+        if (options !== undefined && options.numeric === true) {
+            // the letters first over the whole texts, then, for a tie, their accents and case, as collation levels go
+            const letters = numericCollated(this, compareString, locale, true);
+            if (letters != 0 || sensitivity === "base" || sensitivity === "accent") {
+                return letters;
+            }
+
+            return numericCollated(this, compareString, locale, false);
+        }
+
         if (sensitivity === "base" || sensitivity === "accent") {
             const left = this.toLowerCase();
             const right = compareString.toLowerCase();
@@ -1710,9 +1722,26 @@ namespace __String {
         return true;
     }
 
+    // The text in a Unicode normalization form: "NFC" (the default) composes, "NFD" decomposes, "NFKC" and "NFKD" also
+    // fold compatibility characters ("ﬁ" is "fi"), as JavaScript does (TypeScriptCompiler#1979). Any other form is a
+    // RangeError. ASCII text is the same in every form.
     export function normalize(this: string, form?: string): string {
-        // TODO: finish normalize
-        return this;
+        const name = form === undefined ? "NFC" : form;
+        const code = name == "NFC" ? 0 : name == "NFD" ? 1 : name == "NFKC" ? 2 : name == "NFKD" ? 3 : -1;
+        if (code < 0) {
+            throw new RangeError("The normalization form should be one of NFC, NFD, NFKC, NFKD.");
+        }
+
+        if (isAscii(this)) {
+            return this;
+        }
+
+        const r = string_normalize(this, code);
+        const len = (<string>r).length;
+        let result = "".clone().resize(len);
+        boundedCopy(Ref(result[0]), len, r, len);
+        regexp_free_string(r);
+        return result;
     }
 
     function pad(addSize: index, padString: string): string {
@@ -2279,6 +2308,67 @@ function caseMapped(text: string, upper: boolean): string {
     return <string><Opaque>Ref(buffer[0]) + "";
 }
 
+// the end of the run of ASCII digits, or of other characters, that starts at `from`
+function runEnd(text: string, from: int, digits: boolean): int {
+    let i = from;
+    while (i < text.length) {
+        const code = text.charCodeAt(i);
+        if ((code >= 48 && code <= 57) != digits) {
+            break;
+        }
+
+        i++;
+    }
+
+    return i;
+}
+
+// localeCompare with `numeric: true` (TypeScriptCompiler#1977): the texts taken run by run, a run of digits against a
+// run of digits by its value (leading zeros aside), anything else as localeCompare has it. A run ends only at an ASCII
+// digit, so no run cuts a character's bytes apart.
+function numericCollated(text: string, other: string, locale: string, caseless: boolean): int {
+    let i = 0;
+    let j = 0;
+    while (i < text.length && j < other.length) {
+        const isDigit = (code: int) => code >= 48 && code <= 57;
+        const digits = isDigit(text.charCodeAt(i));
+        const otherDigits = isDigit(other.charCodeAt(j));
+        const end = runEnd(text, i, digits);
+        const otherEnd = runEnd(other, j, otherDigits);
+        if (digits && otherDigits) {
+            let a = i;
+            while (a < end - 1 && text.charCodeAt(a) == 48) a++;
+            let b = j;
+            while (b < otherEnd - 1 && other.charCodeAt(b) == 48) b++;
+            if (end - a != otherEnd - b) {
+                return end - a < otherEnd - b ? -1 : 1;
+            }
+
+            const run = text.substring(a, end);
+            const otherRun = other.substring(b, otherEnd);
+            if (run != otherRun) {
+                return run < otherRun ? -1 : 1;
+            }
+        } else {
+            const run = caseless ? accentFolded(text.substring(i, end)).toLowerCase() : text.substring(i, end);
+            const otherRun = caseless ? accentFolded(other.substring(j, otherEnd)).toLowerCase() : other.substring(j, otherEnd);
+            const result = run.localeCompare(otherRun, locale);
+            if (result != 0) {
+                return result;
+            }
+        }
+
+        i = end;
+        j = otherEnd;
+    }
+
+    if (i < text.length) {
+        return 1;
+    }
+
+    return j < other.length ? -1 : 0;
+}
+
 // The letters of Latin-1 (from U+00C0) and Latin Extended-A (U+0100) without their accents, '*' where none is a letter
 const LATIN1_BASE = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUY*saaaaaaaceeeeiiiidnooooo*ouuuuy*y";
 const LATIN_A_BASE = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
@@ -2437,7 +2527,7 @@ export class String {
         return this.value.lastIndexOf(searchString, position);
     }
 
-    public localeCompare(compareString: string, locale?: string, options?: { sensitivity?: string }): int {
+    public localeCompare(compareString: string, locale?: string, options?: { sensitivity?: string, numeric?: boolean }): int {
         return this.value.localeCompare(compareString, locale, options);
     }
 

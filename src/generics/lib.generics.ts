@@ -57,6 +57,10 @@ function __is_any<V extends never>(t: V): t is V {
 type __KnownType<T> = symbol extends T ? number : string;
 // `__fits<string, __UndefinedType<V>>("")`: true of a V that is `undefined` itself (not a union with it)
 type __UndefinedType<V> = [V] extends [undefined] ? string : number;
+// `__fits<string, __GivenUndefinedAccumulator<V, T>>("")`: true of an accumulator V that may be undefined where the
+// elements T may not: only `reduce<V>(f, initial)` makes one, so an initial value was given, if undefined
+// (TypeScriptCompiler#1985)
+type __GivenUndefinedAccumulator<V, T> = [V] extends [NonNullable<V>] ? number : ([T] extends [NonNullable<T>] ? string : number);
 // `__fits<string, __JsonAsEmpty<T>>("")`: true of a Map, Set, WeakMap or WeakSet, written by JSON.stringify as {}
 type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
 // `__fits<string, __HasToJSON<T>>("")`: true of an object with a toJSON() of its own
@@ -411,7 +415,7 @@ namespace __Array {
             return given;
         }
 
-        if (initial == undefined) {
+        if (initial == undefined && !__fits<string, __GivenUndefinedAccumulator<V, T>>("")) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -447,7 +451,7 @@ namespace __Array {
     // starts from a copy of it instead (@copies), when the elements are values, strings or arrays of values
     @copies
     function reduceRight<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
-        if (initial == undefined) {
+        if (initial == undefined && !__fits<string, __GivenUndefinedAccumulator<V, T>>("")) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -3358,7 +3362,43 @@ namespace JSON {
         return keys;
     }
 
-    // `replacer`: null, or an array of the keys to keep, in each object of the value
+    // A replacer function's value (TypeScriptCompiler#1976): it is given each value with its key, from the top down, and
+    // what it gives is written in its place, its own members given to it in turn. undefined (or a function) leaves an
+    // object's member out, and is null in an array, as in JavaScript.
+    function replacedValue<R = JsonValue, F = null>(json: R, key: string, replacer: F): R | undefined {
+        const given = replacer(key, json.toAny());
+        if (given === undefined || typeof given == "function") {
+            return undefined;
+        }
+
+        const value: JsonValue = anyToValue(given);
+        if (value.kind == "array") {
+            const list = JsonValue.newArray();
+            for (let i = 0; i < value.length; i++) {
+                const item = replacedValue(value.at(i), "" + i, replacer);
+                list.push(item === undefined ? new JsonValue() : item);
+            }
+
+            return list;
+        }
+
+        if (value.kind == "object") {
+            const members = JsonValue.newObject();
+            for (const name of value.keys()) {
+                const member = replacedValue(value.get(name), name, replacer);
+                if (member !== undefined) {
+                    members.set(name, member);
+                }
+            }
+
+            return members;
+        }
+
+        return value;
+    }
+
+    // `replacer`: null, an array of the keys to keep, in each object of the value, or a function of each key and value
+    // (not under -mm=own, which reads no `any` by key)
     function stringify<T, S = string, P = null>(value: T, replacer?: P, space?: S): string {
         // one call of toValue: under -mm=own a value used on two paths counts as moved on the first
         let spacing = "";
@@ -3379,6 +3419,12 @@ namespace JSON {
             return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
         } else {
             classesSeen = [];
+            if (typeof replacer == "function") {
+                const json: JsonValue = __fits<string, __KnownType<T>>("") ? toValue(value) : anyToValue(<any>value);
+                const replaced = replacedValue(json, "", <P>replacer);
+                return replaced === undefined ? <string><any>undefined : replaced.stringify(spacing);
+            }
+
             if (__fits<string, __KnownType<T>>("")) {
                 const json = toValue(value);
                 return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
