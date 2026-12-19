@@ -3018,6 +3018,9 @@ class TextDecoder<T = u8> {
 // value back once the expression has run. So a promise here is the value itself, already settled,
 // and these are the functions over such values. A rejected promise is a thrown exception. There is
 // no `then`: a value has no methods. Each is generic, as `isLockFree` is above.
+// the type of the values an iterable gives: an array's, a string's, a Set's or a generator's element
+type __PromiseElement<I> = I extends Iterable<infer E> ? E : never;
+
 namespace Promise {
     // with no value: a settled promise of nothing, for `await Promise.resolve()`
     function resolve<T = undefined>(value?: T): T {
@@ -3036,10 +3039,13 @@ namespace Promise {
         throw reason;
     }
 
+    // Each takes any iterable, as in JavaScript - an array, a Set, a generator (TypeScriptCompiler#1910) - its values
+    // read in order by for...of. __PromiseElement is the type of its values.
+
     // the values, in order: every one has already settled. A new array, as in JavaScript: under
     // -mm=own the result then owns its elements and can leave an `await`, which the argument cannot.
-    function all<T>(values: T[]): T[] {
-        const results: T[] = [];
+    function all<I>(values: I): __PromiseElement<I>[] {
+        const results: __PromiseElement<I>[] = [];
         for (const value of values) {
             results.push(value);
         }
@@ -3048,26 +3054,26 @@ namespace Promise {
     }
 
     // the first value: it settled first
-    function race<T>(values: T[]): T {
-        if (values.length == 0) {
-            throw new Error("Promise.race of no values never settles");
+    function race<I>(values: I): __PromiseElement<I> {
+        for (const value of values) {
+            return value;
         }
 
-        return values[0];
+        throw new Error("Promise.race of no values never settles");
     }
 
     // the first value: none of them was rejected
-    function any<T>(values: T[]): T {
-        if (values.length == 0) {
-            throw new Error("All promises were rejected");
+    function any<I>(values: I): __PromiseElement<I> {
+        for (const value of values) {
+            return value;
         }
 
-        return values[0];
+        throw new Error("All promises were rejected");
     }
 
     // every value as fulfilled: a rejection would have thrown before the array was built
-    function allSettled<T>(values: T[]): PromiseFulfilledResult<T>[] {
-        const results: PromiseFulfilledResult<T>[] = [];
+    function allSettled<I>(values: I): PromiseFulfilledResult<__PromiseElement<I>>[] {
+        const results: PromiseFulfilledResult<__PromiseElement<I>>[] = [];
         for (const value of values) {
             results.push({ status: "fulfilled", value: value });
         }
