@@ -372,13 +372,13 @@ declare class RegExp {
 
 @owned
 declare namespace __String {
-    function at(this: string, index: int): string;
+    function at(this: string, index: int): string | undefined;
 
     function charAt(this: string, index: int): string;
 
-    function charCodeAt(this: string, index: int): int;
+    function charCodeAt(this: string, index: int): number;
 
-    function codePointAt(this: string, index: int): int;
+    function codePointAt(this: string, index: int): number | undefined;
 
     function concat(this: string, ...other: string[]): string;
 
@@ -456,13 +456,13 @@ declare class String {
 
     static fromCodePoint(...codePoints: int[]): string;
 
-    at(index: int): string;
+    at(index: int): string | undefined;
 
     charAt(this: string, index: int): string;
 
-    charCodeAt(this: string, index: int): int;
+    charCodeAt(this: string, index: int): number;
 
-    codePointAt(this: string, index: int): int;
+    codePointAt(this: string, index: int): number | undefined;
 
     concat(this: string, ...other: string[]): string;
 

@@ -378,7 +378,8 @@ export class Number {
     public static MIN_SAFE_INTEGER = -Number.MAX_SAFE_INTEGER;
 
     /** The closest number to zero that can be represented in JavaScript. Equal to approximately 5.00E-324. */
-    public static MIN_VALUE = 2.22507385855e-308; //5e-324;
+    // the smallest positive number, a subnormal one; not C's DBL_MIN, the smallest normal one (TypeScriptCompiler#1943)
+    public static MIN_VALUE = 5e-324;
 
     /**
      * A value that is not a number.
@@ -1339,22 +1340,6 @@ export class RegExp
 
 namespace __String {
 
-    function dataAt(this: string, index: int) {
-        // the length once: it is a walk to the string's end each time it is asked for
-        const len: int = this.length;
-        if (index < 0) {
-            if (-len <= index) {
-                index = index + len;
-            } else {
-                index = 0;
-            }
-        } else if (index >= len) {
-            return <char>0;
-        }
-
-        return this[index];
-    }    
-
     function clone(this: string, add = "", right = false): string {
         return right ? add + this : this + add; // to clone string
     }
@@ -1365,20 +1350,47 @@ namespace __String {
         return this;
     }
 
-    export function at(this: string, index: int): string {
-        return this.dataAt(index);
+    // As in JavaScript (TypeScriptCompiler#1951, #1958): only `at` counts a negative index from the end; an index outside
+    // the string is undefined for `at` and codePointAt, "" for charAt, NaN for charCodeAt
+    export function at(this: string, index: int): string | undefined {
+        const len: int = this.length;
+        if (index < 0) {
+            index = index + len;
+        }
+
+        if (index < 0 || index >= len) {
+            return undefined;
+        }
+
+        const found: string = this[index];
+        return found;
     }
 
     export function charAt(this: string, index: int): string {
-        return this.dataAt(index);
+        if (index < 0 || index >= this.length) {
+            return "";
+        }
+
+        return this[index];
     }    
 
-    export function charCodeAt(this: string, index: int): int {
-        return this.dataAt(index);
+    export function charCodeAt(this: string, index: int): number {
+        if (index < 0 || index >= this.length) {
+            return NaN;
+        }
+
+        const code: int = this[index];
+        return code;
     }    
 
-    export function codePointAt(this: string, index: int): int {
-        return this.dataAt(index);
+    export function codePointAt(this: string, index: int): number | undefined {
+        if (index < 0 || index >= this.length) {
+            return undefined;
+        }
+
+        const code: int = this[index];
+        const point: number = code;
+        return point;
     }    
 
     export function concat(this: string, ...other: string[]): string {
@@ -1720,12 +1732,48 @@ namespace __String {
         return newString;        
     }
 
+    // the replacement of a string pattern found at `found`, its `$$`, `$&`, `` $` `` and `$'` read as JavaScript reads them
+    // (TypeScriptCompiler#1947); any other `$` is itself
+    function substituted(this: string, replacement: string, pattern: string, found: int): string {
+        if (replacement.indexOf("$") == -1)
+            return replacement;
+
+        const parts: string[] = [];
+        const len = replacement.length;
+        let from = 0;
+        for (let i = 0; i + 1 < len; i++) {
+            if (replacement[i] != "$")
+                continue;
+
+            const next = replacement[i + 1];
+            let put = "";
+            if (next == "$")
+                put = "$";
+            else if (next == "&")
+                put = pattern;
+            else if (next == "`")
+                put = this.substring(0, found);
+            else if (next == "'")
+                put = this.substring(found + pattern.length);
+            else
+                continue;
+
+            parts.push(replacement.substring(from, i));
+            parts.push(put);
+            i++;
+            from = i + 1;
+        }
+
+        parts.push(replacement.substring(from));
+        return join(parts);
+    }
+
     export function replace(this: string, pattern: string | RegExp, replacement: string): string {
         if (typeof pattern == "string") {
             const index = this.indexOf(pattern);
             if (index == -1)
                 return this;
-            return this.substring(0, index) + replacement + this.substring(index + pattern.length);
+            return this.substring(0, index) + this.substituted(replacement, pattern, index) + this.substring(index + pattern.length);
         }
         else
         {
@@ -1795,10 +1843,12 @@ namespace __String {
                 // first character and after the last one, and never consumes any
                 // input: every original character is preserved.
                 let parts: string[] = [];
-                parts.push(replacement);
+                let at = 0;
+                parts.push(this.substituted(replacement, pattern, at));
                 for (const ch of this) {
                     parts.push(ch);
-                    parts.push(replacement);
+                    at += ch.length;
+                    parts.push(this.substituted(replacement, pattern, at));
                 }
 
                 return join(parts);
@@ -1821,7 +1871,7 @@ namespace __String {
                     break;
                 }
 
-                parts.push( this.substring(index, found) + replacement );
+                parts.push( this.substring(index, found) + this.substituted(replacement, pattern, found) );
                 index = found + pattern.length;
             }
 
@@ -2324,11 +2374,11 @@ export class String {
         return this.value.charAt(index);
     }
 
-    public charCodeAt(index: int): int {
+    public charCodeAt(index: int): number {
         return this.value.charCodeAt(index);
     }
 
-    public codePointAt(index: int): int {
+    public codePointAt(index: int): number | undefined {
         return this.value.codePointAt(index);
     }
 

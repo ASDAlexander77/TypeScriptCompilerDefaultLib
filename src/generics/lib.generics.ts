@@ -55,6 +55,8 @@ function __is_any<V extends never>(t: V): t is V {
 
 // `__fits<string, __KnownType<T>>("")`: false of a T that is `any`, so that the branch is not made for it
 type __KnownType<T> = symbol extends T ? number : string;
+// `__fits<string, __UndefinedType<V>>("")`: true of a V that is `undefined` itself (not a union with it)
+type __UndefinedType<V> = [V] extends [undefined] ? string : number;
 function __fits<V extends T, T>(t: V): t is V {
     return true;
 }
@@ -396,6 +398,15 @@ namespace __Array {
     @copies
     // the callback is given the element's index too, as in JavaScript (`(acc, x, i) => ...`, GitHub #1144)
     function reduce<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
+        // an accumulator of `undefined` itself - a promise of nothing (`await xs.reduce(async (p, x) => { await p; ... },
+        // Promise.resolve())`) - is one given: the function is called for every element, from the first (it was started
+        // from the first element as if none had been given, TypeScriptCompiler#1949)
+        if (__fits<string, __UndefinedType<V>>("")) {
+            let given = <V>initial;
+            for (let i = 0; i in this; i++) given = func(given, this[i], i);
+            return given;
+        }
+
         if (initial == undefined) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
@@ -3149,6 +3160,11 @@ namespace JSON {
                     }
                 }
 
+                // (a Map or a Set: {}, TypeScriptCompiler#1957)
+                if ("_jsonAsEmpty" in value) {
+                    return JsonValue.newObject();
+                }
+
                 if (__MEMORY_MODEL__ == "own") {
                     if ("toJSON" in value) {
                         return toValue(value.toJSON());
@@ -3212,6 +3228,12 @@ namespace JSON {
     // `value[key]` is that field with its own type. A tuple of unnamed fields ("0", "1", ...) is an array,
     // as in JavaScript; a function or an undefined field is left out of an object, and is null in an array.
     function fieldsToValue<T, R = JsonValue>(value: T): R {
+        // an object literal's own toJSON() (`{ x: 1, toJSON() { return { x: this.x }; } }`): what it gives, as a class's
+        // (it was left out, and the object written as {}, TypeScriptCompiler#1956)
+        if ("toJSON" in value) {
+            return toValue(value.toJSON());
+        }
+
         if ("0" in value) {
             const result = JsonValue.newArray();
             for (const key in value) {
@@ -3357,6 +3379,15 @@ interface PromiseFulfilledResult<T> {
     value: T;
 }
 
+// the other two of Promise.allSettled's types, for code that writes them (TypeScriptCompiler#1944). A promise here is
+// settled when it is made, and a rejected one has thrown already, so allSettled gives only fulfilled results
+interface PromiseRejectedResult {
+    status: string;
+    reason: any;
+}
+
+type PromiseSettledResult<T> = PromiseFulfilledResult<T> | PromiseRejectedResult;
+
 // thrown where a chain of entries is found to go round, which only a change made by another thread
 // while this one reads can do
 const CHAIN_LOOPS = "Map or Set changed by another thread while in use";
@@ -3486,6 +3517,11 @@ function __elementText<T>(value: T): string {
 // -mm=own: keys and values are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
 class Map<K = any, V = any> {
+    // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
+    _jsonAsEmpty(): boolean {
+        return true;
+    }
+
 
     private buckets: int[];
     private _entries: MapEntry<K, V>[];
@@ -3981,6 +4017,11 @@ type SetEntry<TValue> = [hashCode: uint, next: int, order: s64, value: TValue];
 // -mm=own: elements are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
 class Set<V = any> {
+    // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
+    _jsonAsEmpty(): boolean {
+        return true;
+    }
+
 
     private buckets: int[];
     private _entries: SetEntry<V>[];
@@ -4796,6 +4837,11 @@ class WeakMapEntry<K extends object, V> {
 // entry and replaces it. The values are held strongly: a value that refers to its own key keeps that
 // key alive, as the collector has no ephemerons.
 class WeakMap<K extends object = object, V = any> {
+    // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
+    _jsonAsEmpty(): boolean {
+        return true;
+    }
+
     private table: Map<index, WeakMapEntry<K, V>>;
     // the size at which `set` next looks for dead entries; doubles with what stays, so a run of sets
     // does linear work overall
@@ -4875,6 +4921,11 @@ class WeakMap<K extends object = object, V = any> {
 
 // gc only: a WeakMap with nothing to say about each key
 class WeakSet<K extends object = object> {
+    // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
+    _jsonAsEmpty(): boolean {
+        return true;
+    }
+
     private keys: WeakMap<K, boolean>;
 
     constructor(values?: K[]) {
