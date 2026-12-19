@@ -3149,6 +3149,11 @@ namespace JSON {
                     }
                 }
 
+                // (a Map or a Set: {}, TypeScriptCompiler#1957)
+                if ("__jsonAsEmpty" in value) {
+                    return JsonValue.newObject();
+                }
+
                 if (__MEMORY_MODEL__ == "own") {
                     if ("toJSON" in value) {
                         return toValue(value.toJSON());
@@ -3486,6 +3491,11 @@ function __elementText<T>(value: T): string {
 // -mm=own: keys and values are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
 class Map<K = any, V = any> {
+    // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
+    __jsonAsEmpty(): boolean {
+        return true;
+    }
+
 
     private buckets: int[];
     private _entries: MapEntry<K, V>[];
@@ -3981,6 +3991,11 @@ type SetEntry<TValue> = [hashCode: uint, next: int, order: s64, value: TValue];
 // -mm=own: elements are values, strings, `any` or Shared<T> handles; an object goes in as Shared<T>
 @sharedElements
 class Set<V = any> {
+    // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
+    __jsonAsEmpty(): boolean {
+        return true;
+    }
+
 
     private buckets: int[];
     private _entries: SetEntry<V>[];
@@ -4796,6 +4811,11 @@ class WeakMapEntry<K extends object, V> {
 // entry and replaces it. The values are held strongly: a value that refers to its own key keeps that
 // key alive, as the collector has no ephemerons.
 class WeakMap<K extends object = object, V = any> {
+    // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
+    __jsonAsEmpty(): boolean {
+        return true;
+    }
+
     private table: Map<index, WeakMapEntry<K, V>>;
     // the size at which `set` next looks for dead entries; doubles with what stays, so a run of sets
     // does linear work overall
@@ -4875,6 +4895,11 @@ class WeakMap<K extends object = object, V = any> {
 
 // gc only: a WeakMap with nothing to say about each key
 class WeakSet<K extends object = object> {
+    // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
+    __jsonAsEmpty(): boolean {
+        return true;
+    }
+
     private keys: WeakMap<K, boolean>;
 
     constructor(values?: K[]) {
