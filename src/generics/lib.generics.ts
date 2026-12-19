@@ -57,6 +57,10 @@ function __is_any<V extends never>(t: V): t is V {
 type __KnownType<T> = symbol extends T ? number : string;
 // `__fits<string, __UndefinedType<V>>("")`: true of a V that is `undefined` itself (not a union with it)
 type __UndefinedType<V> = [V] extends [undefined] ? string : number;
+// `__fits<string, __JsonAsEmpty<T>>("")`: true of a Map, Set, WeakMap or WeakSet, written by JSON.stringify as {}
+type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
+// `__fits<string, __HasToJSON<T>>("")`: true of an object with a toJSON() of its own
+type __HasToJSON<T> = T extends { toJSON(): any } ? string : number;
 function __fits<V extends T, T>(t: V): t is V {
     return true;
 }
@@ -3161,7 +3165,7 @@ namespace JSON {
                 }
 
                 // (a Map or a Set: {}, TypeScriptCompiler#1957)
-                if ("_jsonAsEmpty" in value) {
+                if (__fits<string, __JsonAsEmpty<T>>("")) {
                     return JsonValue.newObject();
                 }
 
@@ -3206,6 +3210,12 @@ namespace JSON {
             if (value === undefined) {
                 return new JsonValue();
             } else {
+                // an object literal's own toJSON() (`{ x: 1, toJSON() { return { x: this.x }; } }`): what it gives, as a
+                // class's (it was left out, and the object written as {}, TypeScriptCompiler#1956)
+                if (__fits<string, __HasToJSON<T>>("")) {
+                    return toValue(value!.toJSON());
+                }
+
                 return fieldsToValue(value!);
             }
         } else if (typeof value == "object") {
@@ -3213,6 +3223,12 @@ namespace JSON {
             if (value === null || value === undefined) {
                 return new JsonValue();
             } else {
+                // an object literal's own toJSON() (`{ x: 1, toJSON() { return { x: this.x }; } }`): what it gives, as a
+                // class's (it was left out, and the object written as {}, TypeScriptCompiler#1956)
+                if (__fits<string, __HasToJSON<T>>("")) {
+                    return toValue(value!.toJSON());
+                }
+
                 return fieldsToValue(value!);
             }
         } else if (typeof value == "bigint") {
@@ -3228,12 +3244,6 @@ namespace JSON {
     // `value[key]` is that field with its own type. A tuple of unnamed fields ("0", "1", ...) is an array,
     // as in JavaScript; a function or an undefined field is left out of an object, and is null in an array.
     function fieldsToValue<T, R = JsonValue>(value: T): R {
-        // an object literal's own toJSON() (`{ x: 1, toJSON() { return { x: this.x }; } }`): what it gives, as a class's
-        // (it was left out, and the object written as {}, TypeScriptCompiler#1956)
-        if ("toJSON" in value) {
-            return toValue(value.toJSON());
-        }
-
         if ("0" in value) {
             const result = JsonValue.newArray();
             for (const key in value) {
