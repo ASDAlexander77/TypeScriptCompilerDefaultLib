@@ -113,6 +113,8 @@ declare function GC_gcollect(): void;
 
 // regex
 @nodrops declare function regexp_test(expr: string, flags: string, s: string, position: index): int;
+// 0 of a pattern the engine takes, else why not (regex.cpp)
+@nodrops declare function regexp_check(expr: string, flags: string): int;
 @nodrops declare function regexp_exec(expr: string, flags: string, s: string, position: index, cm: Opaque | null): Opaque | null;
 @nodrops declare function regexp_match_results_size(cm: Opaque): index;
 @nodrops declare function regexp_match_results_prefix_length(cm: Opaque): index;

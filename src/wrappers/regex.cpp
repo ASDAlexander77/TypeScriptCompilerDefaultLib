@@ -6,6 +6,7 @@
 #include <string>
 
 #include "tslang_export.h"
+#include "unicode_properties.h"
 
 void regexp_error(int code);
 std::regex::flag_type get_flags(const char *flags);
@@ -132,10 +133,387 @@ static std::string without_group_names(const char *expr, std::vector<std::string
     return result;
 }
 
+// Unicode property escapes, `\p{Letter}`, `\P{Script=Greek}` under the u flag (TypeScriptCompiler#1899): std::regex
+// knows none, and matches the UTF-8 bytes of the text. Each is the alternation of the byte sequences of its code
+// points, from the tables of unicode_properties.h.
+enum : int
+{
+    // regexp_check's codes past std::regex's own
+    REGEXP_UNKNOWN_PROPERTY = 100,
+    REGEXP_PROPERTY_IN_NEGATED_CLASS = 101,
+};
+
+struct property_error
+{
+    int code;
+};
+
+using code_point_ranges = std::vector<std::pair<uint32_t, uint32_t>>;
+
+static code_point_ranges property_ranges(const std::string &body)
+{
+    // `Name`, `Name=Value`: General_Category (gc), Script (sc) or a binary property
+    int kind = -1;
+    std::string name = body;
+    const auto equals = body.find('=');
+    if (equals != std::string::npos)
+    {
+        const auto key = body.substr(0, equals);
+        name = body.substr(equals + 1);
+        if (key == "General_Category" || key == "gc")
+            kind = 0;
+        else if (key == "Script" || key == "sc")
+            kind = 2;
+        else
+            throw property_error{REGEXP_UNKNOWN_PROPERTY};
+    }
+
+    for (const auto &entry : unicode_properties::names)
+    {
+        if ((kind < 0 ? entry.kind != 2 : entry.kind == kind) && name == entry.name)
+        {
+            const auto &table = unicode_properties::tables[entry.table];
+            code_point_ranges result;
+            for (int i = 0; i < table.count; i++)
+                result.push_back({table.ranges[2 * i], table.ranges[2 * i + 1]});
+            return result;
+        }
+    }
+
+    throw property_error{REGEXP_UNKNOWN_PROPERTY};
+}
+
+static code_point_ranges complement(const code_point_ranges &ranges)
+{
+    code_point_ranges result;
+    uint32_t next = 0;
+    for (const auto &range : ranges)
+    {
+        if (range.first > next)
+            result.push_back({next, range.first - 1});
+        next = range.second + 1;
+    }
+
+    if (next <= 0x10FFFF)
+        result.push_back({next, 0x10FFFF});
+    return result;
+}
+
+static std::string byte_escape(uint32_t byte)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    return std::string("\\x") + digits[(byte >> 4) & 15] + digits[byte & 15];
+}
+
+static int utf8_encode(uint32_t cp, uint32_t bytes[4])
+{
+    if (cp < 0x80)
+    {
+        bytes[0] = cp;
+        return 1;
+    }
+
+    if (cp < 0x800)
+    {
+        bytes[0] = 0xC0 | (cp >> 6);
+        bytes[1] = 0x80 | (cp & 0x3F);
+        return 2;
+    }
+
+    if (cp < 0x10000)
+    {
+        bytes[0] = 0xE0 | (cp >> 12);
+        bytes[1] = 0x80 | ((cp >> 6) & 0x3F);
+        bytes[2] = 0x80 | (cp & 0x3F);
+        return 3;
+    }
+
+    bytes[0] = 0xF0 | (cp >> 18);
+    bytes[1] = 0x80 | ((cp >> 12) & 0x3F);
+    bytes[2] = 0x80 | ((cp >> 6) & 0x3F);
+    bytes[3] = 0x80 | (cp & 0x3F);
+    return 4;
+}
+
+// the byte sequences of the code points lo..hi, as `[a-b][c-d]...`, each a range of its bytes (as RE2 and Rust's
+// utf8-ranges do it): the range is split until only its last bytes differ, and those over their whole span
+static void utf8_sequences(uint32_t lo, uint32_t hi, std::string &ascii, std::vector<std::string> &sequences)
+{
+    if (lo > hi)
+        return;
+
+    // no surrogates in UTF-8
+    if (lo <= 0xDFFF && hi >= 0xD800)
+    {
+        if (lo < 0xD800)
+            utf8_sequences(lo, 0xD7FF, ascii, sequences);
+        if (hi > 0xDFFF)
+            utf8_sequences(0xE000, hi, ascii, sequences);
+        return;
+    }
+
+    for (const uint32_t limit : {0x7Fu, 0x7FFu, 0xFFFFu})
+    {
+        if (lo <= limit && hi > limit)
+        {
+            utf8_sequences(lo, limit, ascii, sequences);
+            utf8_sequences(limit + 1, hi, ascii, sequences);
+            return;
+        }
+    }
+
+    if (hi < 0x80)
+    {
+        ascii += lo == hi ? byte_escape(lo) : byte_escape(lo) + "-" + byte_escape(hi);
+        return;
+    }
+
+    for (int i = 1; i < 4; i++)
+    {
+        const uint32_t mask = (1u << (6 * i)) - 1;
+        if ((lo & ~mask) != (hi & ~mask))
+        {
+            if ((lo & mask) != 0)
+            {
+                utf8_sequences(lo, lo | mask, ascii, sequences);
+                utf8_sequences((lo | mask) + 1, hi, ascii, sequences);
+                return;
+            }
+
+            if ((hi & mask) != mask)
+            {
+                utf8_sequences(lo, (hi & ~mask) - 1, ascii, sequences);
+                utf8_sequences(hi & ~mask, hi, ascii, sequences);
+                return;
+            }
+        }
+    }
+
+    uint32_t from[4], to[4];
+    const auto count = utf8_encode(lo, from);
+    utf8_encode(hi, to);
+    std::string sequence;
+    for (int i = 0; i < count; i++)
+        sequence += from[i] == to[i] ? byte_escape(from[i]) : "[" + byte_escape(from[i]) + "-" + byte_escape(to[i]) + "]";
+    sequences.push_back(sequence);
+}
+
+// `extra`: a class's other members, `[...]` without the brackets, matched as one byte as before
+static std::string property_alternation(const code_point_ranges &ranges, const std::string &extra)
+{
+    std::string ascii = extra;
+    std::vector<std::string> sequences;
+    for (const auto &range : ranges)
+        utf8_sequences(range.first, range.second, ascii, sequences);
+
+    std::string result = "(?:";
+    auto first = true;
+    if (!ascii.empty())
+    {
+        result += "[" + ascii + "]";
+        first = false;
+    }
+
+    for (const auto &sequence : sequences)
+    {
+        if (!first)
+            result += "|";
+        result += sequence;
+        first = false;
+    }
+
+    // (an empty set: nothing matches)
+    if (first)
+        result += "[^\\s\\S]";
+    return result + ")";
+}
+
+// `\p{...}` and `\P{...}` of a pattern with the u (or v) flag, in place; `[...\p{L}...]` is the alternation of the
+// class's other members and the property's code points ([^...] with one is refused: a byte class can't hold them)
+static std::string with_property_escapes(const std::string &source, const char *flags)
+{
+    if (!std::strchr(flags, 'u') && !std::strchr(flags, 'v'))
+    {
+        // without it `\p{L}` is `p{L}` (JavaScript's Annex B), which std::regex reads as `p` repeated
+        std::string result;
+        for (size_t i = 0; i < source.size(); i++)
+        {
+            if (source[i] == '\\' && i + 2 < source.size() && (source[i + 1] == 'p' || source[i + 1] == 'P') && source[i + 2] == '{')
+            {
+                const auto end = source.find('}', i);
+                result += source[i + 1];
+                result += "\\{";
+                if (end == std::string::npos)
+                {
+                    i += 2;
+                    continue;
+                }
+
+                result += source.substr(i + 3, end - i - 3) + "\\}";
+                i = end;
+                continue;
+            }
+
+            if (source[i] == '\\' && i + 1 < source.size())
+            {
+                result += source.substr(i, 2);
+                i++;
+                continue;
+            }
+
+            result += source[i];
+        }
+
+        return result;
+    }
+    if (source.find("\\p{") == std::string::npos && source.find("\\P{") == std::string::npos)
+        return source;
+
+    std::string result;
+    for (size_t i = 0; i < source.size(); i++)
+    {
+        const auto c = source[i];
+        if (c == '\\' && i + 1 < source.size())
+        {
+            if ((source[i + 1] == 'p' || source[i + 1] == 'P') && i + 2 < source.size() && source[i + 2] == '{')
+            {
+                const auto end = source.find('}', i);
+                if (end == std::string::npos)
+                    throw property_error{REGEXP_UNKNOWN_PROPERTY};
+                auto ranges = property_ranges(source.substr(i + 3, end - i - 3));
+                if (source[i + 1] == 'P')
+                    ranges = complement(ranges);
+                result += property_alternation(ranges, "");
+                i = end;
+                continue;
+            }
+
+            result += source.substr(i, 2);
+            i++;
+            continue;
+        }
+
+        if (c == '[')
+        {
+            // the class, to its `]`
+            size_t j = i + 1;
+            const auto negated = j < source.size() && source[j] == '^';
+            if (negated)
+                j++;
+            std::string members;
+            code_point_ranges ranges;
+            auto hasProperty = false;
+            for (; j < source.size() && source[j] != ']'; j++)
+            {
+                if (source[j] == '\\' && j + 1 < source.size())
+                {
+                    if ((source[j + 1] == 'p' || source[j + 1] == 'P') && j + 2 < source.size() && source[j + 2] == '{')
+                    {
+                        const auto end = source.find('}', j);
+                        if (end == std::string::npos)
+                            throw property_error{REGEXP_UNKNOWN_PROPERTY};
+                        auto property = property_ranges(source.substr(j + 3, end - j - 3));
+                        if (source[j + 1] == 'P')
+                            property = complement(property);
+                        ranges.insert(ranges.end(), property.begin(), property.end());
+                        hasProperty = true;
+                        j = end;
+                        continue;
+                    }
+
+                    members += source.substr(j, 2);
+                    j++;
+                    continue;
+                }
+
+                members += source[j];
+            }
+
+            if (!hasProperty)
+            {
+                result += source.substr(i, j - i + 1);
+                i = j;
+                continue;
+            }
+
+            if (negated)
+                throw property_error{REGEXP_PROPERTY_IN_NEGATED_CLASS};
+
+            std::sort(ranges.begin(), ranges.end());
+            code_point_ranges merged;
+            for (const auto &range : ranges)
+            {
+                if (!merged.empty() && range.first <= merged.back().second + 1)
+                    merged.back().second = std::max(merged.back().second, range.second);
+                else
+                    merged.push_back(range);
+            }
+
+            result += property_alternation(merged, members);
+            i = j;
+            continue;
+        }
+
+        result += c;
+    }
+
+    return result;
+}
+
 static std::regex make_regex(const char *expr, const char *flags)
 {
     std::vector<std::string> names;
-    return std::regex(without_group_names(expr, names), get_flags(flags));
+    std::string source;
+    try
+    {
+        source = with_property_escapes(without_group_names(expr, names), flags);
+    }
+    catch (property_error &)
+    {
+        throw std::regex_error(std::regex_constants::error_ctype);
+    }
+
+    return std::regex(source, get_flags(flags));
+}
+
+// 0 of a pattern std::regex takes, else why not: 1-12 the engine's error (in the order of
+// std::regex_constants::error_type), REGEXP_UNKNOWN_PROPERTY or REGEXP_PROPERTY_IN_NEGATED_CLASS (RegExp's constructor
+// throws a SyntaxError with it)
+extern "C" TSLANG_EXPORT int regexp_check(const char *expr, const char *flags)
+{
+    try
+    {
+        std::vector<std::string> names;
+        std::regex(with_property_escapes(without_group_names(expr, names), flags), get_flags(flags));
+        return 0;
+    }
+    catch (property_error &e)
+    {
+        return e.code;
+    }
+    catch (std::regex_error &e)
+    {
+        // (std::regex_constants::error_type's values differ between the C++ libraries)
+        switch (e.code())
+        {
+        case std::regex_constants::error_collate: return 1;
+        case std::regex_constants::error_ctype: return 2;
+        case std::regex_constants::error_escape: return 3;
+        case std::regex_constants::error_backref: return 4;
+        case std::regex_constants::error_brack: return 5;
+        case std::regex_constants::error_paren: return 6;
+        case std::regex_constants::error_brace: return 7;
+        case std::regex_constants::error_badbrace: return 8;
+        case std::regex_constants::error_range: return 9;
+        case std::regex_constants::error_space: return 10;
+        case std::regex_constants::error_badrepeat: return 11;
+        default: return 12;
+        }
+    }
+    catch (...)
+    {
+        return 12;
+    }
 }
 
 // what the text before `position` adds to the flags: there is a character before the start of the search, which `^` and
