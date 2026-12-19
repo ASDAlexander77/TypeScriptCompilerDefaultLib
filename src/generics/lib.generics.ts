@@ -3228,6 +3228,12 @@ namespace JSON {
     // `value[key]` is that field with its own type. A tuple of unnamed fields ("0", "1", ...) is an array,
     // as in JavaScript; a function or an undefined field is left out of an object, and is null in an array.
     function fieldsToValue<T, R = JsonValue>(value: T): R {
+        // an object literal's own toJSON() (`{ x: 1, toJSON() { return { x: this.x }; } }`): what it gives, as a class's
+        // (it was left out, and the object written as {}, TypeScriptCompiler#1956)
+        if ("toJSON" in value) {
+            return toValue(value.toJSON());
+        }
+
         if ("0" in value) {
             const result = JsonValue.newArray();
             for (const key in value) {
