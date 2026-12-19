@@ -3358,7 +3358,43 @@ namespace JSON {
         return keys;
     }
 
-    // `replacer`: null, or an array of the keys to keep, in each object of the value
+    // A replacer function's value (TypeScriptCompiler#1976): it is given each value with its key, from the top down, and
+    // what it gives is written in its place, its own members given to it in turn. undefined (or a function) leaves an
+    // object's member out, and is null in an array, as in JavaScript.
+    function replacedValue<R = JsonValue, F = null>(json: R, key: string, replacer: F): R | undefined {
+        const given = replacer(key, json.toAny());
+        if (given === undefined || typeof given == "function") {
+            return undefined;
+        }
+
+        const value: JsonValue = anyToValue(given);
+        if (value.kind == "array") {
+            const list = JsonValue.newArray();
+            for (let i = 0; i < value.length; i++) {
+                const item = replacedValue(value.at(i), "" + i, replacer);
+                list.push(item === undefined ? new JsonValue() : item);
+            }
+
+            return list;
+        }
+
+        if (value.kind == "object") {
+            const members = JsonValue.newObject();
+            for (const name of value.keys()) {
+                const member = replacedValue(value.get(name), name, replacer);
+                if (member !== undefined) {
+                    members.set(name, member);
+                }
+            }
+
+            return members;
+        }
+
+        return value;
+    }
+
+    // `replacer`: null, an array of the keys to keep, in each object of the value, or a function of each key and value
+    // (not under -mm=own, which reads no `any` by key)
     function stringify<T, S = string, P = null>(value: T, replacer?: P, space?: S): string {
         // one call of toValue: under -mm=own a value used on two paths counts as moved on the first
         let spacing = "";
@@ -3379,6 +3415,12 @@ namespace JSON {
             return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
         } else {
             classesSeen = [];
+            if (typeof replacer == "function") {
+                const json: JsonValue = __fits<string, __KnownType<T>>("") ? toValue(value) : anyToValue(<any>value);
+                const replaced = replacedValue(json, "", <P>replacer);
+                return replaced === undefined ? <string><any>undefined : replaced.stringify(spacing);
+            }
+
             if (__fits<string, __KnownType<T>>("")) {
                 const json = toValue(value);
                 return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
