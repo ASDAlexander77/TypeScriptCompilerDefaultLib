@@ -4738,7 +4738,12 @@ function objectDictionaryEntries<T>(d: ObjectDictionary<T>): [string, T][] {
 function objectDictionaryFromEntries<T, E>(entries: E): ObjectDictionary<T> {
     const d = new ObjectDictionary<T>();
     for (const e of entries) {
-        d["" + e[0]] = <T>e[1];
+        // a string value is copied: under -mm=own the pair's is its own (TypeScriptCompiler#1967), also of a union of
+        // strings and numbers (`[["x", 1], ["y", 2]]`, whose pairs are (string | s32)[])
+        const key = "" + e[0];
+        const value = e[1];
+        if (typeof value == "string") d[key] = <T>("" + value);
+        else d[key] = <T>value;
     }
 
     return d;
