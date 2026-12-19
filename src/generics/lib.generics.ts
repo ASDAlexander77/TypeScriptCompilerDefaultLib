@@ -55,6 +55,8 @@ function __is_any<V extends never>(t: V): t is V {
 
 // `__fits<string, __KnownType<T>>("")`: false of a T that is `any`, so that the branch is not made for it
 type __KnownType<T> = symbol extends T ? number : string;
+// `__fits<string, __UndefinedType<V>>("")`: true of a V that is `undefined` itself (not a union with it)
+type __UndefinedType<V> = [V] extends [undefined] ? string : number;
 function __fits<V extends T, T>(t: V): t is V {
     return true;
 }
@@ -396,6 +398,15 @@ namespace __Array {
     @copies
     // the callback is given the element's index too, as in JavaScript (`(acc, x, i) => ...`, GitHub #1144)
     function reduce<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
+        // an accumulator of `undefined` itself - a promise of nothing (`await xs.reduce(async (p, x) => { await p; ... },
+        // Promise.resolve())`) - is one given: the function is called for every element, from the first (it was started
+        // from the first element as if none had been given, TypeScriptCompiler#1949)
+        if (__fits<string, __UndefinedType<V>>("")) {
+            let given = <V>initial;
+            for (let i = 0; i in this; i++) given = func(given, this[i], i);
+            return given;
+        }
+
         if (initial == undefined) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
