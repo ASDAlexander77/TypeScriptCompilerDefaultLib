@@ -4090,7 +4090,10 @@ class Set<V = any> {
         return `Set(${this.size}) { ${result} }`;
     }
 
-    difference(other: Set<V>): Set<V> {
+    // The other set is any set-like object - a Set, or one of any class with `size`, `has` and `keys` - as in
+    // JavaScript: each method is made for the argument's own class. Given a set-like class as a Set, a call ran the
+    // Set's methods on it and crashed (TypeScriptCompiler#1916).
+    difference<S = Set<V>>(other: S): Set<V> {
         const result = new Set<V>();
         for (const value of this.iter()) {
             if (other.has(value)) continue;
@@ -4100,30 +4103,30 @@ class Set<V = any> {
         return result;
     }
 
-    intersection(other: Set<V>): Set<V> {
+    intersection<S = Set<V>>(other: S): Set<V> {
         const result = new Set<V>();
         for (const value of this.iter())
             if (other.has(value)) result.add(value);
         return result;
     }
 
-    union(other: Set<V>): Set<V> {
+    union<S = Set<V>>(other: S): Set<V> {
         const result = new Set<V>();
         for (const value of this.iter())
             result.add(value);
-        for (const value of other)
+        for (const value of other.keys())
             result.add(value);
         return result;
     }
 
-    symmetricDifference(other: Set<V>): Set<V> {
+    symmetricDifference<S = Set<V>>(other: S): Set<V> {
         const result = new Set<V>();
         for (const value of this.iter()) {
             if (other.has(value)) continue;
             result.add(value);
         }
 
-        for (const value of other) {
+        for (const value of other.keys()) {
             if (this.has(value)) continue;
             result.add(value);
         }
@@ -4131,7 +4134,7 @@ class Set<V = any> {
         return result;
     }
 
-    isDisjointFrom(other: Set<V>): boolean {
+    isDisjointFrom<S = Set<V>>(other: S): boolean {
         for (const value of this.iter()) {
             if (other.has(value)) return false;
         }
@@ -4139,21 +4142,24 @@ class Set<V = any> {
         return true;
     }
 
-    isSubsetOf(other: Set<V>): boolean {
+    // a set larger than the other is no subset of it, whatever the other's has() says (as JavaScript's)
+    isSubsetOf<S = Set<V>>(other: S): boolean {
+        if (this.size > other.size) return false;
         for (const value of this.iter()) {
             if (!other.has(value)) return false;
         }
 
         return true;
-    }    
+    }
 
-    isSupersetOf(other: Set<V>): boolean {
-        for (const value of other) {
+    isSupersetOf<S = Set<V>>(other: S): boolean {
+        if (this.size < other.size) return false;
+        for (const value of other.keys()) {
             if (!this.has(value)) return false;
         }
 
         return true;
-    }    
+    }
 
     private join(): string {
         let result = "";
@@ -4734,7 +4740,8 @@ namespace __Iterator
 function __weakKeyAddress<K>(key: K): index {
     let boxed: object = <object>key;
     const box: Reference<[size: index, type: string, first: index, second: index]> = Deref(<Reference<Opaque>>Ref(boxed));
-    if (box.type == "class" || box.type == "array" || box.type == "object") {
+    // (and a symbol, a valid weak key since ES2023: what it holds is the same for each box of it, TypeScriptCompiler#1908)
+    if (box.type == "class" || box.type == "array" || box.type == "object" || box.type == "symbol") {
         return box.first;
     }
 
