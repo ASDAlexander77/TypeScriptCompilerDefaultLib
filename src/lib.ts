@@ -1615,8 +1615,10 @@ namespace __String {
                 break;
         }
 
-        // an empty array when nothing matched, not JavaScript's null: a global match can always be
-        // walked or counted without a check
+        // null when nothing matched, as in JavaScript (TypeScriptCompiler#1955: `s.match(/x/g) ?? []`, `if (!m)` went wrong)
+        if (results.length == 0)
+            return null;
+
         return results;
     }
 

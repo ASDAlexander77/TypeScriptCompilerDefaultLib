@@ -14,11 +14,10 @@ if (found != null) {
 
 assert(paragraph.match(/[0-9]/) == null, "no match is null");
 
-// with the g flag no match is an empty array (JavaScript gives null there too)
+// with the g flag no match is null too, as in JavaScript (TypeScriptCompiler#1955)
 const none = paragraph.match(/[0-9]/g);
-assert(none != null, "a global match is never null");
-if (none != null) {
-    assert(none.length == 0, "and is empty when nothing matched");
-}
+assert(none === null, "no global match is null");
+assert(("abc".match(/\d/g) || ["none"]).join() == "none", "|| [] of no global match");
+assert((paragraph.match(/[0-9]/g) ?? []).length == 0, "?? [] of no global match");
 
 console.log("ALL DONE");
