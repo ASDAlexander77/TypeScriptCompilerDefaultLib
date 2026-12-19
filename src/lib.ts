@@ -1108,6 +1108,28 @@ export class RegExpMatchArray
     }
 }
 
+// why regexp_check refused a pattern: its code (regex.cpp)
+function regexpProblem(code: int): string {
+    switch (code) {
+        case 1: return "Invalid collating element";
+        case 2: return "Invalid character class";
+        case 3: return "Invalid escape";
+        case 4: return "Invalid back reference";
+        case 5: return "Unterminated character class";
+        case 6: return "Unterminated group";
+        case 7: return "Incomplete quantifier";
+        case 8: return "Invalid quantifier range";
+        case 9: return "Range out of order in character class";
+        case 10: return "Pattern too large";
+        case 11: return "Nothing to repeat";
+        case 12: return "Invalid group";
+        case 100: return "Invalid property name";
+        case 101: return "A property escape in a negated character class is not supported";
+    }
+
+    return "Invalid group";
+}
+
 @final
 export class RegExp
 {
@@ -1147,6 +1169,13 @@ export class RegExp
                 case "v": this.unicodeSets = true;
                     break;
             }
+        }
+
+        // a pattern that can't be one is a SyntaxError here, as in JavaScript (TypeScriptCompiler#1899: `(?M-:a)` was
+        // taken, and a property escape the engine knows not printed its message at the first match, which then failed)
+        const problem = regexp_check(source, flags);
+        if (problem != 0) {
+            throw new SyntaxError("Invalid regular expression: /" + source + "/" + flags + ": " + regexpProblem(problem));
         }
     }
 

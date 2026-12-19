@@ -4,6 +4,8 @@ type IterateResult<T> = { value: T, done: boolean };
 
 interface Iterator<T> {
     next: () => IterateResult<T>;
+    // an early exit from a for...of over the iterator (`break`, `return`, a throw) calls it, as in JavaScript
+    return?: (value?: T) => IterateResult<T>;
 }
 
 interface ClassIterator<T> {
