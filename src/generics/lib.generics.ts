@@ -4734,7 +4734,8 @@ namespace __Iterator
 function __weakKeyAddress<K>(key: K): index {
     let boxed: object = <object>key;
     const box: Reference<[size: index, type: string, first: index, second: index]> = Deref(<Reference<Opaque>>Ref(boxed));
-    if (box.type == "class" || box.type == "array" || box.type == "object") {
+    // (and a symbol, a valid weak key since ES2023: what it holds is the same for each box of it, TypeScriptCompiler#1908)
+    if (box.type == "class" || box.type == "array" || box.type == "object" || box.type == "symbol") {
         return box.first;
     }
 
