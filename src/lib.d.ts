@@ -948,6 +948,22 @@ declare namespace console {
     function error(...data: string[]): void;
 }
 
+// Intl (TypeScriptCompiler#1975): see lib.ts
+declare namespace Intl {
+    @final
+    @owned
+    declare class NumberFormat {
+        private style: string;
+        private currency: string;
+        private grouping: boolean;
+        private minimum: number;
+        private maximum: number;
+
+        constructor(locales?: string | string[], options?: ToLocaleStringOptions);
+        format(value: number): string;
+    }
+}
+
 // Temporal's ISO 8601 part: see lib.ts. Each class lists its members in lib.ts's order: a program
 // calls them by their place in the class's table. `declare` on each class too, not only on the
 // namespace: without it a program defines the class's ..new and ..instanceOf itself, and a debug link

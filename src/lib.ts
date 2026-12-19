@@ -320,29 +320,45 @@ namespace __Number {
 
     // As en-US writes it, whatever locale is asked (there is no locale data): groups of three digits by ",", at most
     // 3 fraction digits, `(1234567.891).toLocaleString()` is "1,234,567.891" (TypeScriptCompiler#1831). The options
-    // useGrouping, minimumFractionDigits and maximumFractionDigits are applied; style "percent" multiplies by 100.
+    // useGrouping, minimumFractionDigits and maximumFractionDigits are applied; style "percent" multiplies by 100, and
+    // "currency" writes the currency's sign before it ("$" of USD, the default) with two fraction digits (none for JPY),
+    // as Intl.NumberFormat does (TypeScriptCompiler#1975).
     export function toLocaleString(this: number, locales?: string | string[], options?: ToLocaleStringOptions) {
-        let value: number = this;
+        if (!options) return formatLocale(this, "decimal", "", true, -1, -1);
+        return formatLocale(this, options.style !== undefined ? <string>options.style : "decimal",
+            options.currency !== undefined ? <string>options.currency : "", options.useGrouping !== false,
+            options.minimumFractionDigits !== undefined ? <number>options.minimumFractionDigits : -1,
+            options.maximumFractionDigits !== undefined ? <number>options.maximumFractionDigits : -1);
+    }
+
+    // toLocaleString's and Intl.NumberFormat's: `minimumDigits`, `maximumDigits` -1 when not given, `currency` "" (USD)
+    export function formatLocale(value: number, style: string, currency: string, grouping: boolean, minimumDigits: number,
+        maximumDigits: number) {
+        let prefix = "";
         let suffix = "";
-        let grouping = true;
         let minimum = 0;
         let maximum = 3;
-        if (options) {
-            if (options.style == "percent") {
-                value = value * 100;
-                suffix = "%";
-                maximum = 0;
-            }
-
-            if (options.useGrouping === false) grouping = false;
-            if (options.minimumFractionDigits !== undefined) minimum = <number>options.minimumFractionDigits;
-            if (options.maximumFractionDigits !== undefined) maximum = <number>options.maximumFractionDigits;
-            if (maximum < minimum) maximum = minimum;
+        if (style == "percent") {
+            value = value * 100;
+            suffix = "%";
+            maximum = 0;
         }
 
+        if (style == "currency") {
+            const code = currency != "" ? currency : "USD";
+            prefix = code == "USD" ? "$" : code == "EUR" ? "€" : code == "GBP" ? "£" : code == "JPY" ? "¥"
+                : code == "INR" ? "₹" : code + "\u00a0";
+            minimum = code == "JPY" ? 0 : 2;
+            maximum = minimum;
+        }
+
+        if (minimumDigits >= 0) minimum = minimumDigits;
+        if (maximumDigits >= 0) maximum = maximumDigits;
+        if (maximum < minimum) maximum = minimum;
+
         if (value != value) return "NaN";
-        if (value == Number.POSITIVE_INFINITY) return "∞" + suffix;
-        if (value == Number.NEGATIVE_INFINITY) return "-∞" + suffix;
+        if (value == Number.POSITIVE_INFINITY) return prefix + "∞" + suffix;
+        if (value == Number.NEGATIVE_INFINITY) return "-" + prefix + "∞" + suffix;
         const negative = value < 0 || (value == 0 && 1 / value < 0);
         const fixed = (negative ? -value : value).toFixed(maximum);
         const point = fixed.indexOf(".");
@@ -362,7 +378,7 @@ namespace __Number {
             grouped = integerPart;
         }
 
-        return (negative ? "-" : "") + grouped + (fractionPart.length > 0 ? "." + fractionPart : "") + suffix;
+        return (negative ? "-" : "") + prefix + grouped + (fractionPart.length > 0 ? "." + fractionPart : "") + suffix;
     }
 }
 
@@ -4848,6 +4864,40 @@ export static class console {
 // an Instant is between the years 1677 and 2262 when it is read that way.
 // In each class the members lib.d.ts declares come first, in its order: a program calls them by
 // their place in the class's table.
+// Intl (TypeScriptCompiler#1975): NumberFormat, which formats a number as its toLocaleString does, with the same
+// options. As there, there is no locale data: every locale is written as en-US writes it.
+export namespace Intl {
+    @final
+    export class NumberFormat {
+        private style: string;
+        private currency: string;
+        private grouping: boolean;
+        // -1: not given
+        private minimum: number;
+        private maximum: number;
+
+        constructor(locales?: string | string[], options?: ToLocaleStringOptions) {
+            this.style = "decimal";
+            this.currency = "";
+            this.grouping = true;
+            this.minimum = -1;
+            this.maximum = -1;
+            if (options) {
+                // (new strings: the options are the caller's)
+                if (options.style !== undefined) this.style = "" + options.style;
+                if (options.currency !== undefined) this.currency = "" + options.currency;
+                if (options.useGrouping === false) this.grouping = false;
+                if (options.minimumFractionDigits !== undefined) this.minimum = <number>options.minimumFractionDigits;
+                if (options.maximumFractionDigits !== undefined) this.maximum = <number>options.maximumFractionDigits;
+            }
+        }
+
+        format(value: number): string {
+            return __Number.formatLocale(value, this.style, this.currency, this.grouping, this.minimum, this.maximum);
+        }
+    }
+}
+
 export namespace Temporal {
     const NS_PER_SECOND = 1000000000;
     const SECONDS_PER_DAY = 86400;
