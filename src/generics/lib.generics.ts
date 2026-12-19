@@ -57,6 +57,10 @@ function __is_any<V extends never>(t: V): t is V {
 type __KnownType<T> = symbol extends T ? number : string;
 // `__fits<string, __UndefinedType<V>>("")`: true of a V that is `undefined` itself (not a union with it)
 type __UndefinedType<V> = [V] extends [undefined] ? string : number;
+// `__fits<string, __GivenUndefinedAccumulator<V, T>>("")`: true of an accumulator V that may be undefined where the
+// elements T may not: only `reduce<V>(f, initial)` makes one, so an initial value was given, if undefined
+// (TypeScriptCompiler#1985)
+type __GivenUndefinedAccumulator<V, T> = [V] extends [NonNullable<V>] ? number : ([T] extends [NonNullable<T>] ? string : number);
 // `__fits<string, __JsonAsEmpty<T>>("")`: true of a Map, Set, WeakMap or WeakSet, written by JSON.stringify as {}
 type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
 // `__fits<string, __HasToJSON<T>>("")`: true of an object with a toJSON() of its own
@@ -411,7 +415,7 @@ namespace __Array {
             return given;
         }
 
-        if (initial == undefined) {
+        if (initial == undefined && !__fits<string, __GivenUndefinedAccumulator<V, T>>("")) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -447,7 +451,7 @@ namespace __Array {
     // starts from a copy of it instead (@copies), when the elements are values, strings or arrays of values
     @copies
     function reduceRight<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
-        if (initial == undefined) {
+        if (initial == undefined && !__fits<string, __GivenUndefinedAccumulator<V, T>>("")) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
                 throw new TypeError("Reduce of empty array with no initial value");
