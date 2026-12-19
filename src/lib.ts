@@ -1340,22 +1340,6 @@ export class RegExp
 
 namespace __String {
 
-    function dataAt(this: string, index: int) {
-        // the length once: it is a walk to the string's end each time it is asked for
-        const len: int = this.length;
-        if (index < 0) {
-            if (-len <= index) {
-                index = index + len;
-            } else {
-                index = 0;
-            }
-        } else if (index >= len) {
-            return <char>0;
-        }
-
-        return this[index];
-    }    
-
     function clone(this: string, add = "", right = false): string {
         return right ? add + this : this + add; // to clone string
     }
@@ -1366,20 +1350,47 @@ namespace __String {
         return this;
     }
 
-    export function at(this: string, index: int): string {
-        return this.dataAt(index);
+    // As in JavaScript (TypeScriptCompiler#1951, #1958): only `at` counts a negative index from the end; an index outside
+    // the string is undefined for `at` and codePointAt, "" for charAt, NaN for charCodeAt
+    export function at(this: string, index: int): string | undefined {
+        const len: int = this.length;
+        if (index < 0) {
+            index = index + len;
+        }
+
+        if (index < 0 || index >= len) {
+            return undefined;
+        }
+
+        const found: string = this[index];
+        return found;
     }
 
     export function charAt(this: string, index: int): string {
-        return this.dataAt(index);
+        if (index < 0 || index >= this.length) {
+            return "";
+        }
+
+        return this[index];
     }    
 
-    export function charCodeAt(this: string, index: int): int {
-        return this.dataAt(index);
+    export function charCodeAt(this: string, index: int): number {
+        if (index < 0 || index >= this.length) {
+            return NaN;
+        }
+
+        const code: int = this[index];
+        return code;
     }    
 
-    export function codePointAt(this: string, index: int): int {
-        return this.dataAt(index);
+    export function codePointAt(this: string, index: int): number | undefined {
+        if (index < 0 || index >= this.length) {
+            return undefined;
+        }
+
+        const code: int = this[index];
+        const point: number = code;
+        return point;
     }    
 
     export function concat(this: string, ...other: string[]): string {
@@ -2325,11 +2336,11 @@ export class String {
         return this.value.charAt(index);
     }
 
-    public charCodeAt(index: int): int {
+    public charCodeAt(index: int): number {
         return this.value.charCodeAt(index);
     }
 
-    public codePointAt(index: int): int {
+    public codePointAt(index: int): number | undefined {
         return this.value.codePointAt(index);
     }
 
