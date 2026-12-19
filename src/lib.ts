@@ -378,7 +378,8 @@ export class Number {
     public static MIN_SAFE_INTEGER = -Number.MAX_SAFE_INTEGER;
 
     /** The closest number to zero that can be represented in JavaScript. Equal to approximately 5.00E-324. */
-    public static MIN_VALUE = 2.22507385855e-308; //5e-324;
+    // the smallest positive number, a subnormal one; not C's DBL_MIN, the smallest normal one (TypeScriptCompiler#1943)
+    public static MIN_VALUE = 5e-324;
 
     /**
      * A value that is not a number.
