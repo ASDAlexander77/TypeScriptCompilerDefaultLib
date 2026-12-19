@@ -3161,7 +3161,7 @@ namespace JSON {
                 }
 
                 // (a Map or a Set: {}, TypeScriptCompiler#1957)
-                if ("__jsonAsEmpty" in value) {
+                if ("_jsonAsEmpty" in value) {
                     return JsonValue.newObject();
                 }
 
@@ -3518,7 +3518,7 @@ function __elementText<T>(value: T): string {
 @sharedElements
 class Map<K = any, V = any> {
     // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
-    __jsonAsEmpty(): boolean {
+    _jsonAsEmpty(): boolean {
         return true;
     }
 
@@ -4018,7 +4018,7 @@ type SetEntry<TValue> = [hashCode: uint, next: int, order: s64, value: TValue];
 @sharedElements
 class Set<V = any> {
     // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
-    __jsonAsEmpty(): boolean {
+    _jsonAsEmpty(): boolean {
         return true;
     }
 
@@ -4838,7 +4838,7 @@ class WeakMapEntry<K extends object, V> {
 // key alive, as the collector has no ephemerons.
 class WeakMap<K extends object = object, V = any> {
     // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
-    __jsonAsEmpty(): boolean {
+    _jsonAsEmpty(): boolean {
         return true;
     }
 
@@ -4922,7 +4922,7 @@ class WeakMap<K extends object = object, V = any> {
 // gc only: a WeakMap with nothing to say about each key
 class WeakSet<K extends object = object> {
     // JSON.stringify writes it as {}, as JavaScript does, not by its fields (TypeScriptCompiler#1957)
-    __jsonAsEmpty(): boolean {
+    _jsonAsEmpty(): boolean {
         return true;
     }
 
