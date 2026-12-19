@@ -1722,9 +1722,26 @@ namespace __String {
         return true;
     }
 
+    // The text in a Unicode normalization form: "NFC" (the default) composes, "NFD" decomposes, "NFKC" and "NFKD" also
+    // fold compatibility characters ("ﬁ" is "fi"), as JavaScript does (TypeScriptCompiler#1979). Any other form is a
+    // RangeError. ASCII text is the same in every form.
     export function normalize(this: string, form?: string): string {
-        // TODO: finish normalize
-        return this;
+        const name = form === undefined ? "NFC" : form;
+        const code = name == "NFC" ? 0 : name == "NFD" ? 1 : name == "NFKC" ? 2 : name == "NFKD" ? 3 : -1;
+        if (code < 0) {
+            throw new RangeError("The normalization form should be one of NFC, NFD, NFKC, NFKD.");
+        }
+
+        if (isAscii(this)) {
+            return this;
+        }
+
+        const r = string_normalize(this, code);
+        const len = (<string>r).length;
+        let result = "".clone().resize(len);
+        boundedCopy(Ref(result[0]), len, r, len);
+        regexp_free_string(r);
+        return result;
     }
 
     function pad(addSize: index, padString: string): string {

@@ -7,6 +7,7 @@
 
 #include "tslang_export.h"
 #include "unicode_properties.h"
+#include "unicode_normalization.h"
 
 void regexp_error(int code);
 std::regex::flag_type get_flags(const char *flags);
@@ -721,4 +722,218 @@ void regexp_error(int code)
             std::cerr << "Some other regex exception happened.\n";
             break;
     }
+}
+
+
+// String.prototype.normalize (TypeScriptCompiler#1979): `form` 0 NFC, 1 NFD, 2 NFKC, 3 NFKD. The text is decomposed
+// (canonically, or by compatibility too), its combining marks put in canonical order, and for NFC and NFKC composed again.
+// Hangul syllables are decomposed and composed by formula. A new text, given back with regexp_free_string; text that is
+// not UTF-8 is read a byte as a code point.
+namespace
+{
+    const uint32_t HANGUL_S = 0xAC00, HANGUL_L = 0x1100, HANGUL_V = 0x1161, HANGUL_T = 0x11A7;
+    const uint32_t HANGUL_L_COUNT = 19, HANGUL_V_COUNT = 21, HANGUL_T_COUNT = 28;
+    const uint32_t HANGUL_N_COUNT = HANGUL_V_COUNT * HANGUL_T_COUNT, HANGUL_S_COUNT = HANGUL_L_COUNT * HANGUL_N_COUNT;
+
+    uint8_t combining_class(uint32_t cp)
+    {
+        auto end = std::end(combining_classes);
+        auto it = std::lower_bound(std::begin(combining_classes), end, cp,
+                                   [](const combining_entry &entry, uint32_t value) { return entry.cp < value; });
+        return it != end && it->cp == cp ? it->ccc : static_cast<uint8_t>(0);
+    }
+
+    void decompose(uint32_t cp, bool compatibility, std::vector<uint32_t> &out)
+    {
+        if (cp >= HANGUL_S && cp < HANGUL_S + HANGUL_S_COUNT)
+        {
+            auto index = cp - HANGUL_S;
+            out.push_back(HANGUL_L + index / HANGUL_N_COUNT);
+            out.push_back(HANGUL_V + (index % HANGUL_N_COUNT) / HANGUL_T_COUNT);
+            if (index % HANGUL_T_COUNT != 0)
+            {
+                out.push_back(HANGUL_T + index % HANGUL_T_COUNT);
+            }
+
+            return;
+        }
+
+        auto end = std::end(decompositions);
+        auto it = std::lower_bound(std::begin(decompositions), end, cp,
+                                   [](const decomposition_entry &entry, uint32_t value) { return entry.cp < value; });
+        if (it == end || it->cp != cp)
+        {
+            out.push_back(cp);
+            return;
+        }
+
+        auto offset = compatibility ? it->nfkd_offset : it->nfd_offset;
+        auto length = compatibility ? it->nfkd_length : it->nfd_length;
+        out.insert(out.end(), normalization_data + offset, normalization_data + offset + length);
+    }
+
+    // the canonical composite of two, or 0
+    uint32_t composite_of(uint32_t first, uint32_t second)
+    {
+        if (first >= HANGUL_L && first < HANGUL_L + HANGUL_L_COUNT && second >= HANGUL_V && second < HANGUL_V + HANGUL_V_COUNT)
+        {
+            return HANGUL_S + ((first - HANGUL_L) * HANGUL_V_COUNT + (second - HANGUL_V)) * HANGUL_T_COUNT;
+        }
+
+        if (first >= HANGUL_S && first < HANGUL_S + HANGUL_S_COUNT && (first - HANGUL_S) % HANGUL_T_COUNT == 0
+            && second > HANGUL_T && second < HANGUL_T + HANGUL_T_COUNT)
+        {
+            return first + (second - HANGUL_T);
+        }
+
+        auto end = std::end(compositions);
+        auto it = std::lower_bound(std::begin(compositions), end, std::make_pair(first, second),
+                                   [](const composition_entry &entry, std::pair<uint32_t, uint32_t> value) {
+                                       return entry.first < value.first || (entry.first == value.first && entry.second < value.second);
+                                   });
+        return it != end && it->first == first && it->second == second ? it->composite : 0;
+    }
+
+    void decode_utf8(const char *text, std::vector<uint32_t> &out)
+    {
+        auto bytes = reinterpret_cast<const unsigned char *>(text);
+        size_t i = 0;
+        while (bytes[i] != 0)
+        {
+            auto b0 = bytes[i];
+            auto continuation = [&](size_t k) { return bytes[i + k] != 0 && (bytes[i + k] & 0xC0) == 0x80; };
+            if (b0 >= 0xF0 && continuation(1) && continuation(2) && continuation(3))
+            {
+                out.push_back(((b0 & 0x07u) << 18) | ((bytes[i + 1] & 0x3Fu) << 12) | ((bytes[i + 2] & 0x3Fu) << 6) | (bytes[i + 3] & 0x3Fu));
+                i += 4;
+            }
+            else if (b0 >= 0xE0 && continuation(1) && continuation(2))
+            {
+                out.push_back(((b0 & 0x0Fu) << 12) | ((bytes[i + 1] & 0x3Fu) << 6) | (bytes[i + 2] & 0x3Fu));
+                i += 3;
+            }
+            else if (b0 >= 0xC0 && continuation(1))
+            {
+                out.push_back(((b0 & 0x1Fu) << 6) | (bytes[i + 1] & 0x3Fu));
+                i += 2;
+            }
+            else
+            {
+                out.push_back(b0);
+                i += 1;
+            }
+        }
+    }
+
+    void encode_utf8(uint32_t cp, std::string &out)
+    {
+        if (cp < 0x80)
+        {
+            out.push_back(static_cast<char>(cp));
+        }
+        else if (cp < 0x800)
+        {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+        else if (cp < 0x10000)
+        {
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+        else
+        {
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    }
+}
+
+extern "C" TSLANG_EXPORT char *string_normalize(const char *text, int form)
+{
+    std::vector<uint32_t> codePoints;
+    decode_utf8(text, codePoints);
+
+    std::vector<uint32_t> decomposed;
+    decomposed.reserve(codePoints.size());
+    for (auto cp : codePoints)
+    {
+        decompose(cp, form >= 2, decomposed);
+    }
+
+    // canonical order: each run of combining marks sorted by its class, stable
+    size_t start = 0;
+    while (start < decomposed.size())
+    {
+        if (combining_class(decomposed[start]) == 0)
+        {
+            start++;
+            continue;
+        }
+
+        auto end = start;
+        while (end < decomposed.size() && combining_class(decomposed[end]) != 0)
+        {
+            end++;
+        }
+
+        std::stable_sort(decomposed.begin() + static_cast<std::ptrdiff_t>(start), decomposed.begin() + static_cast<std::ptrdiff_t>(end),
+                         [](uint32_t left, uint32_t right) { return combining_class(left) < combining_class(right); });
+        start = end;
+    }
+
+    std::vector<uint32_t> result;
+    if (form == 0 || form == 2)
+    {
+        // composition: a character joins the last starter when it is next to it, or when the last character kept since
+        // has a lower class than its own, not 0 (anything else blocks it)
+        result.reserve(decomposed.size());
+        size_t starter = SIZE_MAX;
+        uint8_t lastClass = 0;
+        for (auto cp : decomposed)
+        {
+            auto cls = combining_class(cp);
+            if (starter != SIZE_MAX)
+            {
+                auto adjacent = result.size() == starter + 1;
+                if (adjacent || (lastClass != 0 && lastClass < cls))
+                {
+                    auto composite = composite_of(result[starter], cp);
+                    if (composite != 0)
+                    {
+                        result[starter] = composite;
+                        continue;
+                    }
+                }
+            }
+
+            if (cls == 0)
+            {
+                starter = result.size();
+            }
+
+            lastClass = cls;
+            result.push_back(cp);
+        }
+    }
+    else
+    {
+        result = std::move(decomposed);
+    }
+
+    std::string utf8;
+    utf8.reserve(result.size());
+    for (auto cp : result)
+    {
+        encode_utf8(cp, utf8);
+    }
+
+    auto len = utf8.size();
+    char *buffer = new char[len + 1];
+    std::memcpy(buffer, utf8.c_str(), len);
+    buffer[len] = 0;
+    return buffer;
 }
