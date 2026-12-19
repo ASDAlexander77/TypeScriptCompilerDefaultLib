@@ -494,21 +494,21 @@ extern "C" TSLANG_EXPORT int regexp_check(const char *expr, const char *flags)
     catch (std::regex_error &e)
     {
         // (std::regex_constants::error_type's values differ between the C++ libraries)
-        switch (e.code())
+        // (an if per value: a switch names every value, which differ, or is warned about, C4061)
+        static const std::regex_constants::error_type codes[] = {
+            std::regex_constants::error_collate, std::regex_constants::error_ctype,    std::regex_constants::error_escape,
+            std::regex_constants::error_backref, std::regex_constants::error_brack,    std::regex_constants::error_paren,
+            std::regex_constants::error_brace,   std::regex_constants::error_badbrace, std::regex_constants::error_range,
+            std::regex_constants::error_space,   std::regex_constants::error_badrepeat};
+        for (size_t index = 0; index < sizeof(codes) / sizeof(codes[0]); index++)
         {
-        case std::regex_constants::error_collate: return 1;
-        case std::regex_constants::error_ctype: return 2;
-        case std::regex_constants::error_escape: return 3;
-        case std::regex_constants::error_backref: return 4;
-        case std::regex_constants::error_brack: return 5;
-        case std::regex_constants::error_paren: return 6;
-        case std::regex_constants::error_brace: return 7;
-        case std::regex_constants::error_badbrace: return 8;
-        case std::regex_constants::error_range: return 9;
-        case std::regex_constants::error_space: return 10;
-        case std::regex_constants::error_badrepeat: return 11;
-        default: return 12;
+            if (e.code() == codes[index])
+            {
+                return static_cast<int>(index) + 1;
+            }
         }
+
+        return 12;
     }
     catch (...)
     {
