@@ -1732,12 +1732,48 @@ namespace __String {
         return newString;        
     }
 
+    // the replacement of a string pattern found at `found`, its `$$`, `$&`, `` $` `` and `$'` read as JavaScript reads them
+    // (TypeScriptCompiler#1947); any other `$` is itself
+    function substituted(this: string, replacement: string, pattern: string, found: int): string {
+        if (replacement.indexOf("$") == -1)
+            return replacement;
+
+        const parts: string[] = [];
+        const len = replacement.length;
+        let from = 0;
+        for (let i = 0; i + 1 < len; i++) {
+            if (replacement[i] != "$")
+                continue;
+
+            const next = replacement[i + 1];
+            let put = "";
+            if (next == "$")
+                put = "$";
+            else if (next == "&")
+                put = pattern;
+            else if (next == "`")
+                put = this.substring(0, found);
+            else if (next == "'")
+                put = this.substring(found + pattern.length);
+            else
+                continue;
+
+            parts.push(replacement.substring(from, i));
+            parts.push(put);
+            i++;
+            from = i + 1;
+        }
+
+        parts.push(replacement.substring(from));
+        return join(parts);
+    }
+
     export function replace(this: string, pattern: string | RegExp, replacement: string): string {
         if (typeof pattern == "string") {
             const index = this.indexOf(pattern);
             if (index == -1)
                 return this;
-            return this.substring(0, index) + replacement + this.substring(index + pattern.length);
+            return this.substring(0, index) + this.substituted(replacement, pattern, index) + this.substring(index + pattern.length);
         }
         else
         {
@@ -1807,10 +1843,12 @@ namespace __String {
                 // first character and after the last one, and never consumes any
                 // input: every original character is preserved.
                 let parts: string[] = [];
-                parts.push(replacement);
+                let at = 0;
+                parts.push(this.substituted(replacement, pattern, at));
                 for (const ch of this) {
                     parts.push(ch);
-                    parts.push(replacement);
+                    at += ch.length;
+                    parts.push(this.substituted(replacement, pattern, at));
                 }
 
                 return join(parts);
@@ -1833,7 +1871,7 @@ namespace __String {
                     break;
                 }
 
-                parts.push( this.substring(index, found) + replacement );
+                parts.push( this.substring(index, found) + this.substituted(replacement, pattern, found) );
                 index = found + pattern.length;
             }
 
