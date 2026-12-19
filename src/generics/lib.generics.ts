@@ -3417,6 +3417,12 @@ namespace HashHelpers {
 
 namespace EqualityHelper {
     function equals<K>(l: K, r: K): boolean {
+        // keys typed `any`: SameValueZero - 0, false, null, "" and undefined are five keys, not one (`==` made them one,
+        // TypeScriptCompiler#1896), and a NaN is a NaN, the one value not `===` itself
+        if (__is_any(l)) {
+            return l === r || (l !== l && r !== r);
+        }
+
         if (typeof (l) == "string") {
             return <string>l == <string>r;
         }
