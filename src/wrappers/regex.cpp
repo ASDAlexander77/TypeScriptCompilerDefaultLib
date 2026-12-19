@@ -238,7 +238,10 @@ static int utf8_encode(uint32_t cp, uint32_t bytes[4])
 
 // the byte sequences of the code points lo..hi, as `[a-b][c-d]...`, each a range of its bytes (as RE2 and Rust's
 // utf8-ranges do it): the range is split until only its last bytes differ, and those over their whole span
-static void utf8_sequences(uint32_t lo, uint32_t hi, std::string &ascii, std::vector<std::string> &sequences)
+// a byte sequence: each byte a range of values
+using byte_sequence = std::vector<std::pair<uint32_t, uint32_t>>;
+
+static void utf8_sequences(uint32_t lo, uint32_t hi, std::string &ascii, std::vector<byte_sequence> &sequences)
 {
     if (lo > hi)
         return;
@@ -293,19 +296,75 @@ static void utf8_sequences(uint32_t lo, uint32_t hi, std::string &ascii, std::ve
     uint32_t from[4], to[4];
     const auto count = utf8_encode(lo, from);
     utf8_encode(hi, to);
-    std::string sequence;
+    byte_sequence sequence;
     for (int i = 0; i < count; i++)
-        sequence += from[i] == to[i] ? byte_escape(from[i]) : "[" + byte_escape(from[i]) + "-" + byte_escape(to[i]) + "]";
+        sequence.push_back({from[i], to[i]});
     sequences.push_back(sequence);
+}
+
+static std::string byte_range(const std::pair<uint32_t, uint32_t> &range)
+{
+    return range.first == range.second ? byte_escape(range.first) : byte_escape(range.first) + "-" + byte_escape(range.second);
+}
+
+// The sequences that start with `sequences[from..to)`'s byte at `depth` the same, as one pattern: those that end there
+// one class of their last bytes, the others their next byte and the rest after it, by the bytes they share
+// (TypeScriptCompiler#1986). An alternative a sequence each made `\p{L}` an alternation of hundreds: libc++ frees a
+// pattern's states recursively, a frame a state, and that overflowed the 1 MB stack of an Emscripten debug link.
+static std::string byte_trie(const std::vector<byte_sequence> &sequences, size_t from, size_t to, size_t depth)
+{
+    std::string lastBytes;
+    std::vector<std::string> alternatives;
+    size_t i = from;
+    while (i < to)
+    {
+        if (sequences[i].size() == depth + 1)
+        {
+            lastBytes += byte_range(sequences[i][depth]);
+            i++;
+            continue;
+        }
+
+        // the run of sequences with this byte here and more after it
+        size_t j = i;
+        while (j < to && sequences[j].size() > depth + 1 && sequences[j][depth] == sequences[i][depth])
+            j++;
+
+        auto head = sequences[i][depth];
+        auto byte = head.first == head.second ? byte_escape(head.first) : "[" + byte_range(head) + "]";
+        auto rest = byte_trie(sequences, i, j, depth + 1);
+        alternatives.push_back(byte + rest);
+        i = j;
+    }
+
+    if (!lastBytes.empty())
+        alternatives.insert(alternatives.begin(), "[" + lastBytes + "]");
+
+    if (alternatives.size() == 1)
+        return alternatives.front();
+
+    std::string result = "(?:";
+    for (size_t k = 0; k < alternatives.size(); k++)
+    {
+        if (k > 0)
+            result += "|";
+        result += alternatives[k];
+    }
+
+    return result + ")";
 }
 
 // `extra`: a class's other members, `[...]` without the brackets, matched as one byte as before
 static std::string property_alternation(const code_point_ranges &ranges, const std::string &extra)
 {
     std::string ascii = extra;
-    std::vector<std::string> sequences;
+    std::vector<byte_sequence> sequences;
     for (const auto &range : ranges)
         utf8_sequences(range.first, range.second, ascii, sequences);
+
+    // (sorted, so those that share their first bytes are together; a sequence's bytes are ranges that do not overlap
+    // another's of the same length)
+    std::sort(sequences.begin(), sequences.end());
 
     std::string result = "(?:";
     auto first = true;
@@ -315,12 +374,18 @@ static std::string property_alternation(const code_point_ranges &ranges, const s
         first = false;
     }
 
-    for (const auto &sequence : sequences)
+    // by their length first: a sequence of one length is never the start of one of another
+    size_t i = 0;
+    while (i < sequences.size())
     {
+        size_t j = i;
+        while (j < sequences.size() && sequences[j].size() == sequences[i].size())
+            j++;
         if (!first)
             result += "|";
-        result += sequence;
+        result += byte_trie(sequences, i, j, 0);
         first = false;
+        i = j;
     }
 
     // (an empty set: nothing matches)
