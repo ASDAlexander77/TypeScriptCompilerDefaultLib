@@ -3087,7 +3087,25 @@ namespace JSON {
     // A value as a JsonValue. R: a signature is read before lib.ts declares JsonValue, a default type
     // only when the function is used. An else chain: code after an `if` the type settles is still
     // compiled for that type, and a null cannot be cast to a number.
+    // the class objects being written, the outer first (not under -mm=own); cleared by each stringify, as a throw leaves it
+    let classesSeen: any[] = [];
+
     function toValue<T, R = JsonValue>(value: T): R {
+        // an `any` met inside (an element of an `any[]`, a field): its kind is known at run time only, and anyToValue
+        // keeps the arrays and objects it is inside of. Taken by its run-time kind here, a self-holding `any[]` recursed
+        // until the stack ran out (TypeScriptCompiler#1895)
+        if (__MEMORY_MODEL__ == "own") {
+            return knownToValue(value);
+        } else {
+            if (__fits<string, __KnownType<T>>("")) {
+                return knownToValue(value);
+            } else {
+                return anyToValue(<any>value);
+            }
+        }
+    }
+
+    function knownToValue<T, R = JsonValue>(value: T): R {
         // (`value` by its own type: in the branch of a `typeof` it may have its kind only)
         const given: T = value;
         if (typeof value == "string") {
@@ -3131,10 +3149,31 @@ namespace JSON {
                     }
                 }
 
-                if ("toJSON" in value) {
-                    return toValue(value.toJSON());
+                if (__MEMORY_MODEL__ == "own") {
+                    if ("toJSON" in value) {
+                        return toValue(value.toJSON());
+                    } else {
+                        return fieldsToValue(given);
+                    }
                 } else {
-                    return fieldsToValue(given);
+                    // one of the objects it is inside of again: a circular structure (TypeScriptCompiler#1895)
+                    const self = <any>given;
+                    for (const outer of classesSeen) {
+                        if (outer === self) {
+                            throw new TypeError("Converting circular structure to JSON");
+                        }
+                    }
+
+                    classesSeen.push(self);
+                    let result: JsonValue;
+                    if ("toJSON" in value) {
+                        result = toValue(value.toJSON());
+                    } else {
+                        result = fieldsToValue(given);
+                    }
+
+                    classesSeen.pop();
+                    return result;
                 }
             }
         } else if (typeof value == "interface") {
@@ -3220,7 +3259,9 @@ namespace JSON {
     }
 
     // what an `any` holds is known at run time only (TypeScriptCompiler#1623)
-    function anyToValue<R = JsonValue>(value: any): R {
+    // `seen`: the arrays and objects it is inside of; one of them again is a circular structure, a TypeError, as in
+    // JavaScript (it recursed until the stack ran out, TypeScriptCompiler#1895)
+    function anyToValue<R = JsonValue>(value: any, seen: any[] = []): R {
         if (value === undefined || value === null || typeof value === "function") {
             return new JsonValue();
         }
@@ -3237,13 +3278,21 @@ namespace JSON {
             return JsonValue.ofNumber(<number>value);
         }
 
+        for (const outer of seen) {
+            if (outer === value) {
+                throw new TypeError("Converting circular structure to JSON");
+            }
+        }
+
+        seen.push(value);
         if (typeof value === "array") {
             const list = JsonValue.newArray();
             const length = <number>value.length;
             for (let i = 0; i < length; i++) {
-                list.push(anyToValue(value[i]));
+                list.push(anyToValue(value[i], seen));
             }
 
+            seen.pop();
             return list;
         }
 
@@ -3251,10 +3300,11 @@ namespace JSON {
         for (const key in value) {
             const field = value[key];
             if (field !== undefined && typeof field !== "function") {
-                result.set(key, anyToValue(field));
+                result.set(key, anyToValue(field, seen));
             }
         }
 
+        seen.pop();
         return result;
     }
 
@@ -3290,6 +3340,7 @@ namespace JSON {
             const json = toValue(value);
             return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
         } else {
+            classesSeen = [];
             if (__fits<string, __KnownType<T>>("")) {
                 const json = toValue(value);
                 return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
@@ -3366,6 +3417,12 @@ namespace HashHelpers {
 
 namespace EqualityHelper {
     function equals<K>(l: K, r: K): boolean {
+        // keys typed `any`: SameValueZero - 0, false, null, "" and undefined are five keys, not one (`==` made them one,
+        // TypeScriptCompiler#1896), and a NaN is a NaN, the one value not `===` itself
+        if (__is_any(l)) {
+            return l === r || (l !== l && r !== r);
+        }
+
         if (typeof (l) == "string") {
             return <string>l == <string>r;
         }
