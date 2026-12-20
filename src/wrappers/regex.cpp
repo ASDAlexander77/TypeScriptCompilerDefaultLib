@@ -1,6 +1,9 @@
 #include <iostream>
 #include <cstring>
 #include <regex>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 #include <algorithm>
 #include <string>
@@ -461,20 +464,52 @@ static std::string with_property_escapes(const std::string &source, const char *
     return result;
 }
 
-static std::regex make_regex(const char *expr, const char *flags)
+// A pattern with \p{...} or \P{...} is compiled once and kept for the program's life (TypeScriptCompiler#1986): its
+// classes are alternations of hundreds of UTF-8 sequences, and libc++ frees a pattern's states recursively, a frame a
+// state - that overflowed the 1 MB stack of an Emscripten debug link each time one was freed. Never freed, never
+// destroyed at exit either (the map is not a static object). Matching with a const regex from several threads is safe.
+static std::shared_ptr<const std::regex> kept_regex(const std::string &source, std::regex::flag_type flags)
+{
+    static auto *guard = new std::mutex();
+    static auto *kept = new std::unordered_map<std::string, const std::regex *>();
+    auto key = source + '\0' + std::to_string(static_cast<int>(flags));
+    std::lock_guard<std::mutex> lock(*guard);
+    auto found = kept->find(key);
+    if (found == kept->end())
+    {
+        // (a pattern std::regex refuses throws here, and is not kept)
+        found = kept->emplace(key, new std::regex(source, flags)).first;
+    }
+
+    return std::shared_ptr<const std::regex>(found->second, [](const std::regex *) {});
+}
+
+// the compiled pattern: one with property escapes kept (kept_regex), any other made for the call. A property std::regex
+// can't take throws property_error
+static std::shared_ptr<const std::regex> compile_regex(const char *expr, const char *flags)
 {
     std::vector<std::string> names;
-    std::string source;
+    std::string withoutNames = without_group_names(expr, names);
+    auto source = with_property_escapes(withoutNames, flags);
+    if (source != withoutNames)
+    {
+        return kept_regex(source, get_flags(flags));
+    }
+
+    return std::make_shared<const std::regex>(source, get_flags(flags));
+}
+
+// ...for a match: a property error as std::regex's
+static std::shared_ptr<const std::regex> make_regex(const char *expr, const char *flags)
+{
     try
     {
-        source = with_property_escapes(without_group_names(expr, names), flags);
+        return compile_regex(expr, flags);
     }
     catch (property_error &)
     {
         throw std::regex_error(std::regex_constants::error_ctype);
     }
-
-    return std::regex(source, get_flags(flags));
 }
 
 // 0 of a pattern std::regex takes, else why not: 1-12 the engine's error (in the order of
@@ -484,8 +519,8 @@ extern "C" TSLANG_EXPORT int regexp_check(const char *expr, const char *flags)
 {
     try
     {
-        std::vector<std::string> names;
-        std::regex(with_property_escapes(without_group_names(expr, names), flags), get_flags(flags));
+        // (made as a match makes it: one with property escapes is kept, not freed here)
+        compile_regex(expr, flags);
         return 0;
     }
     catch (property_error &e)
@@ -541,7 +576,8 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
     try
     {
         std::cmatch cm;
-        if (std::regex_search(s + position, cm, make_regex(expr, flags), get_match_flags_at(flags, position)))
+        auto pattern = make_regex(expr, flags);
+        if (std::regex_search(s + position, cm, *pattern, get_match_flags_at(flags, position)))
         {
             return static_cast<int>(regexp_match_results_suffix_position(&cm));
         }
@@ -569,7 +605,8 @@ extern "C" TSLANG_EXPORT std::cmatch *regexp_exec(const char *expr, const char *
             cm = made;
         }
 
-        if (std::regex_search(s + position, *cm, make_regex(expr, flags), get_match_flags_at(flags, position)))
+        auto pattern = make_regex(expr, flags);
+        if (std::regex_search(s + position, *cm, *pattern, get_match_flags_at(flags, position)))
         {
             return cm;
         }
@@ -588,7 +625,8 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
     try
     {
         std::string text(s);
-        auto result = std::regex_replace(text, make_regex(expr, flags), replacement, get_match_flags(flags));
+        auto pattern = make_regex(expr, flags);
+        auto result = std::regex_replace(text, *pattern, replacement, get_match_flags(flags));
         
         auto len = result.size();
 
