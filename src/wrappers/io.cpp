@@ -1,7 +1,52 @@
 #include <cstdio>
+#include <cstdlib>
+#include <mutex>
 #include <string>
 
 #include "tslang_export.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+// The program's print (#169): a tslang program exports `__tslang_puts`, the puts its print() lines go through - an
+// executable's link exports it, and tslang.exe its own for the programs it runs (TypeScriptCompiler#1997). Under the
+// JIT this library's CRT has a stdout of its own, so console.log's lines came out ahead of the print() lines before
+// them whenever stdout was a pipe. A whole line goes through the program's puts where there is one; a program made
+// by a compiler without it keeps this library's stdout, as before.
+namespace
+{
+using PutsFn = void (*)(const char *);
+
+PutsFn programPuts()
+{
+#ifdef _WIN32
+    static PutsFn puts = reinterpret_cast<PutsFn>(GetProcAddress(GetModuleHandleW(nullptr), "__tslang_puts"));
+    return puts;
+#else
+    // one CRT for the program and this library: its stdout is the program's
+    return nullptr;
+#endif
+}
+
+// the text of a line not ended yet (`process.stdout.write("a")`), written with the line's end, or before stdin is
+// read (a prompt) or the process ends
+std::mutex pendingMutex;
+std::string pendingLine;
+
+void writePendingOwn()
+{
+    std::lock_guard<std::mutex> lock(pendingMutex);
+    if (!pendingLine.empty())
+    {
+        (void)std::fwrite(pendingLine.data(), 1, pendingLine.size(), stdout);
+        pendingLine.clear();
+    }
+
+    std::fflush(stdout);
+}
+} // namespace
 
 // console.log/warn/error route through here rather than the raw write()/_write()
 // file-descriptor call, so that their output shares one buffer with print(), which
@@ -21,6 +66,28 @@ extern "C" TSLANG_EXPORT void stdio_write(int fileNo, const char *s, int count)
     if (count <= 0 || s == nullptr)
     {
         return;
+    }
+
+    if (fileNo != 2)
+    {
+        if (auto puts = programPuts())
+        {
+            static std::once_flag atExit;
+            std::call_once(atExit, []() { std::atexit(writePendingOwn); });
+
+            std::lock_guard<std::mutex> lock(pendingMutex);
+            pendingLine.append(s, static_cast<std::size_t>(count));
+            std::size_t start = 0;
+            for (auto end = pendingLine.find('\n'); end != std::string::npos; end = pendingLine.find('\n', start))
+            {
+                // (puts ends the line itself)
+                puts(pendingLine.substr(start, end - start).c_str());
+                start = end + 1;
+            }
+
+            pendingLine.erase(0, start);
+            return;
+        }
     }
 
     std::FILE *stream = fileNo == 2 ? stderr : stdout;
@@ -44,7 +111,7 @@ static thread_local std::string currentLine;
 extern "C" TSLANG_EXPORT int stdio_read_line()
 {
     // before reading, so a prompt written with console.log/stdio_write without a line break shows
-    std::fflush(stdout);
+    writePendingOwn();
 
     currentLine.clear();
 
