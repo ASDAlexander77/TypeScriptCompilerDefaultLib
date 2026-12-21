@@ -2237,6 +2237,9 @@ function upperCodePoint(c: int): int {
         return (c & 1) == 1 ? c - 1 : c;
     }
 
+    // the digraphs of Latin Extended-B, each a capital, a titlecase and a small letter: ǅ, ǆ upper are Ǆ (#2046)
+    if (c >= 0x1C4 && c <= 0x1CC) return c - (c - 0x1C4) % 3;
+    if (c >= 0x1F1 && c <= 0x1F3) return 0x1F1;
     if (c >= 0x3B1 && c <= 0x3C9) return c == 0x3C2 ? 0x3A3 : c - 0x20;
     if (c == 0x3AC) return 0x386;
     if (c >= 0x3AD && c <= 0x3AF) return c - 0x25;
@@ -2260,6 +2263,9 @@ function lowerCodePoint(c: int): int {
         return (c & 1) == 0 ? c + 1 : c;
     }
 
+    // (Ǆ, ǅ lower are ǆ, #2046)
+    if (c >= 0x1C4 && c <= 0x1CC) return c + 2 - (c - 0x1C4) % 3;
+    if (c >= 0x1F1 && c <= 0x1F3) return 0x1F3;
     if (c >= 0x391 && c <= 0x3A9 && c != 0x3A2) return c + 0x20;
     if (c == 0x386) return 0x3AC;
     if (c >= 0x388 && c <= 0x38A) return c + 0x25;
@@ -2270,12 +2276,39 @@ function lowerCodePoint(c: int): int {
     return c;
 }
 
+// whether a code point has a case: a letter upperCodePoint or lowerCodePoint changes, or one of those it gives
+function isCasedCodePoint(c: int): boolean {
+    return upperCodePoint(c) != c || lowerCodePoint(c) != c || c == 0xDF || c == 0x149 || c == 0x138;
+}
+
+// the code point at byte i of UTF-8 text (-1 past the end), as caseMapped reads it
+function codePointAtByte(text: string, i: int): int {
+    const len: int = text.length;
+    if (i >= len) return -1;
+    const b0: int = <int>text[i] & 0xFF;
+    if (b0 >= 0xF0 && i + 3 < len) {
+        return ((b0 & 0x07) << 18) | ((<int>text[i + 1] & 0x3F) << 12) | ((<int>text[i + 2] & 0x3F) << 6) | (<int>text[i + 3] & 0x3F);
+    }
+
+    if (b0 >= 0xE0 && i + 2 < len) {
+        return ((b0 & 0x0F) << 12) | ((<int>text[i + 1] & 0x3F) << 6) | (<int>text[i + 2] & 0x3F);
+    }
+
+    if (b0 >= 0xC0 && i + 1 < len) {
+        return ((b0 & 0x1F) << 6) | (<int>text[i + 1] & 0x3F);
+    }
+
+    return b0;
+}
+
 // The text with each code point's case changed (strings are UTF-8): `"äöü".toUpperCase()` is "ÄÖÜ", "ß" upper is
-// "SS", as in JavaScript. A byte that does not start a code point is kept as it is.
+// "SS", as in JavaScript. A byte that does not start a code point is kept as it is. And Unicode's special casing
+// (#2046): "İ" lower is "i" and a combining dot above (U+0307), and a capital sigma ending a word is the final "ς".
 function caseMapped(text: string, upper: boolean): string {
     const buffer: char[] = [];
     const len: int = text.length;
     let i: int = 0;
+    let previousCased = false;
     while (i < len) {
         const b0: int = <int>text[i] & 0xFF;
         let code: int = b0;
@@ -2294,12 +2327,18 @@ function caseMapped(text: string, upper: boolean): string {
         if (upper && code == 0xDF) {
             buffer.push(<char>0x53);
             buffer.push(<char>0x53);
+        } else if (!upper && code == 0x130) {
+            buffer.push(<char>0x69);
+            utf8Push(buffer, 0x307);
+        } else if (!upper && code == 0x3A3 && previousCased && !isCasedCodePoint(codePointAtByte(text, i + size))) {
+            utf8Push(buffer, 0x3C2);
         } else if (size == 1 && b0 >= 0x80) {
             buffer.push(<char>b0);
         } else {
             utf8Push(buffer, upper ? upperCodePoint(code) : lowerCodePoint(code));
         }
 
+        previousCased = isCasedCodePoint(code);
         i += size;
     }
 
@@ -4694,6 +4733,19 @@ export function clearTimeout(id?: number): void {
 
 export function clearInterval(id?: number): void {
     if (id !== undefined) __removeTimer(id);
+}
+
+// queueMicrotask(f) (TypeScriptCompiler#2038): f runs when the code running now is done - before every timer, as a
+// microtask does: a timer due at once, ahead of the others. (-mm=own: it runs at once, as a promise's callback does - a
+// timer would keep the callback, which an exported function only borrows)
+export function queueMicrotask(callback: () => void): void {
+    if (__MEMORY_MODEL__ == "own") {
+        callback();
+    } else {
+        __timerLastId++;
+        __timerOrder++;
+        __timers.push(new __Timer(__timerLastId, 0, -1, __timerOrder, callback));
+    }
 }
 
 // the timers' callbacks, each when it is due, until none waits

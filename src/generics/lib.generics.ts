@@ -65,6 +65,10 @@ type __GivenUndefinedAccumulator<V, T> = [V] extends [NonNullable<V>] ? number :
 type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
 // `__fits<string, __HasToJSON<T>>("")`: true of an object with a toJSON() of its own
 type __HasToJSON<T> = T extends { toJSON(): any } ? string : number;
+// `__fits<string, __MayBeNumeric<T>>("")`: true of a T that is a number or an integer, or a union with one in it - so
+// that a branch for numbers is not made for an array of objects, nor for an accumulator that is not a number (under
+// -mm=own its `<any>` of an element is refused, TypeScriptCompiler#2040)
+type __MayBeNumeric<T> = T extends number | int | s8 | s16 | s32 | s64 | i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | f32 | f64 | index ? string : number;
 function __fits<V extends T, T>(t: V): t is V {
     return true;
 }
@@ -432,11 +436,16 @@ namespace __Array {
                     return result;
                 }
             }
-            else if (typeof this[0] == "number") {
-                // integers given to a function of numbers (`[1, 2].reduce(add)`, TypeScriptCompiler#1712)
-                let result = <V><any>this[0];
-                for (let i = 1; i in this; i++) result = func(result, this[i], i);
-                return result;
+            else if (__fits<string, __MayBeNumeric<T>>("")) {
+                // (one `__fits` an `if`: of two joined by `&&` the branch is made all the same)
+                if (__fits<string, __MayBeNumeric<V>>("")) {
+                    if (typeof this[0] == "number") {
+                        // integers given to a function of numbers (`[1, 2].reduce(add)`, TypeScriptCompiler#1712)
+                        let result = <V><any>this[0];
+                        for (let i = 1; i in this; i++) result = func(result, this[i], i);
+                        return result;
+                    }
+                }
             }
 
             // an `undefined` given as the first value, of an accumulator that may be undefined (`xs.reduce<T | undefined>(f,
@@ -473,10 +482,14 @@ namespace __Array {
                     return result;
                 }
             }
-            else if (typeof this[0] == "number") {
-                let result = <V><any>this[this.length - 1];
-                for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
-                return result;
+            else if (__fits<string, __MayBeNumeric<T>>("")) {
+                if (__fits<string, __MayBeNumeric<V>>("")) {
+                    if (typeof this[0] == "number") {
+                        let result = <V><any>this[this.length - 1];
+                        for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
+                        return result;
+                    }
+                }
             }
 
             // (as reduce)
