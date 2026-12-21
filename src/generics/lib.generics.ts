@@ -4706,6 +4706,16 @@ class ObjectDictionary<T = any> {
 // compiler calls it for a spread of a dictionary). A function of its own, not a member: it is made only for
 // the types it is used with, so under -mm=own a dictionary of objects, which can't be copied, fails only
 // where one is spread.
+// `__fits<string, __StringArrayType<T>>("")`: true of a T that is `string[]`
+type __StringArrayType<T> = [T] extends [string[]] ? ([string[]] extends [T] ? string : number) : number;
+
+// a copy of an array of strings, each string copied
+function __copyStrings(a: string[]): string[] {
+    const c: string[] = [];
+    for (const s of a) c.push(s);
+    return c;
+}
+
 function objectDictionaryAssign<T>(target: ObjectDictionary<T>, source: ObjectDictionary<T>) {
     for (const k in source) {
         target[k] = source[k];
@@ -4714,20 +4724,40 @@ function objectDictionaryAssign<T>(target: ObjectDictionary<T>, source: ObjectDi
 
 // `Object.values(d)` and `Object.entries(d)` of a dictionary: its values, or its [key, value] pairs, in the
 // order its entries were added (the compiler calls them). Functions of their own, as objectDictionaryAssign,
-// so that under -mm=own a dictionary of objects, which can't be copied out, fails only where one is used.
+// so that under -mm=own a dictionary of objects, which can't be copied out, fails only where one is used; a
+// dictionary of arrays (`Record<string, string[]>`) gives copies of them (@copies, TypeScriptCompiler#2026).
+@copies
 function objectDictionaryValues<T>(d: ObjectDictionary<T>): T[] {
     const r: T[] = [];
     for (const k in d) {
-        r.push(<T>d[k]);
+        // -mm=own: a value has one owner, the dictionary, so what is given is a copy: of an array of values by
+        // @copies, of an array of strings element by element (TypeScriptCompiler#2026)
+        if (__fits<string, __StringArrayType<T>>("")) {
+            r.push(<T>__copyStrings(<string[]>d[k]));
+        }
+
+        if (__fits<number, __StringArrayType<T>>(0)) {
+            let v = <T>d[k];
+            r.push(v);
+        }
     }
 
     return r;
 }
 
+@copies
 function objectDictionaryEntries<T>(d: ObjectDictionary<T>): [string, T][] {
     const r: [string, T][] = [];
     for (const k in d) {
-        r.push([k, <T>d[k]]);
+        // (as objectDictionaryValues)
+        if (__fits<string, __StringArrayType<T>>("")) {
+            r.push([k, <T>__copyStrings(<string[]>d[k])]);
+        }
+
+        if (__fits<number, __StringArrayType<T>>(0)) {
+            let v = <T>d[k];
+            r.push([k, v]);
+        }
     }
 
     return r;
@@ -4735,10 +4765,12 @@ function objectDictionaryEntries<T>(d: ObjectDictionary<T>): [string, T][] {
 
 // `Object.fromEntries(entries)`: a dictionary of the [key, value] pairs, in their order, a later value of a
 // key in place of an earlier one (the compiler calls it, T the pairs' value type). A key is its text.
+@copies
 function objectDictionaryFromEntries<T, E>(entries: E): ObjectDictionary<T> {
     const d = new ObjectDictionary<T>();
     for (const e of entries) {
-        d["" + e[0]] = <T>e[1];
+        let v = <T>e[1];
+        d["" + e[0]] = v;
     }
 
     return d;
