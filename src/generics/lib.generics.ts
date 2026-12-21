@@ -4721,8 +4721,10 @@ class ObjectDictionary<T = any> {
 type __StringArrayType<T> = [T] extends [string[]] ? ([string[]] extends [T] ? string : number) : number;
 
 // a copy of an array of strings, each string copied
-function __copyStrings(a: string[]): string[] {
-    const c: string[] = [];
+// (generic, as every function of this file: one made in each program, not a symbol of the library too, which a debug
+// link found twice)
+function __copyStrings<S = string>(a: S[]): S[] {
+    const c: S[] = [];
     for (const s of a) c.push(s);
     return c;
 }
