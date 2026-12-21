@@ -422,9 +422,15 @@ namespace __Array {
             }
 
             if (__is<V, T>(this[0])) {
-                let result = <V>this[0];
-                for (let i = 1; i in this; i++) result = func(result, this[i], i);
-                return result;
+                if (__MEMORY_MODEL__ == "own" && (typeof this[0] == "class" || typeof this[0] == "object")) {
+                    // -mm=own: an object the array owns can't be the accumulator, and it is not copied: the compiler
+                    // says so where no initial value is given (TypeScriptCompiler#2022); an `undefined` given comes here
+                    throw new TypeError("-mm=own: reduce of objects with no initial value");
+                } else {
+                    let result = <V>this[0];
+                    for (let i = 1; i in this; i++) result = func(result, this[i], i);
+                    return result;
+                }
             }
             else if (typeof this[0] == "number") {
                 // integers given to a function of numbers (`[1, 2].reduce(add)`, TypeScriptCompiler#1712)
@@ -458,9 +464,14 @@ namespace __Array {
             }
 
             if (__is<V, T>(this[0])) {
-                let result = <V>this[this.length - 1];
-                for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
-                return result;
+                if (__MEMORY_MODEL__ == "own" && (typeof this[0] == "class" || typeof this[0] == "object")) {
+                    // (as reduce's)
+                    throw new TypeError("-mm=own: reduceRight of objects with no initial value");
+                } else {
+                    let result = <V>this[this.length - 1];
+                    for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
+                    return result;
+                }
             }
             else if (typeof this[0] == "number") {
                 let result = <V><any>this[this.length - 1];
