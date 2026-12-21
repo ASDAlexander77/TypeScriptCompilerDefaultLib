@@ -727,8 +727,9 @@ namespace __Array {
         }
     }
 
-    // map, then flat: each element becomes the elements of the array `func` gives for it
-    @sharesElements
+    // map, then flat: each element becomes the elements of the array `func` gives for it. It shares those, V, not its
+    // own elements T (-mm=own: an array of arrays to numbers is no second owner of the arrays, TypeScriptCompiler#2083)
+    @sharesElements("V")
     function flatMap<T, V>(this: T[], func: (v: T, i: number, array: T[]) => V[]): V[] {
         const result: V[] = [];
         for (let i = 0; i < this.length; i++) {
@@ -1020,7 +1021,7 @@ class Array<T> {
         return this.data._with(index, value);
     }
 
-    @sharesElements
+    @sharesElements("V")
     public flatMap<V>(func: (v: T, i: number, array: T[]) => V[]): V[] {
         return this.data.flatMap<V>(func);
     }
