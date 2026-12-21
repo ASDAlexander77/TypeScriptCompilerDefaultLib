@@ -452,6 +452,8 @@ declare class String {
 
     constructor(value: string);
 
+    get length(): int;
+
     static fromCharCode(...codes: int[]): string;
 
     static fromCodePoint(...codePoints: int[]): string;
