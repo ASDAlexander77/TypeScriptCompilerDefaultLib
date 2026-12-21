@@ -4696,6 +4696,19 @@ export function clearInterval(id?: number): void {
     if (id !== undefined) __removeTimer(id);
 }
 
+// queueMicrotask(f) (TypeScriptCompiler#2038): f runs when the code running now is done - before every timer, as a
+// microtask does: a timer due at once, ahead of the others. (-mm=own: it runs at once, as a promise's callback does - a
+// timer would keep the callback, which an exported function only borrows)
+export function queueMicrotask(callback: () => void): void {
+    if (__MEMORY_MODEL__ == "own") {
+        callback();
+    } else {
+        __timerLastId++;
+        __timerOrder++;
+        __timers.push(new __Timer(__timerLastId, 0, -1, __timerOrder, callback));
+    }
+}
+
 // the timers' callbacks, each when it is due, until none waits
 @dllname("__run_timers")
 export function __run_timers(): void {
