@@ -2443,6 +2443,11 @@ export class String {
     public constructor(private value: string) {
     }
 
+    // the length of the string it holds, as the string's own (#168: it had none, "can't resolve property 'length'")
+    public get length(): int {
+        return this.value.length;
+    }
+
     // Strings are UTF-8, so each code is written as its UTF-8 bytes; a UTF-16 surrogate pair
     // (two codes) is one character of four bytes, as `String.fromCharCode(0xD83D, 0xDE00)` is one
     // character in JavaScript. A code is a UTF-16 unit: only its low 16 bits count. A string ends at
