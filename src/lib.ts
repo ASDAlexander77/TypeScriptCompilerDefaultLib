@@ -1441,7 +1441,6 @@ function regexpProblem(code: int): string {
         case 11: return "Nothing to repeat";
         case 12: return "Invalid group";
         case 100: return "Invalid property name";
-        case 101: return "A property escape in a negated character class is not supported";
     }
 
     return "Invalid group";

@@ -63,6 +63,8 @@ type __UndefinedType<V> = [V] extends [undefined] ? string : number;
 type __GivenUndefinedAccumulator<V, T> = [V] extends [NonNullable<V>] ? number : ([T] extends [NonNullable<T>] ? string : number);
 // `__fits<string, __JsonAsEmpty<T>>("")`: true of a Map, Set, WeakMap or WeakSet, written by JSON.stringify as {}
 type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
+// `__fits<string, __JsonHasFields<T>>("")`: true of a T that is not one of those, nor a union of them only
+type __JsonHasFields<T> = T extends { _jsonAsEmpty(): boolean } ? number : string;
 // what of a union JSON.stringify walks by its fields: its objects (T itself when it is one)
 type __ObjectMember<T> = T extends string | number | boolean | null | undefined | any[] ? never : T;
 type __ArrayMember<T> = T extends any[] ? string : number;
@@ -419,13 +421,13 @@ namespace __Array {
     // starts from a copy of it instead (@copies), when the elements are values, strings or arrays of values
     @copies
     // the callback is given the element's index too, as in JavaScript (`(acc, x, i) => ...`, GitHub #1144)
-    function reduce<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
+    function reduce<T, V = T>(this: T[], func: (v: V, t: T, i: number, array: T[]) => V, initial?: V): V {
         // an accumulator of `undefined` itself - a promise of nothing (`await xs.reduce(async (p, x) => { await p; ... },
         // Promise.resolve())`) - is one given: the function is called for every element, from the first (it was started
         // from the first element as if none had been given, TypeScriptCompiler#1949)
         if (__fits<string, __UndefinedType<V>>("")) {
             let given = <V>initial;
-            for (let i = 0; i in this; i++) given = func(given, this[i], i);
+            for (let i = 0; i in this; i++) given = func(given, this[i], i, this);
             return given;
         }
 
@@ -442,7 +444,7 @@ namespace __Array {
                     throw new TypeError("-mm=own: reduce of objects with no initial value");
                 } else {
                     let result = <V>this[0];
-                    for (let i = 1; i in this; i++) result = func(result, this[i], i);
+                    for (let i = 1; i in this; i++) result = func(result, this[i], i, this);
                     return result;
                 }
             }
@@ -452,7 +454,7 @@ namespace __Array {
                     if (typeof this[0] == "number") {
                         // integers given to a function of numbers (`[1, 2].reduce(add)`, TypeScriptCompiler#1712)
                         let result = <V><any>this[0];
-                        for (let i = 1; i in this; i++) result = func(result, this[i], i);
+                        for (let i = 1; i in this; i++) result = func(result, this[i], i, this);
                         return result;
                     }
                 }
@@ -462,12 +464,12 @@ namespace __Array {
             // undefined)` of strings): from it, as JavaScript starts from the value given (TypeScriptCompiler#1879; the
             // function returned nothing)
             let result = initial;
-            for (let i = 0; i in this; i++) result = func(<V>result, this[i], i);
+            for (let i = 0; i in this; i++) result = func(<V>result, this[i], i, this);
             return <V>result;
         }
         else {
             let result = initial;
-            for (let i = 0; i in this; i++) result = func(result, this[i], i);
+            for (let i = 0; i in this; i++) result = func(result, this[i], i, this);
             return result;
         }
     }
@@ -475,7 +477,7 @@ namespace __Array {
     // -mm=own: with no initial value the accumulator starts as an element, which has an owner: it
     // starts from a copy of it instead (@copies), when the elements are values, strings or arrays of values
     @copies
-    function reduceRight<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
+    function reduceRight<T, V = T>(this: T[], func: (v: V, t: T, i: number, array: T[]) => V, initial?: V): V {
         if (initial == undefined && !__fits<string, __GivenUndefinedAccumulator<V, T>>("")) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
@@ -488,7 +490,7 @@ namespace __Array {
                     throw new TypeError("-mm=own: reduceRight of objects with no initial value");
                 } else {
                     let result = <V>this[this.length - 1];
-                    for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
+                    for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i, this);
                     return result;
                 }
             }
@@ -496,7 +498,7 @@ namespace __Array {
                 if (__fits<string, __MayBeNumeric<V>>("")) {
                     if (typeof this[0] == "number") {
                         let result = <V><any>this[this.length - 1];
-                        for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
+                        for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i, this);
                         return result;
                     }
                 }
@@ -504,12 +506,12 @@ namespace __Array {
 
             // (as reduce)
             let result = initial;
-            for (let i = this.length - 1; i in this; i--) result = func(<V>result, this[i], i);
+            for (let i = this.length - 1; i in this; i--) result = func(<V>result, this[i], i, this);
             return <V>result;
         }
         else {
             let result = initial;
-            for (let i = this.length - 1; i in this; i--) result = func(result, this[i], i);
+            for (let i = this.length - 1; i in this; i--) result = func(result, this[i], i, this);
             return result;
         }
     }
@@ -3380,9 +3382,15 @@ namespace JSON {
     // as in JavaScript; a function or an undefined field is left out of an object, and is null in an array.
     function fieldsToValue<T, R = JsonValue>(value: T): R {
         // (a Map or a Set, one of several in an array: {}, TypeScriptCompiler#2231)
-        if (__fits<string, __JsonAsEmpty<T>>("")) {
-            return JsonValue.newObject();
-        } else if ("0" in value) {
+        if (__fits<string, __JsonHasFields<T>>("")) {
+            return writtenFieldsToValue(value);
+        }
+
+        return JsonValue.newObject();
+    }
+
+    function writtenFieldsToValue<T, R = JsonValue>(value: T): R {
+        if ("0" in value) {
             const result = JsonValue.newArray();
             for (const key in value) {
                 if (typeof value[key] == "function" || typeof value[key] == "null" || typeof value[key] == "undefined" || value[key] === undefined) {
