@@ -4825,22 +4825,23 @@ class ObjectDictionary<T = any> {
         }
 
         const i = this.index.get(key);
-        if (i === undefined) {
-            const at = this.addKey(key);
-            if (at < this._values.length) {
-                this._values.splice(at, 0, value);
-                return;
-            }
-
-            this._values.push(value);
-            return;
-        }
-
-        if (this._closed == 3) {
+        if (i !== undefined && this._closed == 3) {
             throw new TypeError("Cannot assign to read only property '" + key + "' of object");
         }
 
-        this._values[i] = value;
+        // (given away once: under -mm=own a value that may be undefined could not be moved at each of three places)
+        this.place(i === undefined ? this.addKey(key) : i, i === undefined, value);
+    }
+
+    // a value where its key is: a new one put in, or in place of the one there
+    private place(at: number, added: boolean, value: T) {
+        if (!added) {
+            this._values[at] = value;
+        } else if (at < this._values.length) {
+            this._values.splice(at, 0, value);
+        } else {
+            this._values.push(value);
+        }
     }
 
     private setUndefined(key: string) {
@@ -5394,6 +5395,15 @@ class FinalizationRegistry<H, T extends object> {
         this.entries.pop();
         return this.heldValues.pop();
     }
+}
+
+// What `using` gives back at the end of its block (TypeScriptCompiler#2386)
+interface Disposable {
+    [Symbol.dispose](): void;
+}
+
+interface AsyncDisposable {
+    [Symbol.asyncDispose](): Promise<void>;
 }
 
 // Resources disposed together, last added first, as in JavaScript: by `using stack = new

@@ -120,6 +120,7 @@ declare function GC_gcollect(): void;
 @nodrops declare function regexp_match_results_prefix_length(cm: Opaque): index;
 @nodrops declare function regexp_match_results_suffix_position(cm: Opaque): index;
 @nodrops declare function regexp_match_results_sub_match_str_length(cm: Opaque, subIndex: index): index;
+@nodrops declare function regexp_match_results_sub_match_matched(cm: Opaque, subIndex: index): int;
 @nodrops declare function regexp_match_results_sub_match_str_copy_to(cm: Opaque, subIndex: index, buffer: string, count: index);
 @nodrops declare function regexp_match_results_sub_match_position(cm: Opaque, subIndex: index): index;
 @nodrops declare function regexp_match_results_sub_match_length(cm: Opaque, subIndex: index): index;

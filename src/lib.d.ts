@@ -300,9 +300,9 @@ declare class MatchResults
 
     constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string, input?: string);
 
-    [index: number]: string;
+    [index: number]: string | undefined;
 
-    get(index: number): string;
+    get(index: number): string | undefined;
 
     get length(): index;
 
@@ -312,14 +312,14 @@ declare class MatchResults
 
     get indices(): MatchIndicesResults/* | undefined*/;    
 
-    get groups(): { [key: string]: string } | undefined;
+    get groups(): { [key: string]: string | undefined } | undefined;
 }
 
 @final
 @owned
 declare class RegExpMatchArray
 {
-    private items: string[];
+    private items: (string | undefined)[];
 
     index: number;
 
@@ -329,17 +329,17 @@ declare class RegExpMatchArray
 
     constructor(index: number, input: string, source?: string);
 
-    add(item: string): void;
+    add(item: string | undefined): void;
 
-    [index: number]: string;
+    [index: number]: string | undefined;
 
-    get(index: number): string;
+    get(index: number): string | undefined;
 
     get length(): index;
 
     toString(): string;
 
-    get groups(): { [key: string]: string } | undefined;
+    get groups(): { [key: string]: string | undefined } | undefined;
 }
 
 type RegExpExecArray = MatchResults;
@@ -423,6 +423,7 @@ declare namespace __String {
 
     function replace(this: string, pattern: string | RegExp, replacement: string): string;
     function __replaceWith(this: string, pattern: string | RegExp, all: boolean, f: (match: string, ...rest: string[]) => string): string;
+    function __replaceWithGroups(this: string, pattern: RegExp, all: boolean, f: (match: string, ...rest: (string | undefined)[]) => string): string;
 
     function replaceAll(this: string, pattern: string | RegExp, replacement: string): string;
     

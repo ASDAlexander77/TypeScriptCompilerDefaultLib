@@ -1338,9 +1338,12 @@ export class MatchResults
     constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "", public input = "") {
     }
 
-    [index: number]: string;
+    [index: number]: string | undefined;
 
-    get(index: number) {
+    // undefined for a group that took no part in the match, as in JavaScript (TypeScriptCompiler#2125)
+    get(index: number): string | undefined {
+        if (!regexp_match_results_sub_match_matched(this.match, index)) return undefined;
+
         const len = regexp_match_results_sub_match_str_length(this.match, index);
         let buffer = "".clone().resize(len);
         regexp_match_results_sub_match_str_copy_to(this.match, index, Ref(buffer[0]), len);
@@ -1370,15 +1373,15 @@ export class MatchResults
         return new MatchIndicesResults(this.match, this.lastIndex);
     }
 
-    // what the named groups of the pattern matched, by name; undefined when it has none. An unmatched group gives "", as
-    // by its number
-    get groups(): { [key: string]: string } | undefined {
+    // what the named groups of the pattern matched, by name; undefined when it has none. One that took no part in the match is
+    // undefined, as by its number
+    get groups(): { [key: string]: string | undefined } | undefined {
         const names: string[] = [];
         const numbers: int[] = [];
         namedGroupsOf(this.source, names, numbers);
         if (names.length == 0) return undefined;
 
-        const result: { [key: string]: string } = {};
+        const result: { [key: string]: string | undefined } = {};
         for (let i = 0; i < names.length; i++) {
             result[names[i]] = this.get(numbers[i]);
         }
@@ -1393,20 +1396,20 @@ export class MatchResults
 @final
 export class RegExpMatchArray
 {
-    private items: string[] = [];
+    private items: (string | undefined)[] = [];
 
     constructor(public index: number, public input: string, private source = "") {
     }
 
     // what is matched, put in by match and matchAll
-    add(item: string): void {
+    add(item: string | undefined): void {
         this.items.push(item);
     }
 
-    [index: number]: string;
+    [index: number]: string | undefined;
 
-    get(index: number) {
-        return index < this.items.length ? this.items[index] : "";
+    get(index: number): string | undefined {
+        return index < this.items.length ? this.items[index] : undefined;
     }
 
     get length() {
@@ -1417,21 +1420,21 @@ export class RegExpMatchArray
         let text = "";
         for (let i = 0; i < this.items.length; i++) {
             if (i > 0) text += ",";
-            text += this.items[i];
+            text += this.items[i] ?? "";
         }
 
         return text;
     }
 
-    // what the named groups of the pattern matched, by name; undefined when it has none. An unmatched group gives "", as
-    // by its number
-    get groups(): { [key: string]: string } | undefined {
+    // what the named groups of the pattern matched, by name; undefined when it has none. One that took no part in the match is
+    // undefined, as by its number
+    get groups(): { [key: string]: string | undefined } | undefined {
         const names: string[] = [];
         const numbers: int[] = [];
         namedGroupsOf(this.source, names, numbers);
         if (names.length == 0) return undefined;
 
-        const result: { [key: string]: string } = {};
+        const result: { [key: string]: string | undefined } = {};
         for (let i = 0; i < names.length; i++) {
             result[names[i]] = this.get(numbers[i]);
         }
@@ -1705,7 +1708,7 @@ export class RegExp
             const groups = new MatchResults(cmatch);
             for (let i = 1; i < groups.length; i++)
             {
-                result.push(groups.get(i));
+                result.push(groups.get(i) ?? "");
                 if (result.length == limit)
                 {
                     regexp_free(cmatch);
@@ -2027,7 +2030,7 @@ namespace __String {
             if (result == null)
                 break;
 
-            const matched = result[0];
+            const matched = result[0]!;
             results.add(matched);
             if (!skipEmptyMatch(this, expr, matched))
                 break;
@@ -2059,11 +2062,15 @@ namespace __String {
             // -mm=own: groups is read only to be yielded, so the yield moves it to the caller
             const groups: RegExpMatchArray = matchOf(result, this, expr);
             // typed: skipEmptyMatch is declared below, after the generator's state is laid out
-            const more: boolean = skipEmptyMatch(this, expr, result.get(0));
+            const more: boolean = skipEmptyResult(this, expr, result);
             yield groups;
             if (!more)
                 break;
         }
+    }
+
+    function skipEmptyResult(s: string, expr: RegExp, result: MatchResults): boolean {
+        return skipEmptyMatch(s, expr, result.get(0)!);
     }
 
     // A match holds the text searched and the pattern. Under -mm=own one that outlives them holds copies: there every
@@ -2253,11 +2260,11 @@ namespace __String {
                 if (result == null)
                     break;
 
-                const matched = result.get(0);
+                const matched = result.get(0)!;
                 const found = start + result.start;
                 const rest: string[] = [];
                 for (let i = 1; i < result.length; i++)
-                    rest.push(result.get(i));
+                    rest.push(result.get(i) ?? "");
 
                 rest.push(`${found}`);
                 rest.push(this + "");
@@ -2267,6 +2274,42 @@ namespace __String {
                 if (!pattern.global || !skipEmptyMatch(this, pattern, matched))
                     break;
             }
+        }
+
+        parts.push(this.substring(from));
+        return textOfParts(parts);
+    }
+
+    // ...and with the groups as they are, undefined for one that took no part in the match (TypeScriptCompiler#2372): the
+    // compiler calls it when f is written to take one that may be. `__replaceWith` gives "" for it
+    export function __replaceWithGroups(this: string, pattern: RegExp, all: boolean, f: (match: string, ...rest: (string | undefined)[]) => string): string {
+        const parts: string[] = [];
+        let from: index = 0;
+        if (all && !pattern.global)
+            throw new TypeError("replaceAll must be called with a global RegExp");
+
+        // the whole string is searched, as for a match with the "g" flag
+        pattern.lastIndex = 0;
+        while (true)
+        {
+            const start = pattern.global ? pattern.lastIndex : 0;
+            const result = pattern.exec(this);
+            if (result == null)
+                break;
+
+            const matched = result.get(0)!;
+            const found = start + result.start;
+            const rest: (string | undefined)[] = [];
+            for (let i = 1; i < result.length; i++)
+                rest.push(result.get(i));
+
+            rest.push(`${found}`);
+            rest.push(this + "");
+            parts.push(this.substring(from, found));
+            from = found + matched.length;
+            parts.push(f(matched + "", ...rest));
+            if (!pattern.global || !skipEmptyMatch(this, pattern, matched))
+                break;
         }
 
         parts.push(this.substring(from));

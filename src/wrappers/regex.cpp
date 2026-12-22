@@ -52,6 +52,14 @@ struct RegexMatch
         return static_cast<size_t>((matched ? captures[index].first : captures[0].second) - begin);
     }
 
+    // whether the group took part in the match: `(a)?` of `/(a)?x/` on "x" did not
+    bool matched(size_t index) const
+    {
+        if (!begin)
+            return index < results.size() && results[index].matched;
+        return index < captures.size() && captures[index].first;
+    }
+
     std::string text(size_t index) const
     {
         if (!begin)
@@ -89,6 +97,11 @@ extern "C" TSLANG_EXPORT void regexp_match_results_sub_match_str_copy_to(RegexMa
 extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_str_length(RegexMatch *cm, size_t subIndex)
 {
     return cm->text(subIndex).size();
+}
+
+extern "C" TSLANG_EXPORT int regexp_match_results_sub_match_matched(RegexMatch *cm, size_t subIndex)
+{
+    return cm->matched(subIndex) ? 1 : 0;
 }
 
 extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_position(RegexMatch *cm, size_t subIndex)
