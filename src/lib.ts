@@ -1441,7 +1441,6 @@ function regexpProblem(code: int): string {
         case 11: return "Nothing to repeat";
         case 12: return "Invalid group";
         case 100: return "Invalid property name";
-        case 101: return "A property escape in a negated character class is not supported";
     }
 
     return "Invalid group";
@@ -1677,7 +1676,7 @@ export class RegExp
             // an empty match where the piece starts splits nothing: look one further on
             if (end == p)
             {
-                q = start + 1;
+                q = pastCharacter(s, start);
                 continue;
             }
 
@@ -2089,7 +2088,7 @@ namespace __String {
     // false says to stop.
     function skipEmptyMatch(s: string, expr: RegExp, matched: string): boolean {
         if (matched.length == 0)
-            expr.lastIndex++;
+            expr.lastIndex = <int>pastCharacter(s, expr.lastIndex);
 
         if (expr.lastIndex > s.length)
         {
@@ -2660,6 +2659,15 @@ function isCasedCodePoint(c: int): boolean {
 }
 
 // the code point at byte i of UTF-8 text (-1 past the end), as caseMapped reads it
+// where the character after the one at `i` starts: a character past ASCII is several bytes (TypeScriptCompiler#2265)
+function pastCharacter(text: string, i: index): index {
+    let next: index = i + 1;
+    while (next < text.length && (<int>text[next] & 0xC0) == 0x80)
+        next++;
+
+    return next;
+}
+
 function codePointAtByte(text: string, i: int): int {
     const len: int = text.length;
     if (i >= len) return -1;
