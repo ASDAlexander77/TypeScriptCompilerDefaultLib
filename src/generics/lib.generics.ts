@@ -1,4 +1,6 @@
 type Record<K extends string | number | symbol, T> = { [P in K]: T; };
+type PropertyKey = string | number | symbol;
+type ArrayLike<T> = readonly T[];
 type Partial<T> = { [P in keyof T]?: T[P] | undefined; }
 // A class is kept as it is: mapped, it would become an object of its fields, a copy without its methods.
 // Nothing is lost - a class's fields are always there, and readonly is only checked when compiling.
@@ -65,6 +67,18 @@ type __GivenUndefinedAccumulator<V, T> = [V] extends [NonNullable<V>] ? number :
 type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
 // `__fits<string, __JsonHasFields<T>>("")`: true of a T that is not one of those, nor a union of them only
 type __JsonHasFields<T> = T extends { _jsonAsEmpty(): boolean } ? number : string;
+// `__fits<string, __JsonAsEmptyOrNot<T>>("")`: true of a union of one of those and of other types (TypeScriptCompiler#2266)
+type __JsonAsEmptyOrNot<T> = string extends __JsonAsEmpty<T> ? (number extends __JsonAsEmpty<T> ? string : number) : number;
+// `__fits<string, __KnownToJson<T>>("")`: true of a T that is neither such a union nor `any`
+type __KnownToJson<T> = string extends __JsonAsEmptyOrNot<T> ? number : __KnownType<T>;
+// `__fits<string, __TakesUndefined<T>>("")`: true of a T with undefined in it (TypeScriptCompiler#2276)
+type __TakesUndefined<T> = undefined extends T ? string : number;
+type __FunctionMark<T> = T extends (...args: any[]) => any ? string : number;
+// `__fits<string, __HoldsFunction<T>>("")`: true of a function, or of a union with one in it (TypeScriptCompiler#2283)
+type __HoldsFunction<T> = string extends __FunctionMark<T> ? string : number;
+type __TypeMark<T, W> = T extends W ? string : number;
+// `__fits<string, __HoldsType<T, W>>("")`: true of a W, or of a union with one in it
+type __HoldsType<T, W> = string extends __TypeMark<T, W> ? string : number;
 // what of a union JSON.stringify walks by its fields: its objects (T itself when it is one)
 type __ObjectMember<T> = T extends string | number | boolean | null | undefined | any[] ? never : T;
 type __ArrayMember<T> = T extends any[] ? string : number;
@@ -3237,11 +3251,12 @@ namespace JSON {
         if (__MEMORY_MODEL__ == "own") {
             return knownToValue(value);
         } else {
-            if (__fits<string, __KnownType<T>>("")) {
+            // (no else: the code of one is made even where the test is true for the type)
+            if (__fits<string, __KnownToJson<T>>("")) {
                 return knownToValue(value);
-            } else {
-                return anyToValue(<any>value);
             }
+
+            return anyToValue(<any>value);
         }
     }
 
@@ -3708,7 +3723,29 @@ function __elementText<T>(value: T): string {
             return "[object Object]";
         }
     } else {
-        return <string>value + "";
+        // (a union with a function, `Fn | [Fn, string]`: by what it holds, TypeScriptCompiler#2283. No else, as in
+        // JSON.toValue)
+        if (__fits<string, __HoldsFunction<T>>("")) {
+            if (__fits<string, __HoldsType<T, string>>("")) {
+                if (typeof value == "string") {
+                    return <string>value + "";
+                }
+            }
+
+            if (__fits<string, __HoldsType<T, number>>("")) {
+                if (typeof value == "number") {
+                    return <number>value + "";
+                }
+            }
+
+            return "[object Object]";
+        }
+
+        if (__fits<number, __HoldsFunction<T>>(0)) {
+            return <string>value + "";
+        }
+
+        return "";
     }
 }
 
@@ -4734,47 +4771,29 @@ class ObjectDictionary<T = any> {
         return this._values[i];
     }
 
-    // writing undefined deletes the entry
+    // writing undefined deletes the entry, unless T has undefined in it: then it is a value as any other
+    // (TypeScriptCompiler#2276)
     set(key: string, value: T | undefined) {
         if (value === undefined) {
-            this.delete(key);
+            if (__fits<string, __TakesUndefined<T>>("")) {
+                this.setUndefined(key);
+            }
+
+            if (__fits<number, __TakesUndefined<T>>(0)) {
+                this.delete(key);
+            }
+
             return;
         }
 
         const i = this.index.get(key);
         if (i === undefined) {
-            if (this._closed > 0) {
-                throw new TypeError("Cannot add property " + key + ", object is not extensible");
+            const at = this.addKey(key);
+            if (at < this._values.length) {
+                this._values.splice(at, 0, value);
+                return;
             }
 
-            // an array index ("0", "85") goes among the others, in ascending order, before every other key, as in
-            // JavaScript: `Object.fromEntries([[90, "a"], [85, "b"]])` is {"85":"b","90":"a"} (TypeScriptCompiler#1806)
-            const n = this.arrayIndexOf(key);
-            if (n >= 0) {
-                let at = 0;
-                while (at < this._keys.length) {
-                    const m = this.arrayIndexOf(this._keys[at]);
-                    if (m < 0 || m > n) {
-                        break;
-                    }
-
-                    at++;
-                }
-
-                if (at < this._keys.length) {
-                    this._keys.splice(at, 0, "" + key);
-                    this._values.splice(at, 0, value);
-                    for (let j = at; j < this._keys.length; j++) {
-                        this.index.set(this._keys[j], j);
-                    }
-
-                    return;
-                }
-            }
-
-            // a copy of the key: the caller's stays the caller's
-            this.index.set("" + key, this._values.length);
-            this._keys.push("" + key);
             this._values.push(value);
             return;
         }
@@ -4784,6 +4803,63 @@ class ObjectDictionary<T = any> {
         }
 
         this._values[i] = value;
+    }
+
+    private setUndefined(key: string) {
+        const i = this.index.get(key);
+        if (i === undefined) {
+            const at = this.addKey(key);
+            if (at < this._values.length) {
+                this._values.splice(at, 0, <T>undefined);
+                return;
+            }
+
+            this._values.push(<T>undefined);
+            return;
+        }
+
+        if (this._closed == 3) {
+            throw new TypeError("Cannot assign to read only property '" + key + "' of object");
+        }
+
+        this._values[i] = <T>undefined;
+    }
+
+    // adds a key that is not there yet; where its value goes among the values
+    private addKey(key: string): number {
+        if (this._closed > 0) {
+            throw new TypeError("Cannot add property " + key + ", object is not extensible");
+        }
+
+        // an array index ("0", "85") goes among the others, in ascending order, before every other key, as in
+        // JavaScript: `Object.fromEntries([[90, "a"], [85, "b"]])` is {"85":"b","90":"a"} (TypeScriptCompiler#1806)
+        const n = this.arrayIndexOf(key);
+        if (n >= 0) {
+            let at = 0;
+            while (at < this._keys.length) {
+                const m = this.arrayIndexOf(this._keys[at]);
+                if (m < 0 || m > n) {
+                    break;
+                }
+
+                at++;
+            }
+
+            if (at < this._keys.length) {
+                this._keys.splice(at, 0, "" + key);
+                for (let j = at; j < this._keys.length; j++) {
+                    this.index.set(this._keys[j], j);
+                }
+
+                return at;
+            }
+        }
+
+        // a copy of the key: the caller's stays the caller's
+        const last = this._keys.length;
+        this.index.set("" + key, last);
+        this._keys.push("" + key);
+        return last;
     }
 
     [key: string]: T | undefined;

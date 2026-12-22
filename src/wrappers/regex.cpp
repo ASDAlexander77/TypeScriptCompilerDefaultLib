@@ -643,9 +643,25 @@ static bool has_non_ascii(const std::string &text)
 // What of a pattern is not a match of single bytes, in place: `\p{...}` and `\P{...}` with the u (or v) flag, and a class
 // with one of them or a character past ASCII in it (`[é]`, `[\u0300-\u036f]`, `[^\u0000-\u007f]`, #2249), are the
 // alternation of the byte sequences of their code points; a character past ASCII that is repeated (`é+`) is a group.
-// `alternations` says that one was made
-static std::string with_code_points(const std::string &source, const char *flags, bool &alternations)
+// `alternations` says that one was made. `wide`: the text searched has characters past ASCII, so a `.`, a `[^...]`, `\D`, `\W`
+// and `\S` take a whole one, not its first byte (TypeScriptCompiler#2265)
+static std::string with_code_points(const std::string &source, const char *flags, bool wide, bool &alternations)
 {
+    static const std::string wide_character = "[\\xC0-\\xFF][\\x80-\\xBF]+";
+    // `bytes` takes a byte of what the pattern has before `next`, `ascii` one of ASCII only. Repeated with `*`, or with a greedy
+    // `+`, single bytes take the same text, and std::regex loops over them without recursion
+    const auto add_wide = [&](std::string &result, const std::string &bytes, const std::string &ascii, size_t next) {
+        const auto repeat = next < source.size() ? source[next] : '\0';
+        const auto lazy = next + 1 < source.size() && source[next + 1] == '?';
+        if (!wide || repeat == '*' || (repeat == '+' && !lazy))
+        {
+            result += bytes;
+            return;
+        }
+
+        result += "(?:" + ascii + "|" + wide_character + ")";
+        alternations = true;
+    };
     const auto unicode = has_unicode_flag(flags);
     std::string result;
     for (size_t i = 0; i < source.size(); i++)
@@ -683,8 +699,25 @@ static std::string with_code_points(const std::string &source, const char *flags
                 continue;
             }
 
-            result += source.substr(i, 2);
+            const auto kind = source[i + 1];
+            if (kind == 'D' || kind == 'W' || kind == 'S')
+            {
+                const auto opposite = kind == 'D' ? "d" : kind == 'W' ? "w" : "s";
+                add_wide(result, source.substr(i, 2), std::string("[^\\x80-\\xFF\\") + opposite + "]", i + 2);
+            }
+            else
+            {
+                result += source.substr(i, 2);
+            }
+
             i++;
+            continue;
+        }
+
+        if (c == '.')
+        {
+            const auto dotAll = std::strchr(flags, 's') != nullptr;
+            add_wide(result, ".", dotAll ? "[\\x00-\\x7F]" : "[^\\x80-\\xFF\\n\\r]", i + 1);
             continue;
         }
 
@@ -709,7 +742,11 @@ static std::string with_code_points(const std::string &source, const char *flags
             const auto members = source.substr(start, j - start);
             if (j >= source.size() || (!hasProperty && !has_non_ascii(members)))
             {
-                result += source.substr(i, j - i + 1);
+                const auto bytes = source.substr(i, j - i + 1);
+                if (negated && j < source.size() && !members.empty())
+                    add_wide(result, bytes, "[^\\x80-\\xFF" + std::string(members[0] == '-' ? "\\" : "") + members + "]", j + 1);
+                else
+                    result += bytes;
                 i = j;
                 continue;
             }
@@ -791,12 +828,12 @@ static std::shared_ptr<const std::regex> kept_regex(const std::string &source, s
 
 // the compiled pattern: one with property escapes kept (kept_regex), any other made for the call. A property std::regex
 // can't take throws property_error
-static std::shared_ptr<const std::regex> compile_regex(const char *expr, const char *flags)
+static std::shared_ptr<const std::regex> compile_regex(const char *expr, const char *flags, bool wide = false)
 {
     std::vector<std::string> names;
     std::string withoutNames = without_group_names(expr, names);
     auto isKept = false;
-    auto source = with_code_points(with_code_point_escapes(withoutNames, flags), flags, isKept);
+    auto source = with_code_points(with_code_point_escapes(withoutNames, flags), flags, wide, isKept);
     if (std::strchr(flags, 's'))
         source = with_dots_for_all(source);
     if (isKept)
@@ -849,11 +886,11 @@ static std::unique_ptr<LookbehindPattern> make_lookbehind(const char *expr, cons
 }
 
 // ...for a match: a property error as std::regex's
-static std::shared_ptr<const std::regex> make_regex(const char *expr, const char *flags)
+static std::shared_ptr<const std::regex> make_regex(const char *expr, const char *flags, const char *text)
 {
     try
     {
-        return compile_regex(expr, flags);
+        return compile_regex(expr, flags, has_non_ascii(text));
     }
     catch (property_error &)
     {
@@ -931,7 +968,7 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
         }
 
         std::cmatch cm;
-        auto pattern = make_regex(expr, flags);
+        auto pattern = make_regex(expr, flags, s);
         if (std::regex_search(s + position, cm, *pattern, get_match_flags_at(flags, position)))
         {
             return static_cast<int>(cm.prefix().length() + cm.length(0));
@@ -975,7 +1012,7 @@ extern "C" TSLANG_EXPORT RegexMatch *regexp_exec(const char *expr, const char *f
         }
 
         cm->begin = nullptr;
-        auto pattern = make_regex(expr, flags);
+        auto pattern = make_regex(expr, flags, s);
         if (std::regex_search(s + position, cm->results, *pattern, get_match_flags_at(flags, position)))
         {
             return cm;
@@ -1028,7 +1065,7 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
         }
 
         std::string text(s);
-        auto pattern = make_regex(expr, flags);
+        auto pattern = make_regex(expr, flags, s);
         return given_string(std::regex_replace(text, *pattern, replacement, get_match_flags(flags)));
     }
     catch (std::regex_error &e)
