@@ -1180,33 +1180,46 @@ export class RegExp
     }
 
     exec(s: string): MatchResults | null {
+        // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
+        const moves = this.global || this.sticky;
         // past the end there is nothing to search, and nothing to read: as in JavaScript the
         // match fails and lastIndex goes back to 0 (at 0 there is nothing to ask the length for)
-        if (this.lastIndex > 0 && this.lastIndex > s.length)
+        if (moves && this.lastIndex > 0 && this.lastIndex > s.length)
         {
             this.lastIndex = 0;
             return null;
         }
 
-        const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, this.match);
+        const lastIndex: index = moves ? this.lastIndex : 0;
+        const cmatch = regexp_exec(this.source, this.flags, s, lastIndex, this.match);
         if (!cmatch)
         {
-            if (this.global) 
+            if (moves)
                 this.lastIndex = 0;
 
             return null;
         }
 
-        const lastIndex = this.lastIndex;
-        if (this.global) 
-            this.lastIndex += regexp_match_results_suffix_position(cmatch);
-
         this.match = cmatch;
+
+        // a sticky one matches where lastIndex is, and nowhere after it (TypeScriptCompiler#2127)
+        if (this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
+        {
+            this.lastIndex = 0;
+            return null;
+        }
+
+        if (moves)
+            this.lastIndex = lastIndex + regexp_match_results_suffix_position(cmatch);
 
         return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source);
     }
 
     test(s: string) {
+        if (this.sticky) {
+            return this.testSticky(s);
+        }
+
         if (this.global) {
             // as in exec: past the end the match fails
             if (this.lastIndex > 0 && this.lastIndex > s.length)
@@ -1229,6 +1242,28 @@ export class RegExp
         return regexp_test(this.source, this.flags, s, 0) >= 0;
     }
 
+    // as exec: only a match that starts at lastIndex is one (TypeScriptCompiler#2127)
+    private testSticky(s: string): boolean {
+        if (this.lastIndex == 0 || this.lastIndex <= s.length)
+        {
+            const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, null);
+            if (cmatch)
+            {
+                const here = regexp_match_results_prefix_length(cmatch) == 0;
+                const end = regexp_match_results_suffix_position(cmatch);
+                regexp_free(cmatch);
+                if (here)
+                {
+                    this.lastIndex += end;
+                    return true;
+                }
+            }
+        }
+
+        this.lastIndex = 0;
+        return false;
+    }
+
     // Where the first match starts, or -1. It gave where the match ends, less one: right only for
     // a match of one character.
     search(s: string): int {
@@ -1238,7 +1273,8 @@ export class RegExp
 
         const start = regexp_match_results_prefix_length(cmatch);
         regexp_free(cmatch);
-        return <int>start;
+        // (a sticky one is looked for at the start alone)
+        return this.sticky && start != 0 ? -1 : <int>start;
     }    
 
     replace(s: string, replacement: string): string {
@@ -1246,13 +1282,30 @@ export class RegExp
         if (this.global)
             return this.replaceAll(s, replacement);
 
-        const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
+        // a sticky one replaces a match at lastIndex only (TypeScriptCompiler#2127)
+        const from: index = this.sticky ? this.lastIndex : 0;
+        if (from > 0 && from > s.length)
+        {
+            this.lastIndex = 0;
+            return s;
+        }
+
+        const cmatch = regexp_exec(this.source, this.flags, s, from, null);
+        if (cmatch && this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
+        {
+            regexp_free(cmatch);
+            this.lastIndex = 0;
+            return s;
+        }
+
         if (cmatch)
         {
             const r = regexp_match_results_format(cmatch, namedReplacementOf(this.source, replacement));
 
-            const index = regexp_match_results_prefix_length(cmatch);
-            const lastIndex = regexp_match_results_suffix_position(cmatch);
+            const index = from + regexp_match_results_prefix_length(cmatch);
+            const lastIndex = from + regexp_match_results_suffix_position(cmatch);
+            if (this.sticky)
+                this.lastIndex = lastIndex;
 
             // get formatted replacement: C's string, copied, then given back
             const len = (<string>r).length;
@@ -1267,6 +1320,9 @@ export class RegExp
         }
 
         // no match: the string is given back unchanged
+        if (this.sticky)
+            this.lastIndex = 0;
+
         return s;
     }
 
