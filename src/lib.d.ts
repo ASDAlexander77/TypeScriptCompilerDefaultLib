@@ -149,6 +149,10 @@ declare class BigInt {
     toString(): string;
 
     valueOf(): bigint;
+
+    static asIntN(bits: number, value: bigint): bigint;
+
+    static asUintN(bits: number, value: bigint): bigint;
 }
 
 @final
@@ -240,11 +244,11 @@ declare class Date {
 
     toJSON(): string;
 
-    toLocaleDateString(locale?: string): string; 
+    toLocaleDateString(locale?: string, options?: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string }): string;
 
-    toLocaleString(locale?: string, options?: { timeZone?: string }): string;
+    toLocaleString(locale?: string, options?: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string }): string;
 
-    toLocaleTimeString(locale?: string, options?: { timeZone?: string }): string;
+    toLocaleTimeString(locale?: string, options?: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string }): string;
 
     toString(): string;
 
@@ -368,6 +372,8 @@ declare class RegExp {
     split(s: string, limit?: int): string[];
 
     [Symbol.dispose](): void;
+
+    toString(): string;
 }
 
 @owned
@@ -949,6 +955,16 @@ declare namespace console {
     function warn(...data: string[]): void;
 
     function error(...data: string[]): void;
+
+    function info(...data: string[]): void;
+
+    function debug(...data: string[]): void;
+
+    function group(...data: string[]): void;
+
+    function groupCollapsed(...data: string[]): void;
+
+    function groupEnd(): void;
 }
 
 // Temporal's ISO 8601 part: see lib.ts. Each class lists its members in lib.ts's order: a program

@@ -481,12 +481,176 @@ export class BigInt {
     public valueOf() {
         return this.value;
     }    
+
+    // the lowest `bits` bits of a bigint, read as a signed number and as an unsigned one (TypeScriptCompiler#2149)
+    public static asIntN(bits: number, value: bigint): bigint {
+        if (bits <= 0) return 0n;
+        if (bits >= 64) return value;
+        const span = 1n << BigInt(bits);
+        const low = value & (span - 1n);
+        return low >= span >> 1n ? low - span : low;
+    }
+
+    // (a bigint has 64 bits: a negative one of 64 bits and more is a number it cannot hold, and stays as it is)
+    public static asUintN(bits: number, value: bigint): bigint {
+        if (bits <= 0) return 0n;
+        if (bits >= 64) return value;
+        return value & ((1n << BigInt(bits)) - 1n);
+    }
 }
 
 // A Date's time is whole milliseconds; one outside the range of JavaScript's dates is an invalid date, whose number is NaN
 // (TypeScriptCompiler#1748)
 function __isInvalidTime(time: time_t): boolean {
     return time < -8640000000000000 || time > 8640000000000000;
+}
+
+// What Date.toLocaleDateString, toLocaleTimeString and toLocaleString take of Intl.DateTimeFormat's options
+type __DateFormat = { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string };
+
+function __twoDigits(n: number): string {
+    return n < 10 ? "0" + n : "" + n;
+}
+
+// The locale a date is formatted for when none is given: the system's, by how it writes a date (the 22nd of November 2003)
+function __localeOfSystem(): string {
+    const text = time_format_locale(100, "%x", 1069502400000, "", true);
+    if (text.indexOf("2003") == 0) return "sv-SE";
+    if (text.indexOf("22") == 0) return text.indexOf(".") > 0 ? "de-DE" : text.indexOf("-") > 0 ? "nl-NL" : "en-GB";
+    return "en-US";
+}
+
+// A date's or a time's text for a locale, as Intl.DateTimeFormat's (TypeScriptCompiler#2152): `needs` is 1 for a date, 2 for a
+// time, 3 for both, where the options name no part. The orders and signs of the locales below are known, of another the
+// common ones; the names of months and days are English for `en`, else the system's for the locale.
+function __dateToLocale(time: time_t, locale: string, options: __DateFormat | undefined, needs: int): string {
+    const name = locale == undefined || locale == "" ? __localeOfSystem() : locale;
+    const lang = name.substring(0, 2);
+    const isUtc = options != undefined && options.timeZone == "UTC";
+    const tm = isUtc ? gmtime_tm(time) : localtime_tm(time);
+    const day: number = tm.tm_mday;
+    const month: number = tm.tm_mon + 1;
+    const year: number = tm.tm_year + 1900;
+
+    let weekday = options == undefined ? undefined : options.weekday;
+    let y = options == undefined ? undefined : options.year;
+    let m = options == undefined ? undefined : options.month;
+    let d = options == undefined ? undefined : options.day;
+    let h = options == undefined ? undefined : options.hour;
+    let min = options == undefined ? undefined : options.minute;
+    let s = options == undefined ? undefined : options.second;
+    const dateStyle = options == undefined ? undefined : options.dateStyle;
+    const timeStyle = options == undefined ? undefined : options.timeStyle;
+    const isUs = name == "en" || name == "en-US";
+    const isEnglish = lang == "en";
+    let padded = lang == "ru" || lang == "pt" || lang == "fr" || lang == "it" || lang == "sv" || name == "en-CA" || name == "en-GB" || name == "en-AU";
+
+    if (dateStyle != undefined) {
+        y = "numeric";
+        d = "numeric";
+        m = dateStyle == "short" ? "numeric" : dateStyle == "medium" ? "short" : "long";
+        if (dateStyle == "full") weekday = "long";
+        if (dateStyle == "short" && (isUs || lang == "de")) {
+            y = "2-digit";
+            if (lang == "de") padded = true;
+        }
+    }
+
+    if (timeStyle != undefined) {
+        h = "numeric";
+        min = "2-digit";
+        if (timeStyle != "short") s = "2-digit";
+    }
+
+    const anyDate = weekday != undefined || y != undefined || m != undefined || d != undefined;
+    const anyTime = h != undefined || min != undefined || s != undefined;
+    if (!anyDate && (needs == 1 || (needs == 3 && !anyTime))) {
+        y = "numeric";
+        m = "numeric";
+        d = "numeric";
+    }
+
+    // (a time with no part named: its seconds too, in two digits where the clock has 24 hours)
+    let wholeTime = false;
+    if (!anyTime && (needs == 2 || (needs == 3 && !anyDate))) {
+        h = "numeric";
+        min = "2-digit";
+        s = "2-digit";
+        wholeTime = true;
+    }
+
+    let text = "";
+    const named = m != undefined && (m == "long" || m == "short" || m == "narrow");
+    const dayText = d == undefined ? "" : d == "2-digit" || (!named && padded && m != undefined) ? __twoDigits(day) : "" + day;
+    const yearText = y == undefined ? "" : y == "2-digit" ? __twoDigits(year % 100) : "" + year;
+    if (named) {
+        let monthText = "";
+        if (isEnglish) {
+            const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+            monthText = months[<int>month - 1] + "";
+            if (m == "short") monthText = month == 9 && name != "en-US" && name != "en" ? "Sept" : monthText.substring(0, 3);
+            else if (m == "narrow") monthText = monthText.substring(0, 1);
+        } else {
+            monthText = time_format_locale(100, m == "long" ? "%B" : "%b", time, name, isUtc) + "";
+            // (German and French write a point after a name cut short)
+            if (m != "long" && (lang == "de" || lang == "fr") && monthText.indexOf(".") < 0 && monthText != time_format_locale(100, "%B", time, name, isUtc)) monthText += ".";
+        }
+
+        if (isUs) {
+            text = monthText + (dayText != "" ? " " + dayText : "") + (yearText != "" ? (dayText != "" ? ", " : " ") + yearText : "");
+        } else {
+            const of = lang == "es" || lang == "pt" ? " de " : lang == "de" ? ". " : " ";
+            text = (dayText != "" ? dayText + of : "") + monthText + (yearText != "" ? (of == " de " ? of : " ") + yearText : "");
+        }
+    } else {
+        const monthText = m == undefined ? "" : m == "2-digit" || (padded && d != undefined) ? __twoDigits(month) : "" + month;
+        const yearFirst = lang == "sv" || lang == "ja" || lang == "zh" || lang == "hu" || name == "en-CA";
+        const sign = lang == "de" || lang == "ru" || lang == "pl" || lang == "cs" || lang == "fi" || lang == "nb" || lang == "da" || lang == "tr" ? "."
+            : lang == "sv" || lang == "nl" || name == "en-CA" ? "-" : "/";
+        const parts = yearFirst ? [yearText, monthText, dayText] : isUs ? [monthText, dayText, yearText] : [dayText, monthText, yearText];
+        for (const part of parts) {
+            if (part != "") text += (text != "" ? sign : "") + part;
+        }
+
+        if (sign == "." && yearText == "" && dayText != "" && monthText != "" && lang == "de") text += ".";
+    }
+
+    if (weekday != undefined) {
+        let dayName = "";
+        if (isEnglish) {
+            const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+            dayName = days[tm.tm_wday] + "";
+            if (weekday != "long") dayName = dayName.substring(0, weekday == "narrow" ? 1 : 3);
+        } else {
+            dayName = time_format_locale(100, weekday == "long" ? "%A" : "%a", time, name, isUtc) + "";
+            if (weekday != "long" && (lang == "de" || lang == "fr") && dayName.indexOf(".") < 0) dayName += ".";
+        }
+
+        const noComma = lang == "fr" || lang == "it" || (name == "en-GB" && !named);
+        text = dayName + (text != "" ? (noComma ? " " : ", ") + text : "");
+    }
+
+    if (h == undefined && min == undefined && s == undefined) return text;
+
+    const given = options == undefined ? undefined : options.hour12;
+    const twelve = given == undefined ? isUs || name == "en-CA" || name == "en-AU" : given;
+    const hour: number = tm.tm_hour;
+    let clock = "";
+    if (h != undefined) {
+        const shown = twelve ? (hour % 12 == 0 ? 12 : hour % 12) : hour;
+        clock = h == "2-digit" || (!twelve && (wholeTime || timeStyle != undefined)) ? __twoDigits(shown) : "" + shown;
+    }
+
+    if (min != undefined) clock += (clock != "" ? ":" : "") + __twoDigits(tm.tm_min);
+    if (s != undefined) clock += (clock != "" ? ":" : "") + __twoDigits(tm.tm_sec);
+    if (twelve && h != undefined) {
+        clock += name == "en-CA" ? (hour < 12 ? " a.m." : " p.m.") : isEnglish && !isUs ? (hour < 12 ? " am" : " pm") : hour < 12 ? " AM" : " PM";
+    }
+
+    if (text == "") return clock;
+    const long = named && m == "long";
+    const between = isEnglish && long ? " at " : lang == "de" && long ? " um " : lang == "fr" || lang == "sv" || lang == "ja" ? " " : ", ";
+    return text + between + clock;
 }
 
 function __timeOf(time: number): time_t {
@@ -821,37 +985,29 @@ export class Date {
         return time_format(100, "%FT%T", this.timestamp, true) + ms;
     }
 
-    toLocaleDateString(locale = "") {
+    toLocaleDateString(locale = "", options?: __DateFormat) {
         if (__isInvalidTime(this.timestamp)) {
             return "Invalid Date" + "";
         }
 
-        return time_format_locale(100, "%#x", this.timestamp, locale, false);
+        return __dateToLocale(this.timestamp, locale, options, 1);
     }
 
-    toLocaleString(locale = "", options?: { timeZone?: string }) {
+    toLocaleString(locale = "", options?: __DateFormat) {
         if (__isInvalidTime(this.timestamp)) {
             return "Invalid Date" + "";
         }
 
-        if (options != undefined && options.timeZone == 'UTC') {
-            return time_format_locale(100, "%#c", this.timestamp, locale, true);
-        }
-        
-        return time_format_locale(100, "%#c", this.timestamp, locale, false);
-    }    
+        return __dateToLocale(this.timestamp, locale, options, 3);
+    }
 
-    toLocaleTimeString(locale = "", options?: { timeZone?: string }) {
+    toLocaleTimeString(locale = "", options?: __DateFormat) {
         if (__isInvalidTime(this.timestamp)) {
             return "Invalid Date" + "";
         }
 
-        if (options != undefined && options.timeZone == 'UTC') {
-            return time_format_locale(100, "%X", this.timestamp, locale, true);
-        }
-        
-        return time_format_locale(100, "%X", this.timestamp, locale, false);
-    }    
+        return __dateToLocale(this.timestamp, locale, options, 2);
+    }
 
     toString() {
         if (__isInvalidTime(this.timestamp)) {
@@ -1242,28 +1398,6 @@ export class RegExp
         return regexp_test(this.source, this.flags, s, 0) >= 0;
     }
 
-    // as exec: only a match that starts at lastIndex is one (TypeScriptCompiler#2127)
-    private testSticky(s: string): boolean {
-        if (this.lastIndex == 0 || this.lastIndex <= s.length)
-        {
-            const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, null);
-            if (cmatch)
-            {
-                const here = regexp_match_results_prefix_length(cmatch) == 0;
-                const end = regexp_match_results_suffix_position(cmatch);
-                regexp_free(cmatch);
-                if (here)
-                {
-                    this.lastIndex += end;
-                    return true;
-                }
-            }
-        }
-
-        this.lastIndex = 0;
-        return false;
-    }
-
     // Where the first match starts, or -1. It gave where the match ends, less one: right only for
     // a match of one character.
     search(s: string): int {
@@ -1421,6 +1555,34 @@ export class RegExp
         this.match = null;
         regexp_free(ptr);
     }    
+
+    // `/a+/gi` (TypeScriptCompiler#2140); a pattern of none is `/(?:)/`, and a line break in it is `\n`
+    toString(): string {
+        return "/" + (this.source == "" ? "(?:)" : this.source.replaceAll("\n", "\\n")) + "/" + this.flags;
+    }
+
+    // (after the members lib.d.ts declares: a program calls those by their place in the class's table)
+    // as exec: only a match that starts at lastIndex is one (TypeScriptCompiler#2127)
+    private testSticky(s: string): boolean {
+        if (this.lastIndex == 0 || this.lastIndex <= s.length)
+        {
+            const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, null);
+            if (cmatch)
+            {
+                const here = regexp_match_results_prefix_length(cmatch) == 0;
+                const end = regexp_match_results_suffix_position(cmatch);
+                regexp_free(cmatch);
+                if (here)
+                {
+                    this.lastIndex += end;
+                    return true;
+                }
+            }
+        }
+
+        this.lastIndex = 0;
+        return false;
+    }
 }
 
 namespace __String {
@@ -1428,7 +1590,6 @@ namespace __String {
     function clone(this: string, add = "", right = false): string {
         return right ? add + this : this + add; // to clone string
     }
-
     function resize(this: string, newSize: index): string {
         this.length = newSize + 1;
         this[newSize] = <char>0;
@@ -4843,6 +5004,9 @@ export function __run_timers(): void {
     }
 }
 
+// how many console.group are open
+let __consoleGroups: int = 0;
+
 export static class console {
     // The next line of stdin without its line break ("\n" or "\r\n"), or null at the end of input.
     // A last line with no line break is still a line. A member of console, not a global function:
@@ -4875,7 +5039,31 @@ export static class console {
         this.printData(2, data);
     }
 
+    public info(...data: string[]): void {
+        this.printData(1, data);
+    }
+
+    public debug(...data: string[]): void {
+        this.printData(1, data);
+    }
+
+    // What is printed after it, up to its groupEnd, is two columns to the right (TypeScriptCompiler#2148)
+    public group(...data: string[]): void {
+        if (data.length > 0) this.printData(1, data);
+        __consoleGroups++;
+    }
+
+    public groupCollapsed(...data: string[]): void {
+        if (data.length > 0) this.printData(1, data);
+        __consoleGroups++;
+    }
+
+    public groupEnd(): void {
+        if (__consoleGroups > 0) __consoleGroups--;
+    }
+
     private printData(fileNo: int, data: string[]): void {
+        if (__consoleGroups > 0) this.printGroupStart(fileNo);
         // the arguments the first one's placeholders take (`console.log("%s: %d", name, n)`)
         let next = 1;
         if (data.length > 1 && data[0] != null && data[0].indexOf("%") >= 0) {
@@ -4949,7 +5137,25 @@ export static class console {
 
         // stdio_write, not write: going through stdio keeps this in the same buffer
         // as print()/assert(), which lower to puts(). See src/wrappers/io.cpp.
-        stdio_write(fileNo, data, data.length);
+        if (__consoleGroups == 0 || data.indexOf("\n") < 0 || data == "\n") {
+            stdio_write(fileNo, data, data.length);
+            return;
+        }
+
+        // (each line of a text in a group starts where the group does)
+        let start = 0;
+        while (true) {
+            const end = data.indexOf("\n", start);
+            const line = end < 0 ? data.substring(start) : data.substring(start, end + 1);
+            stdio_write(fileNo, line, line.length);
+            if (end < 0) break;
+            this.printGroupStart(fileNo);
+            start = end + 1;
+        }
+    }
+
+    private printGroupStart(fileNo: int): void {
+        for (let i = 0; i < __consoleGroups; i++) stdio_write(fileNo, "  ", 2);
     }
 }
 
