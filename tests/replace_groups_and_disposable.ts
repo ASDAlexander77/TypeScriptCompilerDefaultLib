@@ -23,10 +23,12 @@ class Resource implements Disposable {
 function close(d: Disposable) {
     d[Symbol.dispose]();
 }
-close(new Resource("a"));
-{
+function main() {
+    const a = new Resource("a");
+    close(a);
     using b = new Resource("b");
     using c = new Resource("c");
 }
+main();
 assert(closed == "acb");
 print("ALL DONE");
