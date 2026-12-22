@@ -1076,12 +1076,14 @@ type TypedArrayTotal<T> = T extends s64 ? T : T extends u64 ? T : number;
 // seen through the other. The elements are held through a Shared handle, so under -mm=own each window
 // holds a count of them and none owns them alone. The length is fixed, as in JavaScript: there is no
 // push, pop, shift, unshift or splice. Not here: set(array, offset), which the indexer's set(index,
-// value) takes the name of, as a class cannot overload a method; `buffer`, as its elements are not
-// an ArrayBuffer's bytes (a DataView reads those). `from` takes an array, not any iterable.
+// value) takes the name of, as a class cannot overload a method. `from` takes an array, not any iterable.
 class TypedArray<T> {
     private store: Shared<T[]>;
     private first: int;
     private count: int;
+    // the buffer its elements are the bytes of, once it has one: given to the constructor, or asked for (`buffer`)
+    private backing: ArrayBuffer | null = null;
+    private overShared = false;
 
     constructor(data: T[] = []) {
         this.first = 0;
@@ -1152,6 +1154,8 @@ class TypedArray<T> {
             this.count = count;
             let held = buffer.__bytes();
             this.store = new Shared<T[]>(LoadReference(<Reference<T[]>>ReferenceOf(held)));
+            if (buffer instanceof ArrayBuffer) this.backing = buffer;
+            else this.overShared = true;
         }
     }
 
@@ -1225,6 +1229,30 @@ class TypedArray<T> {
     // where the window starts in the elements it shares, in bytes: 0 unless it is a subarray
     public get byteOffset(): int {
         return this.first * sizeof<T>();
+    }
+
+    // The buffer the elements are in, the same one each time and for every subarray (TypeScriptCompiler#2289). An array made
+    // of a length or of values keeps them as an array until it is asked for: they are put in a buffer then
+    public get buffer(): ArrayBuffer {
+        if (__MEMORY_MODEL__ == "own") {
+            // (the buffer owns its bytes alone)
+            throw new TypeError("the buffer of a typed array is not supported under -mm=own; use a DataView of an ArrayBuffer");
+        } else {
+            if (this.overShared) {
+                throw new TypeError("the buffer of a typed array over a SharedArrayBuffer is not supported");
+            }
+
+            const backing = this.backing;
+            if (backing != null) return backing;
+
+            const made = new ArrayBuffer(this.count * sizeof<T>());
+            const window = new TypedArray<T>(made);
+            for (let i = 0; i < this.count; i++) window[i] = this[i];
+            this.store = window.store;
+            this.first = 0;
+            this.backing = made;
+            return made;
+        }
     }
 
     // The element itself, for Atomics and for the reads and writes that hand the elements to C. Only
@@ -1510,6 +1538,12 @@ class TypedArray<T> {
         const from = this.__clamp(begin);
         const until = this.__clamp(end);
         const view = new TypedArray<T>(0);
+        if (__MEMORY_MODEL__ != "own") {
+            // (both have the one buffer: it is made before there are two)
+            if (this.overShared) view.overShared = true;
+            else view.backing = this.buffer;
+        }
+
         view.store = this.store;
         view.first = this.first + from;
         view.count = until > from ? until - from : 0;
@@ -1704,6 +1738,10 @@ class ConvertingTypedArray<S> {
 
     public get byteOffset(): int {
         return this.elements.byteOffset;
+    }
+
+    public get buffer(): ArrayBuffer {
+        return this.elements.buffer;
     }
 
     // one of the same kind around `elements`
