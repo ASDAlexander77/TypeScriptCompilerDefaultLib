@@ -73,6 +73,20 @@ function __fits<V extends T, T>(t: V): t is V {
     return true;
 }
 
+// reduce and reduceRight from a value the accumulator owns: the functions' own `initial?: V` is an optional, which
+// -mm=own could not prove who owns once the loop gives the accumulator another value (TypeScriptCompiler#2070)
+function __reduceFrom<T, V>(source: T[], func: (v: V, t: T, i: number) => V, initial: V): V {
+    let result = initial;
+    for (let i = 0; i in source; i++) result = func(result, source[i], i);
+    return result;
+}
+
+function __reduceRightFrom<T, V>(source: T[], func: (v: V, t: T, i: number) => V, initial: V): V {
+    let result = initial;
+    for (let i = source.length - 1; i in source; i--) result = func(result, source[i], i);
+    return result;
+}
+
 // What toSpliced gives, for T[] and Array<T> alike: a copy of `source` with `deleteCount` elements at
 // `start` replaced by `items`. A negative start counts from the end; both are clamped into range.
 // The items are moved in (their caller gives them up, as push's do); the rest are shared, as slice's.
@@ -419,7 +433,12 @@ namespace __Array {
             return given;
         }
 
-        if (initial == undefined && !__fits<string, __GivenUndefinedAccumulator<V, T>>("")) {
+        // (first, and out of the function: -mm=own then sees the value moved to the accumulator)
+        if (initial !== undefined) {
+            return __reduceFrom<T, V>(this, func, <V>initial);
+        }
+
+        if (!__fits<string, __GivenUndefinedAccumulator<V, T>>("")) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -451,22 +470,21 @@ namespace __Array {
             // an `undefined` given as the first value, of an accumulator that may be undefined (`xs.reduce<T | undefined>(f,
             // undefined)` of strings): from it, as JavaScript starts from the value given (TypeScriptCompiler#1879; the
             // function returned nothing)
-            let result = initial;
-            for (let i = 0; i in this; i++) result = func(<V>result, this[i], i);
-            return <V>result;
         }
-        else {
-            let result = initial;
-            for (let i = 0; i in this; i++) result = func(result, this[i], i);
-            return result;
-        }
+
+        return __reduceFrom<T, V>(this, func, <V>undefined);
     }
 
     // -mm=own: with no initial value the accumulator starts as an element, which has an owner: it
     // starts from a copy of it instead (@copies), when the elements are values, strings or arrays of values
     @copies
     function reduceRight<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
-        if (initial == undefined && !__fits<string, __GivenUndefinedAccumulator<V, T>>("")) {
+        // (first, and out of the function: -mm=own then sees the value moved to the accumulator)
+        if (initial !== undefined) {
+            return __reduceRightFrom<T, V>(this, func, <V>initial);
+        }
+
+        if (!__fits<string, __GivenUndefinedAccumulator<V, T>>("")) {
             if (this.length <= 0) {
                 // as in JavaScript: there is no first value to start from
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -493,15 +511,9 @@ namespace __Array {
             }
 
             // (as reduce)
-            let result = initial;
-            for (let i = this.length - 1; i in this; i--) result = func(<V>result, this[i], i);
-            return <V>result;
         }
-        else {
-            let result = initial;
-            for (let i = this.length - 1; i in this; i--) result = func(result, this[i], i);
-            return result;
-        }
+
+        return __reduceRightFrom<T, V>(this, func, <V>undefined);
     }
 
     function reverse<T>(this: T[]) {
