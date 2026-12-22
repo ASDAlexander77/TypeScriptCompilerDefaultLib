@@ -180,6 +180,101 @@ export function decodeURI(text: string): string {
     return uriDecode(text, ";/?:@&=+$,#");
 }
 
+// btoa(data): base64 of the characters of the text, each a byte: one above U+00FF is an InvalidCharacterError, as in
+// JavaScript. The text is UTF-8, so such a byte of 0x80 and more is two of it (TypeScriptCompiler#2219)
+export function btoa(data: string): string {
+    const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const len: int = data.length;
+    const out = "".clone().resize(<int>((len + 2) / 3) * 4);
+    let at: int = 0;
+    let bits: int = 0;
+    let count: int = 0;
+    let i: int = 0;
+    while (i < len) {
+        let code: int = data.charCodeAt(i) & 255;
+        i++;
+        if (code >= 0x80) {
+            if (code != 0xC2 && code != 0xC3 || i >= len) throw __invalidCharacter("Invalid character");
+            code = ((code & 3) << 6) | (data.charCodeAt(i) & 63);
+            i++;
+        }
+
+        bits = (bits << 8) | code;
+        count++;
+        if (count == 3) {
+            out[at] = digits[bits >> 18];
+            out[at + 1] = digits[(bits >> 12) & 63];
+            out[at + 2] = digits[(bits >> 6) & 63];
+            out[at + 3] = digits[bits & 63];
+            at += 4;
+            bits = 0;
+            count = 0;
+        }
+    }
+
+    if (count > 0) {
+        bits = bits << (count == 1 ? 16 : 8);
+        out[at] = digits[bits >> 18];
+        out[at + 1] = digits[(bits >> 12) & 63];
+        out[at + 2] = count == 2 ? digits[(bits >> 6) & 63] : '=';
+        out[at + 3] = '=';
+        at += 4;
+    }
+
+    return out.substring(0, at);
+}
+
+function __invalidCharacter(message: string): Error {
+    const error = new Error(message);
+    error.name = "InvalidCharacterError";
+    return error;
+}
+
+// atob(data): the text whose characters are the bytes base64 `data` says; spaces in it are left out, the `=` at its end may be
+// missing. (a string ends at its first zero byte: bytes after one are lost)
+export function atob(data: string): string {
+    const len: int = data.length;
+    const out = "".clone().resize(<int>(len / 4 + 1) * 6);
+    let at: int = 0;
+    let bits: int = 0;
+    let count: int = 0;
+    let digits: int = 0;
+    let padding: int = 0;
+    for (let i: int = 0; i < len; i++) {
+        const c: int = data.charCodeAt(i) & 255;
+        if (c == 32 || c == 9 || c == 10 || c == 12 || c == 13) continue;
+        if (c == 61 /* = */) {
+            padding++;
+            continue;
+        }
+
+        const value: int = c >= 65 && c <= 90 ? c - 65 : c >= 97 && c <= 122 ? c - 71 : c >= 48 && c <= 57 ? c + 4 : c == 43 ? 62 : c == 47 ? 63 : -1;
+        if (value < 0 || padding > 0) throw __invalidCharacter("The string to be decoded is not correctly encoded.");
+        digits++;
+        bits = (bits << 6) | value;
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            const code: int = (bits >> count) & 255;
+            bits = bits & ((1 << count) - 1);
+            if (code >= 0x80) {
+                out[at] = <char>(0xC0 | (code >> 6));
+                out[at + 1] = <char>(0x80 | (code & 63));
+                at += 2;
+            } else {
+                out[at] = <char>code;
+                at++;
+            }
+        }
+    }
+
+    if (digits % 4 == 1 || (padding > 0 && (padding > 2 || (digits + padding) % 4 != 0))) {
+        throw __invalidCharacter("The string to be decoded is not correctly encoded.");
+    }
+
+    return out.substring(0, at);
+}
+
 namespace __Boolean {
     export function toString(this: boolean) {
         return <string>this;

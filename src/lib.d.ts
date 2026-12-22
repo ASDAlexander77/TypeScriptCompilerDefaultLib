@@ -37,6 +37,12 @@ declare function decodeURIComponent(text: string): string;
 declare function decodeURI(text: string): string;
 
 @owned
+declare function btoa(data: string): string;
+
+@owned
+declare function atob(data: string): string;
+
+@owned
 declare namespace __Boolean {
     function toString(this: boolean): string;
 }
