@@ -211,7 +211,9 @@ namespace __Array {
             // under -mm=own the element is read into the state before the yield: a tuple made from
             // a borrow of it in the yield itself is not one own can follow yet
             const v = this[i];
-            yield [i, v];
+            // (the pair by its type: of an array of arrays, `[i, v]` is an array of numbers and arrays,
+            // TypeScriptCompiler#2224)
+            yield <[typeof i, T]>[i, v];
         }
     }
 
@@ -3377,7 +3379,10 @@ namespace JSON {
     // `value[key]` is that field with its own type. A tuple of unnamed fields ("0", "1", ...) is an array,
     // as in JavaScript; a function or an undefined field is left out of an object, and is null in an array.
     function fieldsToValue<T, R = JsonValue>(value: T): R {
-        if ("0" in value) {
+        // (a Map or a Set, one of several in an array: {}, TypeScriptCompiler#2231)
+        if (__fits<string, __JsonAsEmpty<T>>("")) {
+            return JsonValue.newObject();
+        } else if ("0" in value) {
             const result = JsonValue.newArray();
             for (const key in value) {
                 if (typeof value[key] == "function" || typeof value[key] == "null" || typeof value[key] == "undefined" || value[key] === undefined) {
