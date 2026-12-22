@@ -63,6 +63,14 @@ type __UndefinedType<V> = [V] extends [undefined] ? string : number;
 type __GivenUndefinedAccumulator<V, T> = [V] extends [NonNullable<V>] ? number : ([T] extends [NonNullable<T>] ? string : number);
 // `__fits<string, __JsonAsEmpty<T>>("")`: true of a Map, Set, WeakMap or WeakSet, written by JSON.stringify as {}
 type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
+// what of a union JSON.stringify walks by its fields: its objects (T itself when it is one)
+type __ObjectMember<T> = T extends string | number | boolean | null | undefined | any[] ? never : T;
+type __ArrayMember<T> = T extends any[] ? string : number;
+type __ObjectMemberMark<T> = T extends string | number | boolean | null | undefined | any[] ? number : string;
+// `__fits<string, __HoldsNoArray<T>>("")`: true of a T that is no array, nor a union with one in it
+type __HoldsNoArray<T> = string extends __ArrayMember<T> ? number : string;
+// ...true of a union of an array and an object
+type __HoldsArrayAndObject<T> = string extends __ArrayMember<T> ? (string extends __ObjectMemberMark<T> ? string : number) : number;
 // `__fits<string, __HasToJSON<T>>("")`: true of an object with a toJSON() of its own
 type __HasToJSON<T> = T extends { toJSON(): any } ? string : number;
 // `__fits<string, __MayBeNumeric<T>>("")`: true of a T that is a number or an integer, or a union with one in it - so
@@ -3186,7 +3194,9 @@ namespace JSON {
             if (given === null) {
                 return new JsonValue();
             } else if (value instanceof ObjectDictionary) {
-                return fieldsToValue(given);
+                // (of a union, `string | Record<string, number>`, its object: a union has no fields to walk,
+                // TypeScriptCompiler#2118)
+                return fieldsToValue(<__ObjectMember<T>>given);
             } else {
                 if (value instanceof JsonValue) {
                     // -mm=own: the value is only lent to JSON.stringify, and the result owns what it holds,
@@ -3263,7 +3273,17 @@ namespace JSON {
                     return toValue(value!.toJSON());
                 }
 
-                return fieldsToValue(value!);
+                // (a union of an array and an object has the object here, an array was taken above, TypeScriptCompiler#2118.
+                // No else: the code of one is made even where the test is true for the type)
+                if (__fits<string, __HoldsNoArray<T>>("")) {
+                    return fieldsToValue(value!);
+                }
+
+                if (__fits<string, __HoldsArrayAndObject<T>>("")) {
+                    return fieldsToValue(<__ObjectMember<T>>given);
+                }
+
+                return new JsonValue();
             }
         } else if (typeof value == "bigint") {
             throw new TypeError("JSON.stringify cannot serialize a BigInt");
