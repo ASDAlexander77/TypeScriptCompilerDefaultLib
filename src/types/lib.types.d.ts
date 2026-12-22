@@ -23,10 +23,14 @@ type IteratorResult<T, TReturn = any> = IterateResult<T>;
 
 interface Iterable<T> {
     next: () => IterateResult<T>;
+    // (as an Iterator's, above)
+    return?: (value?: T) => IterateResult<T>;
 }
 
 interface IterableIterator<T> {
     next: () => IterateResult<T>;
+    // (as an Iterator's, above)
+    return?: (value?: T) => IterateResult<T>;
 }
 
 interface Generator<T = unknown, TReturn = any, TNext = any> {
