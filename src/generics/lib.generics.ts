@@ -1097,6 +1097,46 @@ class TypedArray<T> {
         this.store = new Shared<T[]>(data);
     }
 
+    // A window onto a buffer's bytes, as in JavaScript: a write through either is seen through the other, and through a
+    // DataView of it (TypeScriptCompiler#2171). The store is the buffer's own array, read as elements of T: `first` and
+    // `count` are in elements, and nothing here asks that array for its length, which is in bytes
+    constructor(buffer: ArrayBuffer | SharedArrayBuffer, byteOffset = 0, length?: int) {
+        if (__MEMORY_MODEL__ == "own") {
+            // (the buffer owns its bytes alone)
+            throw new TypeError("a typed array over an ArrayBuffer is not supported under -mm=own; use a DataView");
+        } else {
+            const size = sizeof<T>();
+            const start = <int>byteOffset;
+            if (start < 0 || start % size != 0) {
+                throw new RangeError("start offset of a typed array should be a multiple of its element's size");
+            }
+
+            const bytes = buffer.byteLength;
+            let count: int = 0;
+            if (length === undefined) {
+                if (bytes % size != 0) {
+                    throw new RangeError("byte length of a typed array should be a multiple of its element's size");
+                }
+
+                if (start > bytes) {
+                    throw new RangeError("Start offset is outside the bounds of the buffer");
+                }
+
+                count = <int>((bytes - start) / size);
+            } else {
+                count = length;
+                if (count < 0 || start + count * size > bytes) {
+                    throw new RangeError("Invalid typed array length");
+                }
+            }
+
+            this.first = <int>(start / size);
+            this.count = count;
+            let held = buffer.__bytes();
+            this.store = new Shared<T[]>(LoadReference(<Reference<T[]>>ReferenceOf(held)));
+        }
+    }
+
     // Uint8Array.of(1, 2), Float64Array.from([1.5, 2.5], x => x * 2) (TypeScriptCompiler#1675)
     public static of(...values: T[]): TypedArray<T> {
         const result = new TypedArray<T>(values.length);
@@ -1137,6 +1177,19 @@ class TypedArray<T> {
         }
 
         __storeInside(this.store.value, this.first + index, value);
+    }
+
+    // `a.set(source, offset)`: the elements of an array or of another typed array, copied first, as the two may share
+    // their store. The compiler calls it so: `set` is the indexer's name here (TypeScriptCompiler#2172)
+    public __setFrom<A>(source: A, offset: int = 0) {
+        const count = source.length;
+        if (offset < 0 || count + offset > this.length) {
+            throw new RangeError("offset is out of bounds");
+        }
+
+        const data: T[] = [];
+        for (let i = 0; i < count; i++) data.push(<T>source[i]);
+        for (let i = 0; i < count; i++) this[i + offset] = data[i];
     }
 
     public get length() {
@@ -1582,6 +1635,19 @@ class ConvertingTypedArray<S> {
         this.elements = new TypedArray<S>(source.elements);
     }
 
+    public static of(...values: number[]): ConvertingTypedArray<S> {
+        return new ConvertingTypedArray<S>(values);
+    }
+
+    public static from<U>(source: U[], map?: (value: U, index: int) => number): ConvertingTypedArray<S> {
+        const result = new ConvertingTypedArray<S>(source.length);
+        for (let i = 0; i < source.length; i++) {
+            result.set(i, map ? map(source[i], i) : <number>source[i]);
+        }
+
+        return result;
+    }
+
     public [index: int]: number;
 
     // outside the window a read gives 0 and a write does nothing, as TypedArray's
@@ -1591,6 +1657,19 @@ class ConvertingTypedArray<S> {
 
     public set(index: int, value: number) {
         this.elements[index] = ConvertingTypedArray.encode<S>(value);
+    }
+
+    // `a.set(source, offset)`: the elements of an array or of another typed array, copied first, as the two may share
+    // their store. The compiler calls it so: `set` is the indexer's name here (TypeScriptCompiler#2172)
+    public __setFrom<A>(source: A, offset: int = 0) {
+        const count = source.length;
+        if (offset < 0 || count + offset > this.length) {
+            throw new RangeError("offset is out of bounds");
+        }
+
+        const data: number[] = [];
+        for (let i = 0; i < count; i++) data.push(<number>source[i]);
+        for (let i = 0; i < count; i++) this[i + offset] = data[i];
     }
 
     public get length() {
@@ -3196,7 +3275,7 @@ namespace JSON {
             } else if (value instanceof ObjectDictionary) {
                 // (of a union, `string | Record<string, number>`, its object: a union has no fields to walk,
                 // TypeScriptCompiler#2118)
-                return fieldsToValue(<__ObjectMember<T>>given);
+                return fieldsToValue(<__ObjectMember<T>>given!);
             } else {
                 if (value instanceof JsonValue) {
                     // -mm=own: the value is only lent to JSON.stringify, and the result owns what it holds,
@@ -3280,7 +3359,7 @@ namespace JSON {
                 }
 
                 if (__fits<string, __HoldsArrayAndObject<T>>("")) {
-                    return fieldsToValue(<__ObjectMember<T>>given);
+                    return fieldsToValue(<__ObjectMember<T>>given!);
                 }
 
                 return new JsonValue();
