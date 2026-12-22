@@ -26,5 +26,7 @@ const tag = (t: Tagged) => String(t);
 
 assert(text(new Person("a")) == "<a>", "an arrow");
 assert(twice(new Person("b")) == "<b><b>", "a function");
-assert(tag(new Tagged()) == "tag", "a toStringTag");
+// (`[object tag]`, as JavaScript has it, since TypeScriptCompiler#2294; the tag alone from an older compiler)
+const tagged = tag(new Tagged());
+assert(tagged == "[object tag]" || tagged == "tag", "a toStringTag");
 print("ALL DONE");
