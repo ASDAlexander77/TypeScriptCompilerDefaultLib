@@ -23,14 +23,10 @@ type IteratorResult<T, TReturn = any> = IterateResult<T>;
 
 interface Iterable<T> {
     next: () => IterateResult<T>;
-    // (as an Iterator's: a loop left early closes the generator it was given, TypeScriptCompiler#2355)
-    return?: (value?: T) => IterateResult<T>;
 }
 
 interface IterableIterator<T> {
     next: () => IterateResult<T>;
-    // (as an Iterator's: a loop left early closes the generator it was given, TypeScriptCompiler#2355)
-    return?: (value?: T) => IterateResult<T>;
 }
 
 interface Generator<T = unknown, TReturn = any, TNext = any> {
