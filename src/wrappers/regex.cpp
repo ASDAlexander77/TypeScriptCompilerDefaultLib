@@ -506,6 +506,35 @@ static std::string with_property_escapes(const std::string &source, const char *
     return result;
 }
 
+// of a pattern with the s flag: a `.` takes a line break too, which std::regex has no flag for (TypeScriptCompiler#2187)
+static std::string with_dots_for_all(const std::string &source)
+{
+    std::string result;
+    auto inClass = false;
+    for (size_t i = 0; i < source.size(); i++)
+    {
+        const auto c = source[i];
+        if (c == '\\' && i + 1 < source.size())
+        {
+            result += c;
+            result += source[++i];
+            continue;
+        }
+
+        if (c == '[')
+            inClass = true;
+        else if (c == ']')
+            inClass = false;
+
+        if (c == '.' && !inClass)
+            result += "[\\s\\S]";
+        else
+            result += c;
+    }
+
+    return result;
+}
+
 // A pattern with \p{...} or \P{...} is compiled once and kept for the program's life (TypeScriptCompiler#1986): its
 // classes are alternations of hundreds of UTF-8 sequences, and libc++ frees a pattern's states recursively, a frame a
 // state - that overflowed the 1 MB stack of an Emscripten debug link each time one was freed. Never freed, never
@@ -533,7 +562,10 @@ static std::shared_ptr<const std::regex> compile_regex(const char *expr, const c
     std::vector<std::string> names;
     std::string withoutNames = without_group_names(expr, names);
     auto source = with_property_escapes(withoutNames, flags);
-    if (source != withoutNames)
+    const auto isKept = source != withoutNames;
+    if (std::strchr(flags, 's'))
+        source = with_dots_for_all(source);
+    if (isKept)
     {
         return kept_regex(source, get_flags(flags));
     }
