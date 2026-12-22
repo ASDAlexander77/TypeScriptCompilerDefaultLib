@@ -1,4 +1,3 @@
-// not own: there a generator read through an Iterable is not closed by the loop, but by being released
 // A generator given as an Iterable is closed when the loop is left early (TypeScriptCompiler#2355)
 let log = "";
 

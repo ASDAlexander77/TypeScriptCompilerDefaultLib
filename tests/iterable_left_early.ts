@@ -1,3 +1,4 @@
+// not own: a Set can't be given as an Iterable there
 // A loop over an Iterable or an IterableIterator left early closes the generator it was given, as an Iterator's does
 // (TypeScriptCompiler#2106)
 let log = "";
