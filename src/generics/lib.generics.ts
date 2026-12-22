@@ -5397,6 +5397,15 @@ class FinalizationRegistry<H, T extends object> {
     }
 }
 
+// What `using` gives back at the end of its block (TypeScriptCompiler#2386)
+interface Disposable {
+    [Symbol.dispose](): void;
+}
+
+interface AsyncDisposable {
+    [Symbol.asyncDispose](): Promise<void>;
+}
+
 // Resources disposed together, last added first, as in JavaScript: by `using stack = new
 // DisposableStack()` at the end of the block, or by dispose(). A resource that throws does not stop
 // the rest; when more than one throws, dispose() throws a SuppressedError that holds the newest

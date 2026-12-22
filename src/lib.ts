@@ -2280,6 +2280,42 @@ namespace __String {
         return textOfParts(parts);
     }
 
+    // ...and with the groups as they are, undefined for one that took no part in the match (TypeScriptCompiler#2372): the
+    // compiler calls it when f is written to take one that may be. `__replaceWith` gives "" for it
+    export function __replaceWithGroups(this: string, pattern: RegExp, all: boolean, f: (match: string, ...rest: (string | undefined)[]) => string): string {
+        const parts: string[] = [];
+        let from: index = 0;
+        if (all && !pattern.global)
+            throw new TypeError("replaceAll must be called with a global RegExp");
+
+        // the whole string is searched, as for a match with the "g" flag
+        pattern.lastIndex = 0;
+        while (true)
+        {
+            const start = pattern.global ? pattern.lastIndex : 0;
+            const result = pattern.exec(this);
+            if (result == null)
+                break;
+
+            const matched = result.get(0)!;
+            const found = start + result.start;
+            const rest: (string | undefined)[] = [];
+            for (let i = 1; i < result.length; i++)
+                rest.push(result.get(i));
+
+            rest.push(`${found}`);
+            rest.push(this + "");
+            parts.push(this.substring(from, found));
+            from = found + matched.length;
+            parts.push(f(matched + "", ...rest));
+            if (!pattern.global || !skipEmptyMatch(this, pattern, matched))
+                break;
+        }
+
+        parts.push(this.substring(from));
+        return textOfParts(parts);
+    }
+
     export function replaceAll(this: string, pattern: string | RegExp, replacement: string): string {
         if (typeof pattern == "string") {
             if (pattern == "") {

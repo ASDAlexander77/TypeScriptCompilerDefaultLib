@@ -423,6 +423,7 @@ declare namespace __String {
 
     function replace(this: string, pattern: string | RegExp, replacement: string): string;
     function __replaceWith(this: string, pattern: string | RegExp, all: boolean, f: (match: string, ...rest: string[]) => string): string;
+    function __replaceWithGroups(this: string, pattern: RegExp, all: boolean, f: (match: string, ...rest: (string | undefined)[]) => string): string;
 
     function replaceAll(this: string, pattern: string | RegExp, replacement: string): string;
     

@@ -22,7 +22,7 @@ function main() {
     assert(behind[1] === undefined && behind[2] == "b", "in a lookbehind");
 
     assert("a,b;c".split(/(,)|;/).length == 5, "split");
-    assert("ab".replace(/(a)|(b)/g, (all, x, y) => "[" + x + y + "]") == "[a][b]", "replace");
+    assert("ab".replace(/(a)|(b)/g, (all, x, y) => "[" + (x ?? "") + (y ?? "") + "]") == "[a][b]", "replace");
 
     // a record whose values may be undefined holds one put in by a variable
     const record: { [name: string]: string | undefined } = {};
