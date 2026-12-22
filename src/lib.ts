@@ -318,11 +318,36 @@ namespace __Number {
         return fractionPart.length > 0 ? sign + integerPart + "." + fractionPart : sign + integerPart;
     }
 
+    // The sign en-US writes a currency by, before the number; one without its own is its code and a no-break space
+    function __currencySign(code: string): string {
+        switch (code) {
+            case "USD": return "$";
+            case "EUR": return "€";
+            case "GBP": return "£";
+            case "JPY": return "¥";
+            case "INR": return "₹";
+            case "CNY": return "CN¥";
+            case "KRW": return "₩";
+            case "VND": return "₫";
+            case "ILS": return "₪";
+            case "CAD": return "CA$";
+            case "AUD": return "A$";
+            case "NZD": return "NZ$";
+            case "HKD": return "HK$";
+            case "TWD": return "NT$";
+            case "MXN": return "MX$";
+            case "BRL": return "R$";
+        }
+
+        return code + "\u00A0";
+    }
+
     // As en-US writes it, whatever locale is asked (there is no locale data): groups of three digits by ",", at most
     // 3 fraction digits, `(1234567.891).toLocaleString()` is "1,234,567.891" (TypeScriptCompiler#1831). The options
     // useGrouping, minimumFractionDigits and maximumFractionDigits are applied; style "percent" multiplies by 100.
     export function toLocaleString(this: number, locales?: string | string[], options?: ToLocaleStringOptions) {
         let value: number = this;
+        let prefix = "";
         let suffix = "";
         let grouping = true;
         let minimum = 0;
@@ -332,17 +357,27 @@ namespace __Number {
                 value = value * 100;
                 suffix = "%";
                 maximum = 0;
+            } else if (options.style == "currency" && options.currency !== undefined) {
+                // (TypeScriptCompiler#1975)
+                const code = (<string>options.currency).toUpperCase();
+                prefix = __currencySign(code);
+                minimum = code == "JPY" || code == "KRW" || code == "VND" ? 0 : 2;
+                maximum = minimum;
             }
 
             if (options.useGrouping === false) grouping = false;
             if (options.minimumFractionDigits !== undefined) minimum = <number>options.minimumFractionDigits;
             if (options.maximumFractionDigits !== undefined) maximum = <number>options.maximumFractionDigits;
-            if (maximum < minimum) maximum = minimum;
+            if (maximum < minimum) {
+                // (one given below the style's own other one brings it along: a currency with `maximumFractionDigits: 0`)
+                if (options.minimumFractionDigits === undefined) minimum = maximum;
+                else maximum = minimum;
+            }
         }
 
         if (value != value) return "NaN";
-        if (value == Number.POSITIVE_INFINITY) return "∞" + suffix;
-        if (value == Number.NEGATIVE_INFINITY) return "-∞" + suffix;
+        if (value == Number.POSITIVE_INFINITY) return prefix + "∞" + suffix;
+        if (value == Number.NEGATIVE_INFINITY) return "-" + prefix + "∞" + suffix;
         const negative = value < 0 || (value == 0 && 1 / value < 0);
         const fixed = (negative ? -value : value).toFixed(maximum);
         const point = fixed.indexOf(".");
@@ -362,7 +397,7 @@ namespace __Number {
             grouped = integerPart;
         }
 
-        return (negative ? "-" : "") + grouped + (fractionPart.length > 0 ? "." + fractionPart : "") + suffix;
+        return (negative ? "-" : "") + prefix + grouped + (fractionPart.length > 0 ? "." + fractionPart : "") + suffix;
     }
 }
 
@@ -454,9 +489,15 @@ export class Number {
 namespace __BigInt {
     
     export function toLocaleString(this: bigint, locale = "") {
-        setlocale (LC_COLLATE, locale);        
-        const result = convertNumber(50, "%a", this);
-        setlocale (LC_COLLATE, "");        
+        // (in groups of three digits, as a number's; it was C's "%a" of its bits)
+        const digits = <string>this;
+        const first = digits.startsWith("-") ? 1 : 0;
+        let result = "";
+        for (let i = 0; i < digits.length; i++) {
+            if (i > first && (digits.length - i) % 3 == 0) result += ",";
+            result += digits.substring(i, i + 1);
+        }
+
         return result;
     }  
 
@@ -5181,6 +5222,55 @@ export static class console {
 
     private printGroupStart(fileNo: int): void {
         for (let i = 0; i < __consoleGroups; i++) stdio_write(fileNo, "  ", 2);
+    }
+}
+
+// Intl's formats of numbers and dates, by what the values format themselves by: a number's text is en-US's, there being no
+// data of the locales (TypeScriptCompiler#1975)
+export namespace Intl {
+    @final
+    @owned
+    export class NumberFormat {
+        private locale: string;
+        private options: ToLocaleStringOptions | undefined;
+
+        @keeps("locale", "options")
+        constructor(locale = "en-US", options?: ToLocaleStringOptions) {
+            this.locale = locale;
+            this.options = options;
+        }
+
+        public format(value: number): string {
+            return value.toLocaleString(this.locale, this.options);
+        }
+    }
+
+    @final
+    @owned
+    export class DateTimeFormat {
+        private locale: string;
+        private options: __DateFormat | undefined;
+
+        @keeps("locale", "options")
+        constructor(locale = "en-US", options?: __DateFormat) {
+            this.locale = locale;
+            this.options = options;
+        }
+
+        // a time alone, a date with a time, or a date, by the options given
+        public format(value: Date): string {
+            const options = this.options;
+            if (options) {
+                const time = options.hour !== undefined || options.minute !== undefined || options.second !== undefined
+                    || options.timeStyle !== undefined;
+                const date = options.weekday !== undefined || options.year !== undefined || options.month !== undefined
+                    || options.day !== undefined || options.dateStyle !== undefined;
+                if (time && !date) return value.toLocaleTimeString(this.locale, options);
+                if (time) return value.toLocaleString(this.locale, options);
+            }
+
+            return value.toLocaleDateString(this.locale, options);
+        }
     }
 }
 

@@ -967,6 +967,33 @@ declare namespace console {
     function groupEnd(): void;
 }
 
+// Intl's formats of numbers and dates: see lib.ts. Members in lib.ts's order, as Temporal's below
+declare namespace Intl {
+    @final
+    @owned
+    declare class NumberFormat {
+        private locale: string;
+        private options: ToLocaleStringOptions | undefined;
+
+        @keeps("locale", "options")
+        constructor(locale?: string, options?: ToLocaleStringOptions);
+
+        format(value: number): string;
+    }
+
+    @final
+    @owned
+    declare class DateTimeFormat {
+        private locale: string;
+        private options: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string } | undefined;
+
+        @keeps("locale", "options")
+        constructor(locale?: string, options?: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string });
+
+        format(value: Date): string;
+    }
+}
+
 // Temporal's ISO 8601 part: see lib.ts. Each class lists its members in lib.ts's order: a program
 // calls them by their place in the class's table. `declare` on each class too, not only on the
 // namespace: without it a program defines the class's ..new and ..instanceOf itself, and a debug link
