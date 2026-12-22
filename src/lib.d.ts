@@ -134,7 +134,7 @@ declare namespace __BigInt {
     
     function toLocaleString(this: bigint, locale?: string): string;
 
-    function toString(this: bigint): string;
+    function toString(this: bigint, radix?: int): string;
 }
 
 @final
@@ -146,7 +146,7 @@ declare class BigInt {
 
     toLocaleString(locale?: string): string;
 
-    toString(): string;
+    toString(radix?: int): string;
 
     valueOf(): bigint;
 

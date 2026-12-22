@@ -460,9 +460,31 @@ namespace __BigInt {
         return result;
     }  
 
-    export function toString(this: bigint) {
-        return <string>this;
-    }    
+    // in `radix` (2 to 36), as a number's (TypeScriptCompiler#2163)
+    export function toString(this: bigint, radix = 10) {
+        if (radix == 10) {
+            return <string>this;
+        }
+
+        if (radix < 2 || radix > 36) {
+            throw new RangeError("toString() radix must be between 2 and 36");
+        }
+
+        const digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+        const base = <bigint>radix;
+        const negative = this < 0n;
+        // (each digit is taken off the value as it is: the lowest bigint has no positive one)
+        let rest: bigint = this;
+        let result = "";
+        do {
+            const left = <int>(rest % base);
+            const digit = left < 0 ? -left : left;
+            result = digits.substring(digit, digit + 1) + result;
+            rest = rest / base;
+        } while (rest != 0n);
+
+        return negative ? "-" + result : result;
+    }
 }
 
 @final
@@ -474,8 +496,8 @@ export class BigInt {
         return this.value.toLocaleString(locale);
     }
 
-    public toString() {
-        return this.value.toString();
+    public toString(radix = 10) {
+        return this.value.toString(radix);
     }
 
     public valueOf() {
@@ -964,7 +986,7 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        return time_format(100, "%#x", this.timestamp, false);
+        return time_format(100, "%a %b %d %Y", this.timestamp, false);
     }
 
     toISOString() {
@@ -1014,7 +1036,7 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        return timestamp_to_string(26, this.timestamp);// + time_format(100, "%z", this.timestamp, false);
+        return time_format(100, "%a %b %d %Y ", this.timestamp, false) + this.toTimeString();
     }
 
     toTimeString() {
@@ -1022,8 +1044,11 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        // TODO: in linux %Z is not returning right value and crashes  "%T %Z"
-        return time_format(100, "%T", this.timestamp, false);
+        // `12:30:45 GMT+0100`. The zone's name JavaScript adds in parentheses is left out: %Z gives a wrong one on Linux
+        const behind = <int>this.getTimezoneOffset();
+        const minutes = behind < 0 ? -behind : behind;
+        const zone = convertInteger(50, "%02d", <int>(minutes / 60)) + convertInteger(50, "%02d", minutes % 60);
+        return time_format(100, "%H:%M:%S GMT", this.timestamp, false) + (behind > 0 ? "-" : "+") + zone;
     }   
 
     toUTCString() {
@@ -1031,7 +1056,7 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        return time_to_string(26, this.timestamp, true);// + time_format(100, "%z", this.timestamp, true);
+        return time_format(100, "%a, %d %b %Y %H:%M:%S GMT", this.timestamp, true);
     }
 
     valueOf() {
