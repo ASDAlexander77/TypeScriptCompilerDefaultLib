@@ -4957,7 +4957,8 @@ class ObjectDictionary<T = any> {
 // the types it is used with, so under -mm=own a dictionary of objects, which can't be copied, fails only
 // where one is spread.
 // `__fits<string, __StringArrayType<T>>("")`: true of a T that is `string[]`
-type __StringArrayType<T> = [T] extends [string[]] ? ([string[]] extends [T] ? string : number) : number;
+// (not of an `any`, which extends everything: its values were read as arrays of strings, TypeScriptCompiler#2337)
+type __StringArrayType<T> = [T] extends [string[]] ? ([string[]] extends [T] ? ([number] extends [T] ? number : string) : number) : number;
 
 // a copy of an array of strings, each string copied
 // (generic, as every function of this file: one made in each program, not a symbol of the library too, which a debug
