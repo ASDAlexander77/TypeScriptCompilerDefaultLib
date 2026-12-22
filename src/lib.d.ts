@@ -871,7 +871,10 @@ declare class URLSearchParams {
     private _values: string[];
     __version: int;
 
-    constructor(init?: string | [string, string][] | { [key: string]: string });
+    // a string, an array of pairs or an object of names and values: as a dictionary type here, every program made one
+    constructor(init?: any);
+
+    private addAll(given: any): void;
 
     get size(): number;
 

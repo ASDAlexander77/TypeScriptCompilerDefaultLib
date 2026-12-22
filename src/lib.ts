@@ -3872,7 +3872,8 @@ export class URLSearchParams {
     // (how many changes there were: a URL's query is written again after one)
     __version: int = 0;
 
-    constructor(init?: string | [string, string][] | { [key: string]: string }) {
+    // (`any`: with a dictionary type here, as lib.d.ts has it, every program made that dictionary)
+    constructor(init?: any) {
         this._names = [];
         this._values = [];
         if (typeof init == "string") {
@@ -3884,17 +3885,35 @@ export class URLSearchParams {
                 this._names.push(formDecode(sep < 0 ? part : part.substring(0, sep)));
                 this._values.push(sep < 0 ? "" : formDecode(part.substring(sep + 1)));
             }
-        } else if (Array.isArray(init)) {
-            for (const [k, v] of <[string, string][]>init) {
-                this._names.push(k + "");
-                this._values.push(v + "");
-            }
         } else if (init !== undefined) {
-            const given = <{ [key: string]: string }>init;
-            for (const k in given) {
-                this._names.push(k + "");
-                this._values.push(given[k] + "");
+            this.addAll(init);
+        }
+    }
+
+    private addAll(given: any): void {
+        if (__MEMORY_MODEL__ == "own") {
+            // an `any` is not read by its keys under -mm=own: pairs, rows of strings (`[["a", "b"]]` boxed is those) or a dictionary
+            if (Array.isArray(given)) {
+                let arePairs = true;
+                try {
+                    for (const [k, v] of <[string, string][]>given) this.append(k + "", v + "");
+                } catch (e) {
+                    arePairs = false;
+                }
+
+                if (!arePairs) {
+                    for (const row of <string[][]>given) this.append(row[0] + "", row[1] + "");
+                }
+            } else {
+                const named = <{ [key: string]: string }>given;
+                for (const k in named) this.append(k + "", named[k] + "");
             }
+        } else if (Array.isArray(given)) {
+            const pairs: any = given;
+            for (let i = 0; i < pairs.length; i++) this.append(pairs[i][0] + "", pairs[i][1] + "");
+        } else {
+            const named: any = given;
+            for (const k in named) this.append(k + "", named[k] + "");
         }
     }
 
