@@ -37,6 +37,12 @@ declare function decodeURIComponent(text: string): string;
 declare function decodeURI(text: string): string;
 
 @owned
+declare function btoa(data: string): string;
+
+@owned
+declare function atob(data: string): string;
+
+@owned
 declare namespace __Boolean {
     function toString(this: boolean): string;
 }
@@ -134,7 +140,7 @@ declare namespace __BigInt {
     
     function toLocaleString(this: bigint, locale?: string): string;
 
-    function toString(this: bigint): string;
+    function toString(this: bigint, radix?: int): string;
 }
 
 @final
@@ -146,9 +152,13 @@ declare class BigInt {
 
     toLocaleString(locale?: string): string;
 
-    toString(): string;
+    toString(radix?: int): string;
 
     valueOf(): bigint;
+
+    static asIntN(bits: number, value: bigint): bigint;
+
+    static asUintN(bits: number, value: bigint): bigint;
 }
 
 @final
@@ -240,11 +250,11 @@ declare class Date {
 
     toJSON(): string;
 
-    toLocaleDateString(locale?: string): string; 
+    toLocaleDateString(locale?: string, options?: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string }): string;
 
-    toLocaleString(locale?: string, options?: { timeZone?: string }): string;
+    toLocaleString(locale?: string, options?: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string }): string;
 
-    toLocaleTimeString(locale?: string, options?: { timeZone?: string }): string;
+    toLocaleTimeString(locale?: string, options?: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string }): string;
 
     toString(): string;
 
@@ -286,11 +296,13 @@ declare class MatchResults
 
     private source: string;
 
-    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string);
+    input: string;
 
-    [index: number]: string;
+    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string, input?: string);
 
-    get(index: number): string;
+    [index: number]: string | undefined;
+
+    get(index: number): string | undefined;
 
     get length(): index;
 
@@ -300,14 +312,14 @@ declare class MatchResults
 
     get indices(): MatchIndicesResults/* | undefined*/;    
 
-    get groups(): { [key: string]: string } | undefined;
+    get groups(): { [key: string]: string | undefined } | undefined;
 }
 
 @final
 @owned
 declare class RegExpMatchArray
 {
-    private items: string[];
+    private items: (string | undefined)[];
 
     index: number;
 
@@ -317,17 +329,17 @@ declare class RegExpMatchArray
 
     constructor(index: number, input: string, source?: string);
 
-    add(item: string): void;
+    add(item: string | undefined): void;
 
-    [index: number]: string;
+    [index: number]: string | undefined;
 
-    get(index: number): string;
+    get(index: number): string | undefined;
 
     get length(): index;
 
     toString(): string;
 
-    get groups(): { [key: string]: string } | undefined;
+    get groups(): { [key: string]: string | undefined } | undefined;
 }
 
 type RegExpExecArray = MatchResults;
@@ -351,7 +363,7 @@ declare class RegExp {
 
     source: string;
 
-    private flags: string;
+    flags: string;
 
     constructor(source: string, flags?: string);
 
@@ -368,6 +380,8 @@ declare class RegExp {
     split(s: string, limit?: int): string[];
 
     [Symbol.dispose](): void;
+
+    toString(): string;
 }
 
 @owned
@@ -409,6 +423,7 @@ declare namespace __String {
 
     function replace(this: string, pattern: string | RegExp, replacement: string): string;
     function __replaceWith(this: string, pattern: string | RegExp, all: boolean, f: (match: string, ...rest: string[]) => string): string;
+    function __replaceWithGroups(this: string, pattern: RegExp, all: boolean, f: (match: string, ...rest: (string | undefined)[]) => string): string;
 
     function replaceAll(this: string, pattern: string | RegExp, replacement: string): string;
     
@@ -858,6 +873,80 @@ declare class Headers {
 
 @final
 @owned
+declare class URLSearchParams {
+    private _names: string[];
+    private _values: string[];
+    __version: int;
+
+    // a string, an array of pairs or an object of names and values: as a dictionary type here, every program made one
+    constructor(init?: any);
+
+    private addAll(given: any): void;
+
+    get size(): number;
+
+    append(name: string, value: string): void;
+
+    delete(name: string, value?: string): void;
+
+    get(name: string): string | null;
+
+    getAll(name: string): string[];
+
+    has(name: string, value?: string): boolean;
+
+    set(name: string, value: string): void;
+
+    sort(): void;
+
+    forEach(callback: (value: string, name: string) => void): void;
+
+    keys(): Iterator<string>;
+
+    values(): Iterator<string>;
+
+    entries(): Iterator<[string, string]>;
+
+    [Symbol.iterator](): Iterator<[string, string]>;
+
+    toString(): string;
+}
+
+@final
+@owned
+declare class URL {
+    protocol: string;
+    username: string;
+    password: string;
+    hostname: string;
+    port: string;
+    pathname: string;
+    hash: string;
+    searchParams: URLSearchParams;
+
+    private query: string;
+    private queryVersion: int;
+    private hasHost: boolean;
+
+    constructor(url: string, base?: string);
+
+    static canParse(url: string, base?: string): boolean;
+
+    get host(): string;
+
+    get origin(): string;
+
+    get search(): string;
+
+    get href(): string;
+
+    toString(): string;
+
+    toJSON(): string;
+}
+
+@final
+@owned
 declare class Response {
     status: int;
     headers: Headers;
@@ -949,6 +1038,43 @@ declare namespace console {
     function warn(...data: string[]): void;
 
     function error(...data: string[]): void;
+
+    function info(...data: string[]): void;
+
+    function debug(...data: string[]): void;
+
+    function group(...data: string[]): void;
+
+    function groupCollapsed(...data: string[]): void;
+
+    function groupEnd(): void;
+}
+
+// Intl's formats of numbers and dates: see lib.ts. Members in lib.ts's order, as Temporal's below
+declare namespace Intl {
+    @final
+    @owned
+    declare class NumberFormat {
+        private locale: string;
+        private options: ToLocaleStringOptions | undefined;
+
+        @keeps("locale", "options")
+        constructor(locale?: string, options?: ToLocaleStringOptions);
+
+        format(value: number): string;
+    }
+
+    @final
+    @owned
+    declare class DateTimeFormat {
+        private locale: string;
+        private options: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string } | undefined;
+
+        @keeps("locale", "options")
+        constructor(locale?: string, options?: { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string });
+
+        format(value: Date): string;
+    }
 }
 
 // Temporal's ISO 8601 part: see lib.ts. Each class lists its members in lib.ts's order: a program

@@ -87,6 +87,21 @@ export function isFinite(val: number): boolean {
     return !isNaN(val) && val != Number.POSITIVE_INFINITY && val != Number.NEGATIVE_INFINITY;
 }
 
+// the parts one after another, made once at the length of them all
+function textOfParts(parts: string[]): string {
+    let count = 0;
+    for (const item of parts)
+        count += item.length;
+    const newString = "".clone().resize(count);
+    let index = 0;
+    for (const item of parts) {
+        boundedCopy(Ref(newString[index]), sizeof<char>() * (count - index), Ref(item[0]), sizeof<char>() * item.length);
+        index += item.length;
+    }
+
+    return newString;
+}
+
 // the bytes of the text, which are its UTF-8, each as %XX but letters, digits and those in `kept`
 function uriEncode(text: string, kept: string): string {
     const digits = "0123456789ABCDEF";
@@ -105,7 +120,7 @@ function uriEncode(text: string, kept: string): string {
     }
 
     parts.push(text.substring(start));
-    return parts.join();
+    return textOfParts(parts);
 }
 
 function hexDigit(text: string, at: int): int {
@@ -161,7 +176,7 @@ function uriDecode(text: string, kept: string): string {
     }
 
     parts.push(text.substring(start));
-    return parts.join();
+    return textOfParts(parts);
 }
 
 export function encodeURIComponent(text: string): string {
@@ -178,6 +193,101 @@ export function decodeURIComponent(text: string): string {
 
 export function decodeURI(text: string): string {
     return uriDecode(text, ";/?:@&=+$,#");
+}
+
+// btoa(data): base64 of the characters of the text, each a byte: one above U+00FF is an InvalidCharacterError, as in
+// JavaScript. The text is UTF-8, so such a byte of 0x80 and more is two of it (TypeScriptCompiler#2219)
+export function btoa(data: string): string {
+    const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const len: int = data.length;
+    const out = "".clone().resize(<int>((len + 2) / 3) * 4);
+    let at: int = 0;
+    let bits: int = 0;
+    let count: int = 0;
+    let i: int = 0;
+    while (i < len) {
+        let code: int = data.charCodeAt(i) & 255;
+        i++;
+        if (code >= 0x80) {
+            if (code != 0xC2 && code != 0xC3 || i >= len) throw __invalidCharacter("Invalid character");
+            code = ((code & 3) << 6) | (data.charCodeAt(i) & 63);
+            i++;
+        }
+
+        bits = (bits << 8) | code;
+        count++;
+        if (count == 3) {
+            out[at] = digits[bits >> 18];
+            out[at + 1] = digits[(bits >> 12) & 63];
+            out[at + 2] = digits[(bits >> 6) & 63];
+            out[at + 3] = digits[bits & 63];
+            at += 4;
+            bits = 0;
+            count = 0;
+        }
+    }
+
+    if (count > 0) {
+        bits = bits << (count == 1 ? 16 : 8);
+        out[at] = digits[bits >> 18];
+        out[at + 1] = digits[(bits >> 12) & 63];
+        out[at + 2] = count == 2 ? digits[(bits >> 6) & 63] : '=';
+        out[at + 3] = '=';
+        at += 4;
+    }
+
+    return out.substring(0, at);
+}
+
+function __invalidCharacter(message: string): Error {
+    const error = new Error(message);
+    error.name = "InvalidCharacterError";
+    return error;
+}
+
+// atob(data): the text whose characters are the bytes base64 `data` says; spaces in it are left out, the `=` at its end may be
+// missing. (a string ends at its first zero byte: bytes after one are lost)
+export function atob(data: string): string {
+    const len: int = data.length;
+    const out = "".clone().resize(<int>(len / 4 + 1) * 6);
+    let at: int = 0;
+    let bits: int = 0;
+    let count: int = 0;
+    let digits: int = 0;
+    let padding: int = 0;
+    for (let i: int = 0; i < len; i++) {
+        const c: int = data.charCodeAt(i) & 255;
+        if (c == 32 || c == 9 || c == 10 || c == 12 || c == 13) continue;
+        if (c == 61 /* = */) {
+            padding++;
+            continue;
+        }
+
+        const value: int = c >= 65 && c <= 90 ? c - 65 : c >= 97 && c <= 122 ? c - 71 : c >= 48 && c <= 57 ? c + 4 : c == 43 ? 62 : c == 47 ? 63 : -1;
+        if (value < 0 || padding > 0) throw __invalidCharacter("The string to be decoded is not correctly encoded.");
+        digits++;
+        bits = (bits << 6) | value;
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            const code: int = (bits >> count) & 255;
+            bits = bits & ((1 << count) - 1);
+            if (code >= 0x80) {
+                out[at] = <char>(0xC0 | (code >> 6));
+                out[at + 1] = <char>(0x80 | (code & 63));
+                at += 2;
+            } else {
+                out[at] = <char>code;
+                at++;
+            }
+        }
+    }
+
+    if (digits % 4 == 1 || (padding > 0 && (padding > 2 || (digits + padding) % 4 != 0))) {
+        throw __invalidCharacter("The string to be decoded is not correctly encoded.");
+    }
+
+    return out.substring(0, at);
 }
 
 namespace __Boolean {
@@ -318,11 +428,36 @@ namespace __Number {
         return fractionPart.length > 0 ? sign + integerPart + "." + fractionPart : sign + integerPart;
     }
 
+    // The sign en-US writes a currency by, before the number; one without its own is its code and a no-break space
+    function __currencySign(code: string): string {
+        switch (code) {
+            case "USD": return "$";
+            case "EUR": return "€";
+            case "GBP": return "£";
+            case "JPY": return "¥";
+            case "INR": return "₹";
+            case "CNY": return "CN¥";
+            case "KRW": return "₩";
+            case "VND": return "₫";
+            case "ILS": return "₪";
+            case "CAD": return "CA$";
+            case "AUD": return "A$";
+            case "NZD": return "NZ$";
+            case "HKD": return "HK$";
+            case "TWD": return "NT$";
+            case "MXN": return "MX$";
+            case "BRL": return "R$";
+        }
+
+        return code + "\u00A0";
+    }
+
     // As en-US writes it, whatever locale is asked (there is no locale data): groups of three digits by ",", at most
     // 3 fraction digits, `(1234567.891).toLocaleString()` is "1,234,567.891" (TypeScriptCompiler#1831). The options
     // useGrouping, minimumFractionDigits and maximumFractionDigits are applied; style "percent" multiplies by 100.
     export function toLocaleString(this: number, locales?: string | string[], options?: ToLocaleStringOptions) {
         let value: number = this;
+        let prefix = "";
         let suffix = "";
         let grouping = true;
         let minimum = 0;
@@ -332,17 +467,27 @@ namespace __Number {
                 value = value * 100;
                 suffix = "%";
                 maximum = 0;
+            } else if (options.style == "currency" && options.currency !== undefined) {
+                // (TypeScriptCompiler#1975)
+                const code = (<string>options.currency).toUpperCase();
+                prefix = __currencySign(code);
+                minimum = code == "JPY" || code == "KRW" || code == "VND" ? 0 : 2;
+                maximum = minimum;
             }
 
             if (options.useGrouping === false) grouping = false;
             if (options.minimumFractionDigits !== undefined) minimum = <number>options.minimumFractionDigits;
             if (options.maximumFractionDigits !== undefined) maximum = <number>options.maximumFractionDigits;
-            if (maximum < minimum) maximum = minimum;
+            if (maximum < minimum) {
+                // (one given below the style's own other one brings it along: a currency with `maximumFractionDigits: 0`)
+                if (options.minimumFractionDigits === undefined) minimum = maximum;
+                else maximum = minimum;
+            }
         }
 
         if (value != value) return "NaN";
-        if (value == Number.POSITIVE_INFINITY) return "∞" + suffix;
-        if (value == Number.NEGATIVE_INFINITY) return "-∞" + suffix;
+        if (value == Number.POSITIVE_INFINITY) return prefix + "∞" + suffix;
+        if (value == Number.NEGATIVE_INFINITY) return "-" + prefix + "∞" + suffix;
         const negative = value < 0 || (value == 0 && 1 / value < 0);
         const fixed = (negative ? -value : value).toFixed(maximum);
         const point = fixed.indexOf(".");
@@ -362,7 +507,7 @@ namespace __Number {
             grouped = integerPart;
         }
 
-        return (negative ? "-" : "") + grouped + (fractionPart.length > 0 ? "." + fractionPart : "") + suffix;
+        return (negative ? "-" : "") + prefix + grouped + (fractionPart.length > 0 ? "." + fractionPart : "") + suffix;
     }
 }
 
@@ -454,15 +599,43 @@ export class Number {
 namespace __BigInt {
     
     export function toLocaleString(this: bigint, locale = "") {
-        setlocale (LC_COLLATE, locale);        
-        const result = convertNumber(50, "%a", this);
-        setlocale (LC_COLLATE, "");        
+        // (in groups of three digits, as a number's; it was C's "%a" of its bits)
+        const digits = <string>this;
+        const first = digits.startsWith("-") ? 1 : 0;
+        let result = "";
+        for (let i = 0; i < digits.length; i++) {
+            if (i > first && (digits.length - i) % 3 == 0) result += ",";
+            result += digits.substring(i, i + 1);
+        }
+
         return result;
     }  
 
-    export function toString(this: bigint) {
-        return <string>this;
-    }    
+    // in `radix` (2 to 36), as a number's (TypeScriptCompiler#2163)
+    export function toString(this: bigint, radix = 10) {
+        if (radix == 10) {
+            return <string>this;
+        }
+
+        if (radix < 2 || radix > 36) {
+            throw new RangeError("toString() radix must be between 2 and 36");
+        }
+
+        const digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+        const base = <bigint>radix;
+        const negative = this < 0n;
+        // (each digit is taken off the value as it is: the lowest bigint has no positive one)
+        let rest: bigint = this;
+        let result = "";
+        do {
+            const left = <int>(rest % base);
+            const digit = left < 0 ? -left : left;
+            result = digits.substring(digit, digit + 1) + result;
+            rest = rest / base;
+        } while (rest != 0n);
+
+        return negative ? "-" + result : result;
+    }
 }
 
 @final
@@ -474,19 +647,183 @@ export class BigInt {
         return this.value.toLocaleString(locale);
     }
 
-    public toString() {
-        return this.value.toString();
+    public toString(radix = 10) {
+        return this.value.toString(radix);
     }
 
     public valueOf() {
         return this.value;
     }    
+
+    // the lowest `bits` bits of a bigint, read as a signed number and as an unsigned one (TypeScriptCompiler#2149)
+    public static asIntN(bits: number, value: bigint): bigint {
+        if (bits <= 0) return 0n;
+        if (bits >= 64) return value;
+        const span = 1n << BigInt(bits);
+        const low = value & (span - 1n);
+        return low >= span >> 1n ? low - span : low;
+    }
+
+    // (a bigint has 64 bits: a negative one of 64 bits and more is a number it cannot hold, and stays as it is)
+    public static asUintN(bits: number, value: bigint): bigint {
+        if (bits <= 0) return 0n;
+        if (bits >= 64) return value;
+        return value & ((1n << BigInt(bits)) - 1n);
+    }
 }
 
 // A Date's time is whole milliseconds; one outside the range of JavaScript's dates is an invalid date, whose number is NaN
 // (TypeScriptCompiler#1748)
 function __isInvalidTime(time: time_t): boolean {
     return time < -8640000000000000 || time > 8640000000000000;
+}
+
+// What Date.toLocaleDateString, toLocaleTimeString and toLocaleString take of Intl.DateTimeFormat's options
+type __DateFormat = { weekday?: string, year?: string, month?: string, day?: string, hour?: string, minute?: string, second?: string, hour12?: boolean, timeZone?: string, dateStyle?: string, timeStyle?: string };
+
+function __twoDigits(n: number): string {
+    return n < 10 ? "0" + n : "" + n;
+}
+
+// The locale a date is formatted for when none is given: the system's, by how it writes a date (the 22nd of November 2003)
+function __localeOfSystem(): string {
+    const text = time_format_locale(100, "%x", 1069502400000, "", true);
+    if (text.indexOf("2003") == 0) return "sv-SE";
+    if (text.indexOf("22") == 0) return text.indexOf(".") > 0 ? "de-DE" : text.indexOf("-") > 0 ? "nl-NL" : "en-GB";
+    return "en-US";
+}
+
+// A date's or a time's text for a locale, as Intl.DateTimeFormat's (TypeScriptCompiler#2152): `needs` is 1 for a date, 2 for a
+// time, 3 for both, where the options name no part. The orders and signs of the locales below are known, of another the
+// common ones; the names of months and days are English for `en`, else the system's for the locale.
+function __dateToLocale(time: time_t, locale: string, options: __DateFormat | undefined, needs: int): string {
+    const name = locale == undefined || locale == "" ? __localeOfSystem() : locale;
+    const lang = name.substring(0, 2);
+    const isUtc = options != undefined && options.timeZone == "UTC";
+    const tm = isUtc ? gmtime_tm(time) : localtime_tm(time);
+    const day: number = tm.tm_mday;
+    const month: number = tm.tm_mon + 1;
+    const year: number = tm.tm_year + 1900;
+
+    let weekday = options == undefined ? undefined : options.weekday;
+    let y = options == undefined ? undefined : options.year;
+    let m = options == undefined ? undefined : options.month;
+    let d = options == undefined ? undefined : options.day;
+    let h = options == undefined ? undefined : options.hour;
+    let min = options == undefined ? undefined : options.minute;
+    let s = options == undefined ? undefined : options.second;
+    const dateStyle = options == undefined ? undefined : options.dateStyle;
+    const timeStyle = options == undefined ? undefined : options.timeStyle;
+    const isUs = name == "en" || name == "en-US";
+    const isEnglish = lang == "en";
+    let padded = lang == "ru" || lang == "pt" || lang == "fr" || lang == "it" || lang == "sv" || name == "en-CA" || name == "en-GB" || name == "en-AU";
+
+    if (dateStyle != undefined) {
+        y = "numeric";
+        d = "numeric";
+        m = dateStyle == "short" ? "numeric" : dateStyle == "medium" ? "short" : "long";
+        if (dateStyle == "full") weekday = "long";
+        if (dateStyle == "short" && (isUs || lang == "de")) {
+            y = "2-digit";
+            if (lang == "de") padded = true;
+        }
+    }
+
+    if (timeStyle != undefined) {
+        h = "numeric";
+        min = "2-digit";
+        if (timeStyle != "short") s = "2-digit";
+    }
+
+    const anyDate = weekday != undefined || y != undefined || m != undefined || d != undefined;
+    const anyTime = h != undefined || min != undefined || s != undefined;
+    if (!anyDate && (needs == 1 || (needs == 3 && !anyTime))) {
+        y = "numeric";
+        m = "numeric";
+        d = "numeric";
+    }
+
+    // (a time with no part named: its seconds too, in two digits where the clock has 24 hours)
+    let wholeTime = false;
+    if (!anyTime && (needs == 2 || (needs == 3 && !anyDate))) {
+        h = "numeric";
+        min = "2-digit";
+        s = "2-digit";
+        wholeTime = true;
+    }
+
+    let text = "";
+    const named = m != undefined && (m == "long" || m == "short" || m == "narrow");
+    const dayText = d == undefined ? "" : d == "2-digit" || (!named && padded && m != undefined) ? __twoDigits(day) : "" + day;
+    const yearText = y == undefined ? "" : y == "2-digit" ? __twoDigits(year % 100) : "" + year;
+    if (named) {
+        let monthText = "";
+        if (isEnglish) {
+            const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+            monthText = months[<int>month - 1] + "";
+            if (m == "short") monthText = month == 9 && name != "en-US" && name != "en" ? "Sept" : monthText.substring(0, 3);
+            else if (m == "narrow") monthText = monthText.substring(0, 1);
+        } else {
+            monthText = time_format_locale(100, m == "long" ? "%B" : "%b", time, name, isUtc) + "";
+            // (German and French write a point after a name cut short)
+            if (m != "long" && (lang == "de" || lang == "fr") && monthText.indexOf(".") < 0 && monthText != time_format_locale(100, "%B", time, name, isUtc)) monthText += ".";
+        }
+
+        if (isUs) {
+            text = monthText + (dayText != "" ? " " + dayText : "") + (yearText != "" ? (dayText != "" ? ", " : " ") + yearText : "");
+        } else {
+            const of = lang == "es" || lang == "pt" ? " de " : lang == "de" ? ". " : " ";
+            text = (dayText != "" ? dayText + of : "") + monthText + (yearText != "" ? (of == " de " ? of : " ") + yearText : "");
+        }
+    } else {
+        const monthText = m == undefined ? "" : m == "2-digit" || (padded && d != undefined) ? __twoDigits(month) : "" + month;
+        const yearFirst = lang == "sv" || lang == "ja" || lang == "zh" || lang == "hu" || name == "en-CA";
+        const sign = lang == "de" || lang == "ru" || lang == "pl" || lang == "cs" || lang == "fi" || lang == "nb" || lang == "da" || lang == "tr" ? "."
+            : lang == "sv" || lang == "nl" || name == "en-CA" ? "-" : "/";
+        const parts = yearFirst ? [yearText, monthText, dayText] : isUs ? [monthText, dayText, yearText] : [dayText, monthText, yearText];
+        for (const part of parts) {
+            if (part != "") text += (text != "" ? sign : "") + part;
+        }
+
+        if (sign == "." && yearText == "" && dayText != "" && monthText != "" && lang == "de") text += ".";
+    }
+
+    if (weekday != undefined) {
+        let dayName = "";
+        if (isEnglish) {
+            const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+            dayName = days[tm.tm_wday] + "";
+            if (weekday != "long") dayName = dayName.substring(0, weekday == "narrow" ? 1 : 3);
+        } else {
+            dayName = time_format_locale(100, weekday == "long" ? "%A" : "%a", time, name, isUtc) + "";
+            if (weekday != "long" && (lang == "de" || lang == "fr") && dayName.indexOf(".") < 0) dayName += ".";
+        }
+
+        const noComma = lang == "fr" || lang == "it" || (name == "en-GB" && !named);
+        text = dayName + (text != "" ? (noComma ? " " : ", ") + text : "");
+    }
+
+    if (h == undefined && min == undefined && s == undefined) return text;
+
+    const given = options == undefined ? undefined : options.hour12;
+    const twelve = given == undefined ? isUs || name == "en-CA" || name == "en-AU" : given;
+    const hour: number = tm.tm_hour;
+    let clock = "";
+    if (h != undefined) {
+        const shown = twelve ? (hour % 12 == 0 ? 12 : hour % 12) : hour;
+        clock = h == "2-digit" || (!twelve && (wholeTime || timeStyle != undefined)) ? __twoDigits(shown) : "" + shown;
+    }
+
+    if (min != undefined) clock += (clock != "" ? ":" : "") + __twoDigits(tm.tm_min);
+    if (s != undefined) clock += (clock != "" ? ":" : "") + __twoDigits(tm.tm_sec);
+    if (twelve && h != undefined) {
+        clock += name == "en-CA" ? (hour < 12 ? " a.m." : " p.m.") : isEnglish && !isUs ? (hour < 12 ? " am" : " pm") : hour < 12 ? " AM" : " PM";
+    }
+
+    if (text == "") return clock;
+    const long = named && m == "long";
+    const between = isEnglish && long ? " at " : lang == "de" && long ? " um " : lang == "fr" || lang == "sv" || lang == "ja" ? " " : ", ";
+    return text + between + clock;
 }
 
 function __timeOf(time: number): time_t {
@@ -800,7 +1137,7 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        return time_format(100, "%#x", this.timestamp, false);
+        return time_format(100, "%a %b %d %Y", this.timestamp, false);
     }
 
     toISOString() {
@@ -821,44 +1158,36 @@ export class Date {
         return time_format(100, "%FT%T", this.timestamp, true) + ms;
     }
 
-    toLocaleDateString(locale = "") {
+    toLocaleDateString(locale = "", options?: __DateFormat) {
         if (__isInvalidTime(this.timestamp)) {
             return "Invalid Date" + "";
         }
 
-        return time_format_locale(100, "%#x", this.timestamp, locale, false);
+        return __dateToLocale(this.timestamp, locale, options, 1);
     }
 
-    toLocaleString(locale = "", options?: { timeZone?: string }) {
+    toLocaleString(locale = "", options?: __DateFormat) {
         if (__isInvalidTime(this.timestamp)) {
             return "Invalid Date" + "";
         }
 
-        if (options != undefined && options.timeZone == 'UTC') {
-            return time_format_locale(100, "%#c", this.timestamp, locale, true);
-        }
-        
-        return time_format_locale(100, "%#c", this.timestamp, locale, false);
-    }    
+        return __dateToLocale(this.timestamp, locale, options, 3);
+    }
 
-    toLocaleTimeString(locale = "", options?: { timeZone?: string }) {
+    toLocaleTimeString(locale = "", options?: __DateFormat) {
         if (__isInvalidTime(this.timestamp)) {
             return "Invalid Date" + "";
         }
 
-        if (options != undefined && options.timeZone == 'UTC') {
-            return time_format_locale(100, "%X", this.timestamp, locale, true);
-        }
-        
-        return time_format_locale(100, "%X", this.timestamp, locale, false);
-    }    
+        return __dateToLocale(this.timestamp, locale, options, 2);
+    }
 
     toString() {
         if (__isInvalidTime(this.timestamp)) {
             return "Invalid Date" + "";
         }
 
-        return timestamp_to_string(26, this.timestamp);// + time_format(100, "%z", this.timestamp, false);
+        return time_format(100, "%a %b %d %Y ", this.timestamp, false) + this.toTimeString();
     }
 
     toTimeString() {
@@ -866,8 +1195,11 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        // TODO: in linux %Z is not returning right value and crashes  "%T %Z"
-        return time_format(100, "%T", this.timestamp, false);
+        // `12:30:45 GMT+0100`. The zone's name JavaScript adds in parentheses is left out: %Z gives a wrong one on Linux
+        const behind = <int>this.getTimezoneOffset();
+        const minutes = behind < 0 ? -behind : behind;
+        const zone = convertInteger(50, "%02d", <int>(minutes / 60)) + convertInteger(50, "%02d", minutes % 60);
+        return time_format(100, "%H:%M:%S GMT", this.timestamp, false) + (behind > 0 ? "-" : "+") + zone;
     }   
 
     toUTCString() {
@@ -875,7 +1207,7 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        return time_to_string(26, this.timestamp, true);// + time_format(100, "%z", this.timestamp, true);
+        return time_format(100, "%a, %d %b %Y %H:%M:%S GMT", this.timestamp, true);
     }
 
     valueOf() {
@@ -1003,12 +1335,15 @@ function namedReplacementOf(source: string, replacement: string): string {
 @final
 export class MatchResults
 {
-    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "") {
+    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "", public input = "") {
     }
 
-    [index: number]: string;
+    [index: number]: string | undefined;
 
-    get(index: number) {
+    // undefined for a group that took no part in the match, as in JavaScript (TypeScriptCompiler#2125)
+    get(index: number): string | undefined {
+        if (!regexp_match_results_sub_match_matched(this.match, index)) return undefined;
+
         const len = regexp_match_results_sub_match_str_length(this.match, index);
         let buffer = "".clone().resize(len);
         regexp_match_results_sub_match_str_copy_to(this.match, index, Ref(buffer[0]), len);
@@ -1038,15 +1373,15 @@ export class MatchResults
         return new MatchIndicesResults(this.match, this.lastIndex);
     }
 
-    // what the named groups of the pattern matched, by name; undefined when it has none. An unmatched group gives "", as
-    // by its number
-    get groups(): { [key: string]: string } | undefined {
+    // what the named groups of the pattern matched, by name; undefined when it has none. One that took no part in the match is
+    // undefined, as by its number
+    get groups(): { [key: string]: string | undefined } | undefined {
         const names: string[] = [];
         const numbers: int[] = [];
         namedGroupsOf(this.source, names, numbers);
         if (names.length == 0) return undefined;
 
-        const result: { [key: string]: string } = {};
+        const result: { [key: string]: string | undefined } = {};
         for (let i = 0; i < names.length; i++) {
             result[names[i]] = this.get(numbers[i]);
         }
@@ -1061,20 +1396,20 @@ export class MatchResults
 @final
 export class RegExpMatchArray
 {
-    private items: string[] = [];
+    private items: (string | undefined)[] = [];
 
     constructor(public index: number, public input: string, private source = "") {
     }
 
     // what is matched, put in by match and matchAll
-    add(item: string): void {
+    add(item: string | undefined): void {
         this.items.push(item);
     }
 
-    [index: number]: string;
+    [index: number]: string | undefined;
 
-    get(index: number) {
-        return index < this.items.length ? this.items[index] : "";
+    get(index: number): string | undefined {
+        return index < this.items.length ? this.items[index] : undefined;
     }
 
     get length() {
@@ -1085,21 +1420,21 @@ export class RegExpMatchArray
         let text = "";
         for (let i = 0; i < this.items.length; i++) {
             if (i > 0) text += ",";
-            text += this.items[i];
+            text += this.items[i] ?? "";
         }
 
         return text;
     }
 
-    // what the named groups of the pattern matched, by name; undefined when it has none. An unmatched group gives "", as
-    // by its number
-    get groups(): { [key: string]: string } | undefined {
+    // what the named groups of the pattern matched, by name; undefined when it has none. One that took no part in the match is
+    // undefined, as by its number
+    get groups(): { [key: string]: string | undefined } | undefined {
         const names: string[] = [];
         const numbers: int[] = [];
         namedGroupsOf(this.source, names, numbers);
         if (names.length == 0) return undefined;
 
-        const result: { [key: string]: string } = {};
+        const result: { [key: string]: string | undefined } = {};
         for (let i = 0; i < names.length; i++) {
             result[names[i]] = this.get(numbers[i]);
         }
@@ -1124,7 +1459,6 @@ function regexpProblem(code: int): string {
         case 11: return "Nothing to repeat";
         case 12: return "Invalid group";
         case 100: return "Invalid property name";
-        case 101: return "A property escape in a negated character class is not supported";
     }
 
     return "Invalid group";
@@ -1146,7 +1480,7 @@ export class RegExp
 
     private match: Opaque | null = null;
 
-    constructor(public source: string, private flags = "") {
+    constructor(public source: string, public flags = "") {
         // TODO: finish flags - g, if it is provided it should change lastIndex
         // for now all regex changes lastIndex;
         for (const c of flags)
@@ -1180,33 +1514,46 @@ export class RegExp
     }
 
     exec(s: string): MatchResults | null {
+        // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
+        const moves = this.global || this.sticky;
         // past the end there is nothing to search, and nothing to read: as in JavaScript the
         // match fails and lastIndex goes back to 0 (at 0 there is nothing to ask the length for)
-        if (this.lastIndex > 0 && this.lastIndex > s.length)
+        if (moves && this.lastIndex > 0 && this.lastIndex > s.length)
         {
             this.lastIndex = 0;
             return null;
         }
 
-        const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, this.match);
+        const lastIndex: index = moves ? this.lastIndex : 0;
+        const cmatch = regexp_exec(this.source, this.flags, s, lastIndex, this.match);
         if (!cmatch)
         {
-            if (this.global) 
+            if (moves)
                 this.lastIndex = 0;
 
             return null;
         }
 
-        const lastIndex = this.lastIndex;
-        if (this.global) 
-            this.lastIndex += regexp_match_results_suffix_position(cmatch);
-
         this.match = cmatch;
 
-        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source);
+        // a sticky one matches where lastIndex is, and nowhere after it (TypeScriptCompiler#2127)
+        if (this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
+        {
+            this.lastIndex = 0;
+            return null;
+        }
+
+        if (moves)
+            this.lastIndex = lastIndex + regexp_match_results_suffix_position(cmatch);
+
+        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
     }
 
     test(s: string) {
+        if (this.sticky) {
+            return this.testSticky(s);
+        }
+
         if (this.global) {
             // as in exec: past the end the match fails
             if (this.lastIndex > 0 && this.lastIndex > s.length)
@@ -1238,7 +1585,8 @@ export class RegExp
 
         const start = regexp_match_results_prefix_length(cmatch);
         regexp_free(cmatch);
-        return <int>start;
+        // (a sticky one is looked for at the start alone)
+        return this.sticky && start != 0 ? -1 : <int>start;
     }    
 
     replace(s: string, replacement: string): string {
@@ -1246,13 +1594,30 @@ export class RegExp
         if (this.global)
             return this.replaceAll(s, replacement);
 
-        const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
+        // a sticky one replaces a match at lastIndex only (TypeScriptCompiler#2127)
+        const from: index = this.sticky ? this.lastIndex : 0;
+        if (from > 0 && from > s.length)
+        {
+            this.lastIndex = 0;
+            return s;
+        }
+
+        const cmatch = regexp_exec(this.source, this.flags, s, from, null);
+        if (cmatch && this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
+        {
+            regexp_free(cmatch);
+            this.lastIndex = 0;
+            return s;
+        }
+
         if (cmatch)
         {
             const r = regexp_match_results_format(cmatch, namedReplacementOf(this.source, replacement));
 
-            const index = regexp_match_results_prefix_length(cmatch);
-            const lastIndex = regexp_match_results_suffix_position(cmatch);
+            const index = from + regexp_match_results_prefix_length(cmatch);
+            const lastIndex = from + regexp_match_results_suffix_position(cmatch);
+            if (this.sticky)
+                this.lastIndex = lastIndex;
 
             // get formatted replacement: C's string, copied, then given back
             const len = (<string>r).length;
@@ -1267,6 +1632,9 @@ export class RegExp
         }
 
         // no match: the string is given back unchanged
+        if (this.sticky)
+            this.lastIndex = 0;
+
         return s;
     }
 
@@ -1326,7 +1694,7 @@ export class RegExp
             // an empty match where the piece starts splits nothing: look one further on
             if (end == p)
             {
-                q = start + 1;
+                q = pastCharacter(s, start);
                 continue;
             }
 
@@ -1340,7 +1708,7 @@ export class RegExp
             const groups = new MatchResults(cmatch);
             for (let i = 1; i < groups.length; i++)
             {
-                result.push(groups.get(i));
+                result.push(groups.get(i) ?? "");
                 if (result.length == limit)
                 {
                     regexp_free(cmatch);
@@ -1365,6 +1733,34 @@ export class RegExp
         this.match = null;
         regexp_free(ptr);
     }    
+
+    // `/a+/gi` (TypeScriptCompiler#2140); a pattern of none is `/(?:)/`, and a line break in it is `\n`
+    toString(): string {
+        return "/" + (this.source == "" ? "(?:)" : this.source.replaceAll("\n", "\\n")) + "/" + this.flags;
+    }
+
+    // (after the members lib.d.ts declares: a program calls those by their place in the class's table)
+    // as exec: only a match that starts at lastIndex is one (TypeScriptCompiler#2127)
+    private testSticky(s: string): boolean {
+        if (this.lastIndex == 0 || this.lastIndex <= s.length)
+        {
+            const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, null);
+            if (cmatch)
+            {
+                const here = regexp_match_results_prefix_length(cmatch) == 0;
+                const end = regexp_match_results_suffix_position(cmatch);
+                regexp_free(cmatch);
+                if (here)
+                {
+                    this.lastIndex += end;
+                    return true;
+                }
+            }
+        }
+
+        this.lastIndex = 0;
+        return false;
+    }
 }
 
 namespace __String {
@@ -1372,7 +1768,6 @@ namespace __String {
     function clone(this: string, add = "", right = false): string {
         return right ? add + this : this + add; // to clone string
     }
-
     function resize(this: string, newSize: index): string {
         this.length = newSize + 1;
         this[newSize] = <char>0;
@@ -1435,21 +1830,6 @@ namespace __String {
 
         return newString;
     }       
-
-    // internal
-    function join(parts: string[]): string {
-        let count = 0;
-        for (const item of parts)
-            count += item.length;
-        const newString = "".clone().resize(count);        
-        let index = 0;
-        for (const item of parts) {
-            boundedCopy(Ref(newString[index]), sizeof<char>() * (count - index), Ref(item[0]), sizeof<char>() * item.length);
-            index += item.length;
-        }
-
-        return newString;
-    }      
 
     export function endsWith(this: string, searchString: string, endPosition: int = this.length): boolean {
         // a null check: "" is falsy, and an empty search string is found
@@ -1650,7 +2030,7 @@ namespace __String {
             if (result == null)
                 break;
 
-            const matched = result[0];
+            const matched = result[0]!;
             results.add(matched);
             if (!skipEmptyMatch(this, expr, matched))
                 break;
@@ -1682,11 +2062,15 @@ namespace __String {
             // -mm=own: groups is read only to be yielded, so the yield moves it to the caller
             const groups: RegExpMatchArray = matchOf(result, this, expr);
             // typed: skipEmptyMatch is declared below, after the generator's state is laid out
-            const more: boolean = skipEmptyMatch(this, expr, result.get(0));
+            const more: boolean = skipEmptyResult(this, expr, result);
             yield groups;
             if (!more)
                 break;
         }
+    }
+
+    function skipEmptyResult(s: string, expr: RegExp, result: MatchResults): boolean {
+        return skipEmptyMatch(s, expr, result.get(0)!);
     }
 
     // A match holds the text searched and the pattern. Under -mm=own one that outlives them holds copies: there every
@@ -1711,7 +2095,7 @@ namespace __String {
     // false says to stop.
     function skipEmptyMatch(s: string, expr: RegExp, matched: string): boolean {
         if (matched.length == 0)
-            expr.lastIndex++;
+            expr.lastIndex = <int>pastCharacter(s, expr.lastIndex);
 
         if (expr.lastIndex > s.length)
         {
@@ -1825,7 +2209,7 @@ namespace __String {
         }
 
         parts.push(replacement.substring(from));
-        return join(parts);
+        return textOfParts(parts);
     }
 
     export function replace(this: string, pattern: string | RegExp, replacement: string): string {
@@ -1876,11 +2260,11 @@ namespace __String {
                 if (result == null)
                     break;
 
-                const matched = result.get(0);
+                const matched = result.get(0)!;
                 const found = start + result.start;
                 const rest: string[] = [];
                 for (let i = 1; i < result.length; i++)
-                    rest.push(result.get(i));
+                    rest.push(result.get(i) ?? "");
 
                 rest.push(`${found}`);
                 rest.push(this + "");
@@ -1893,7 +2277,43 @@ namespace __String {
         }
 
         parts.push(this.substring(from));
-        return join(parts);
+        return textOfParts(parts);
+    }
+
+    // ...and with the groups as they are, undefined for one that took no part in the match (TypeScriptCompiler#2372): the
+    // compiler calls it when f is written to take one that may be. `__replaceWith` gives "" for it
+    export function __replaceWithGroups(this: string, pattern: RegExp, all: boolean, f: (match: string, ...rest: (string | undefined)[]) => string): string {
+        const parts: string[] = [];
+        let from: index = 0;
+        if (all && !pattern.global)
+            throw new TypeError("replaceAll must be called with a global RegExp");
+
+        // the whole string is searched, as for a match with the "g" flag
+        pattern.lastIndex = 0;
+        while (true)
+        {
+            const start = pattern.global ? pattern.lastIndex : 0;
+            const result = pattern.exec(this);
+            if (result == null)
+                break;
+
+            const matched = result.get(0)!;
+            const found = start + result.start;
+            const rest: (string | undefined)[] = [];
+            for (let i = 1; i < result.length; i++)
+                rest.push(result.get(i));
+
+            rest.push(`${found}`);
+            rest.push(this + "");
+            parts.push(this.substring(from, found));
+            from = found + matched.length;
+            parts.push(f(matched + "", ...rest));
+            if (!pattern.global || !skipEmptyMatch(this, pattern, matched))
+                break;
+        }
+
+        parts.push(this.substring(from));
+        return textOfParts(parts);
     }
 
     export function replaceAll(this: string, pattern: string | RegExp, replacement: string): string {
@@ -1911,7 +2331,7 @@ namespace __String {
                     parts.push(this.substituted(replacement, pattern, at));
                 }
 
-                return join(parts);
+                return textOfParts(parts);
             }
 
             let index = 0;
@@ -1935,7 +2355,7 @@ namespace __String {
                 index = found + pattern.length;
             }
 
-            return join(parts);
+            return textOfParts(parts);
         }
         else
         {
@@ -2282,6 +2702,15 @@ function isCasedCodePoint(c: int): boolean {
 }
 
 // the code point at byte i of UTF-8 text (-1 past the end), as caseMapped reads it
+// where the character after the one at `i` starts: a character past ASCII is several bytes (TypeScriptCompiler#2265)
+function pastCharacter(text: string, i: index): index {
+    let next: index = i + 1;
+    while (next < text.length && (<int>text[next] & 0xC0) == 0x80)
+        next++;
+
+    return next;
+}
+
 function codePointAtByte(text: string, i: int): int {
     const len: int = text.length;
     if (i >= len) return -1;
@@ -3567,6 +3996,377 @@ export class DataView {
     }
 }
 
+// URL and URLSearchParams (TypeScriptCompiler#2181). A query's name and value, as a form writes them: `+` is a space
+function formEncode(text: string): string {
+    return uriEncode(text, "-_.*").replaceAll("%20", "+");
+}
+
+// (what is not %XX stays as it is: here that is no error)
+function formDecode(text: string): string {
+    const spaced = text.replaceAll("+", " ");
+    try {
+        return uriDecode(spaced, "");
+    } catch (e) {
+        return spaced;
+    }
+}
+
+@final
+export class URLSearchParams {
+    private _names: string[];
+    private _values: string[];
+    // (how many changes there were: a URL's query is written again after one)
+    __version: int = 0;
+
+    // (`any`: with a dictionary type here, as lib.d.ts has it, every program made that dictionary)
+    constructor(init?: any) {
+        this._names = [];
+        this._values = [];
+        if (typeof init == "string") {
+            let query = <string>init;
+            if (query.startsWith("?")) query = query.substring(1);
+            for (const part of query.split("&")) {
+                if (part == "") continue;
+                const sep = part.indexOf("=");
+                this._names.push(formDecode(sep < 0 ? part : part.substring(0, sep)));
+                this._values.push(sep < 0 ? "" : formDecode(part.substring(sep + 1)));
+            }
+        } else if (init !== undefined) {
+            this.addAll(init);
+        }
+    }
+
+    private addAll(given: any): void {
+        if (__MEMORY_MODEL__ == "own") {
+            // an `any` is not read by its keys under -mm=own: pairs, rows of strings (`[["a", "b"]]` boxed is those) or a dictionary
+            if (Array.isArray(given)) {
+                let arePairs = true;
+                try {
+                    for (const [k, v] of <[string, string][]>given) this.append(k + "", v + "");
+                } catch (e) {
+                    arePairs = false;
+                }
+
+                if (!arePairs) {
+                    for (const row of <string[][]>given) this.append(row[0] + "", row[1] + "");
+                }
+            } else {
+                const named = <{ [key: string]: string }>given;
+                for (const k in named) this.append(k + "", named[k] + "");
+            }
+        } else if (Array.isArray(given)) {
+            const pairs: any = given;
+            for (let i = 0; i < pairs.length; i++) this.append(pairs[i][0] + "", pairs[i][1] + "");
+        } else {
+            const named: any = given;
+            for (const k in named) this.append(k + "", named[k] + "");
+        }
+    }
+
+    get size(): number {
+        return this._names.length;
+    }
+
+    append(name: string, value: string): void {
+        this._names.push(name);
+        this._values.push(value);
+        this.__version++;
+    }
+
+    delete(name: string, value?: string): void {
+        this.keepOnly(name, value, -1);
+    }
+
+    get(name: string): string | null {
+        const i = this._names.indexOf(name);
+        if (i < 0) return null;
+        return this._values[i];
+    }
+
+    getAll(name: string): string[] {
+        const found: string[] = [];
+        for (let i = 0; i < this._names.length; i++) {
+            if (this._names[i] == name) found.push(this._values[i]);
+        }
+
+        return found;
+    }
+
+    has(name: string, value?: string): boolean {
+        for (let i = 0; i < this._names.length; i++) {
+            if (this._names[i] == name && (value === undefined || this._values[i] == value)) return true;
+        }
+
+        return false;
+    }
+
+    set(name: string, value: string): void {
+        const i = this._names.indexOf(name);
+        if (i < 0) {
+            this.append(name, value);
+            return;
+        }
+
+        this.keepOnly(name, undefined, i);
+        this._values[i] = value;
+    }
+
+    sort(): void {
+        // (a stable one: those of one name stay in their order)
+        for (let i = 1; i < this._names.length; i++) {
+            for (let j = i; j > 0 && this._names[j - 1] > this._names[j]; j--) {
+                const name = this._names[j] + "";
+                const value = this._values[j] + "";
+                this._names[j] = this._names[j - 1] + "";
+                this._values[j] = this._values[j - 1] + "";
+                this._names[j - 1] = name;
+                this._values[j - 1] = value;
+            }
+        }
+
+        this.__version++;
+    }
+
+    forEach(callback: (value: string, name: string) => void): void {
+        for (let i = 0; i < this._names.length; i++) {
+            callback(this._values[i] + "", this._names[i] + "");
+        }
+    }
+
+    @borrows("this")
+    *keys(): Iterator<string> {
+        for (let i = 0; i < this._names.length; i++) yield this._names[i] + "";
+    }
+
+    @borrows("this")
+    *values(): Iterator<string> {
+        for (let i = 0; i < this._values.length; i++) yield this._values[i] + "";
+    }
+
+    @borrows("this")
+    *entries(): Iterator<[string, string]> {
+        for (let i = 0; i < this._names.length; i++) yield [this._names[i] + "", this._values[i] + ""];
+    }
+
+    @borrows("this")
+    *[Symbol.iterator](): Iterator<[string, string]> {
+        for (let i = 0; i < this._names.length; i++) yield [this._names[i] + "", this._values[i] + ""];
+    }
+
+    toString(): string {
+        let text = "";
+        for (let i = 0; i < this._names.length; i++) {
+            if (i > 0) text += "&";
+            text += formEncode(this._names[i]) + "=" + formEncode(this._values[i]);
+        }
+
+        return text;
+    }
+
+    // drops those of `name` (and of `value`, when there is one) but the one at `kept`
+    private keepOnly(name: string, value: string | undefined, kept: int): void {
+        const names: string[] = [];
+        const values: string[] = [];
+        for (let i = 0; i < this._names.length; i++) {
+            if (i != kept && this._names[i] == name && (value === undefined || this._values[i] == value)) continue;
+            names.push(this._names[i] + "");
+            values.push(this._values[i] + "");
+        }
+
+        this._names = names;
+        this._values = values;
+        this.__version++;
+    }
+}
+
+function defaultPort(protocol: string): string {
+    switch (protocol) {
+        case "http:":
+        case "ws:": return "80";
+        case "https:":
+        case "wss:": return "443";
+        case "ftp:": return "21";
+    }
+
+    return "";
+}
+
+// the path without its `.` and `..`
+function resolvedPath(path: string): string {
+    const parts = path.split("/");
+    const kept: string[] = [];
+    for (let i = 1; i < parts.length; i++) {
+        const last = i == parts.length - 1;
+        if (parts[i] == "..") {
+            if (kept.length > 0) kept.pop();
+            if (last) kept.push("");
+        } else if (parts[i] == ".") {
+            if (last) kept.push("");
+        } else {
+            kept.push(uriEncode(parts[i], "-_.!~*'();:@&=+$,%[]|^"));
+        }
+    }
+
+    // (join takes no separator here)
+    let text = "";
+    for (let i = 0; i < kept.length; i++) text += "/" + kept[i];
+    return text;
+}
+
+// the length of the scheme a URL starts with, its `:` counted; 0 of a text without one
+function schemeLength(url: string): int {
+    for (let i: int = 0; i < url.length; i++) {
+        const c = url[i];
+        if (c == ':') return i > 0 ? i + 1 : 0;
+        const letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+        if (!letter && (i == 0 || !(c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'))) return 0;
+    }
+
+    return 0;
+}
+
+// (its parts are read; hash, pathname and the others may be assigned too, but are not checked or encoded then)
+@final
+export class URL {
+    protocol = "";
+    username = "";
+    password = "";
+    hostname = "";
+    port = "";
+    pathname = "";
+    hash = "";
+    searchParams: URLSearchParams;
+
+    private query = "";
+    private queryVersion: int = 0;
+    private hasHost = false;
+
+    constructor(url: string, base?: string) {
+        let rest = url.trim();
+        let scheme = schemeLength(rest);
+        if (scheme == 0) {
+            if (base === undefined) throw new TypeError("Invalid URL");
+            const from = new URL(base);
+            if (!from.hasHost) throw new TypeError("Invalid URL");
+            if (rest.startsWith("//")) {
+                rest = from.protocol + rest;
+            } else {
+                const path = from.pathname + "";
+                const asked = from.search;
+                const site = from.site();
+                if (rest.startsWith("/")) rest = site + rest;
+                else if (rest.startsWith("?")) rest = site + path + rest;
+                else if (rest.startsWith("#") || rest == "") rest = site + path + asked + rest;
+                else rest = site + path.substring(0, path.lastIndexOf("/") + 1) + rest;
+            }
+
+            scheme = schemeLength(rest);
+        }
+
+        this.protocol = rest.substring(0, scheme).toLowerCase();
+        rest = rest.substring(scheme);
+
+        const mark = rest.indexOf("#");
+        if (mark >= 0) {
+            const fragment = rest.substring(mark + 1);
+            this.hash = fragment == "" ? "" : "#" + uriEncode(fragment, "-_.!~*'();/?:@&=+$,#%[]|^{}\\");
+            rest = rest.substring(0, mark);
+        }
+
+        const question = rest.indexOf("?");
+        if (question >= 0) {
+            const asks = rest.substring(question + 1);
+            this.query = asks == "" ? "" : "?" + uriEncode(asks, "-_.!~*();/?:@&=+$,%[]|^{}`\\");
+            rest = rest.substring(0, question);
+        }
+
+        this.searchParams = new URLSearchParams(this.query + "");
+
+        const ordinary = defaultPort(this.protocol);
+        if (rest.startsWith("//")) {
+            this.hasHost = true;
+            rest = rest.substring(2);
+            const slash = rest.indexOf("/");
+            let authority = slash < 0 ? rest + "" : rest.substring(0, slash);
+            const path = slash < 0 ? "" : rest.substring(slash);
+            const at = authority.lastIndexOf("@");
+            if (at >= 0) {
+                const user = authority.substring(0, at);
+                const colon = user.indexOf(":");
+                this.username = colon < 0 ? user + "" : user.substring(0, colon);
+                if (colon >= 0) this.password = user.substring(colon + 1);
+                authority = authority.substring(at + 1);
+            }
+
+            const portAt = authority.lastIndexOf(":");
+            if (portAt > authority.lastIndexOf("]")) {
+                const digits = authority.substring(portAt + 1);
+                let value = 0;
+                for (let i = 0; i < digits.length; i++) {
+                    const digit = digits.charCodeAt(i) - 48;
+                    if (digit < 0 || digit > 9) throw new TypeError("Invalid URL");
+                    value = value * 10 + digit;
+                }
+
+                if (value > 65535) throw new TypeError("Invalid URL");
+                const number = digits == "" ? "" : `${value}`;
+                this.port = number == ordinary ? "" : number;
+                authority = authority.substring(0, portAt);
+            }
+
+            this.hostname = authority.toLowerCase();
+            if (ordinary != "" && (this.hostname == "" || this.hostname.includes(" "))) throw new TypeError("Invalid URL");
+            this.pathname = path != "" ? resolvedPath(path) : ordinary != "" || this.protocol == "file:" ? "/" : "";
+        } else if (ordinary != "") {
+            throw new TypeError("Invalid URL");
+        } else {
+            this.pathname = rest;
+        }
+    }
+
+    static canParse(url: string, base?: string): boolean {
+        try {
+            const made = new URL(url, base);
+            return made.protocol != "";
+        } catch (e) {
+            return false;
+        }
+    }
+
+    get host(): string {
+        return this.port == "" ? this.hostname + "" : this.hostname + ":" + this.port;
+    }
+
+    get origin(): string {
+        return defaultPort(this.protocol) == "" ? "null" : this.protocol + "//" + this.host;
+    }
+
+    get search(): string {
+        if (this.searchParams.__version == this.queryVersion) return this.query + "";
+        const text = this.searchParams.toString();
+        return text == "" ? "" : "?" + text;
+    }
+
+    get href(): string {
+        return this.site() + this.pathname + this.search + this.hash;
+    }
+
+    toString(): string {
+        return this.href;
+    }
+
+    toJSON(): string {
+        return this.href;
+    }
+
+    // what is before the path
+    private site(): string {
+        const user = this.username == "" && this.password == "" ? ""
+            : this.password == "" ? this.username + "@" : this.username + ":" + this.password + "@";
+        return this.hasHost ? this.protocol + "//" + user + this.host : this.protocol + "";
+    }
+}
+
 @final
 export class Headers {
     private names: string[];
@@ -4787,6 +5587,9 @@ export function __run_timers(): void {
     }
 }
 
+// how many console.group are open
+let __consoleGroups: int = 0;
+
 export static class console {
     // The next line of stdin without its line break ("\n" or "\r\n"), or null at the end of input.
     // A last line with no line break is still a line. A member of console, not a global function:
@@ -4819,7 +5622,31 @@ export static class console {
         this.printData(2, data);
     }
 
+    public info(...data: string[]): void {
+        this.printData(1, data);
+    }
+
+    public debug(...data: string[]): void {
+        this.printData(1, data);
+    }
+
+    // What is printed after it, up to its groupEnd, is two columns to the right (TypeScriptCompiler#2148)
+    public group(...data: string[]): void {
+        if (data.length > 0) this.printData(1, data);
+        __consoleGroups++;
+    }
+
+    public groupCollapsed(...data: string[]): void {
+        if (data.length > 0) this.printData(1, data);
+        __consoleGroups++;
+    }
+
+    public groupEnd(): void {
+        if (__consoleGroups > 0) __consoleGroups--;
+    }
+
     private printData(fileNo: int, data: string[]): void {
+        if (__consoleGroups > 0) this.printGroupStart(fileNo);
         // the arguments the first one's placeholders take (`console.log("%s: %d", name, n)`)
         let next = 1;
         if (data.length > 1 && data[0] != null && data[0].indexOf("%") >= 0) {
@@ -4893,7 +5720,74 @@ export static class console {
 
         // stdio_write, not write: going through stdio keeps this in the same buffer
         // as print()/assert(), which lower to puts(). See src/wrappers/io.cpp.
-        stdio_write(fileNo, data, data.length);
+        if (__consoleGroups == 0 || data.indexOf("\n") < 0 || data == "\n") {
+            stdio_write(fileNo, data, data.length);
+            return;
+        }
+
+        // (each line of a text in a group starts where the group does)
+        let start = 0;
+        while (true) {
+            const end = data.indexOf("\n", start);
+            const line = end < 0 ? data.substring(start) : data.substring(start, end + 1);
+            stdio_write(fileNo, line, line.length);
+            if (end < 0) break;
+            this.printGroupStart(fileNo);
+            start = end + 1;
+        }
+    }
+
+    private printGroupStart(fileNo: int): void {
+        for (let i = 0; i < __consoleGroups; i++) stdio_write(fileNo, "  ", 2);
+    }
+}
+
+// Intl's formats of numbers and dates, by what the values format themselves by: a number's text is en-US's, there being no
+// data of the locales (TypeScriptCompiler#1975)
+export namespace Intl {
+    @final
+    @owned
+    export class NumberFormat {
+        private locale: string;
+        private options: ToLocaleStringOptions | undefined;
+
+        @keeps("locale", "options")
+        constructor(locale = "en-US", options?: ToLocaleStringOptions) {
+            this.locale = locale;
+            this.options = options;
+        }
+
+        public format(value: number): string {
+            return value.toLocaleString(this.locale, this.options);
+        }
+    }
+
+    @final
+    @owned
+    export class DateTimeFormat {
+        private locale: string;
+        private options: __DateFormat | undefined;
+
+        @keeps("locale", "options")
+        constructor(locale = "en-US", options?: __DateFormat) {
+            this.locale = locale;
+            this.options = options;
+        }
+
+        // a time alone, a date with a time, or a date, by the options given
+        public format(value: Date): string {
+            const options = this.options;
+            if (options) {
+                const time = options.hour !== undefined || options.minute !== undefined || options.second !== undefined
+                    || options.timeStyle !== undefined;
+                const date = options.weekday !== undefined || options.year !== undefined || options.month !== undefined
+                    || options.day !== undefined || options.dateStyle !== undefined;
+                if (time && !date) return value.toLocaleTimeString(this.locale, options);
+                if (time) return value.toLocaleString(this.locale, options);
+            }
+
+            return value.toLocaleDateString(this.locale, options);
+        }
     }
 }
 

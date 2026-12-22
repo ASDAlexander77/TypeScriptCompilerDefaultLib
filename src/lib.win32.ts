@@ -211,7 +211,8 @@ export function time_format(maxsize: index, format: string, time: long, isUtc: b
 export function time_format_locale(maxsize: index, format: string, time: long, locale: string, isUtc: boolean): string {
     let tm = isUtc ? gmtime_tm(time) : localtime_tm(time);
 
-    const locale_t = _create_locale(LC_TIME, locale);
+    // (its names in UTF-8: `décembre` came in the code page of the system)
+    const locale_t = _create_locale(LC_TIME, locale == "" ? ".UTF-8" : locale + ".UTF-8");
 
     let buffer : char[] = [];
     buffer.length = maxsize;

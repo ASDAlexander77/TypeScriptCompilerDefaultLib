@@ -1073,3 +1073,21 @@ extern "C" TSLANG_EXPORT int tslang_stack_text(const uintptr_t *pcs, int count)
 
     return static_cast<int>(result.size());
 }
+
+#ifdef _WIN32
+// A failed assertion in this DLL: its C runtime is its own and does not know that the program is a console one, so it put
+// a message box up, for which an unattended run waits (TypeScriptCompiler#2196). With a stderr to write to it goes there.
+// Linked into the program itself, the library leaves the program's setting alone.
+static int assertions_to_stderr()
+{
+    HMODULE own = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCSTR>(&assertions_to_stderr), &own);
+    const auto errors = GetStdHandle(STD_ERROR_HANDLE);
+    if (own && own != GetModuleHandleA(nullptr) && errors && errors != INVALID_HANDLE_VALUE)
+        _set_error_mode(_OUT_TO_STDERR);
+    return 0;
+}
+
+static const int assertions_set = assertions_to_stderr();
+#endif

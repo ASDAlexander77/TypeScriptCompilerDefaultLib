@@ -1,4 +1,6 @@
 type Record<K extends string | number | symbol, T> = { [P in K]: T; };
+type PropertyKey = string | number | symbol;
+type ArrayLike<T> = readonly T[];
 type Partial<T> = { [P in keyof T]?: T[P] | undefined; }
 // A class is kept as it is: mapped, it would become an object of its fields, a copy without its methods.
 // Nothing is lost - a class's fields are always there, and readonly is only checked when compiling.
@@ -63,6 +65,28 @@ type __UndefinedType<V> = [V] extends [undefined] ? string : number;
 type __GivenUndefinedAccumulator<V, T> = [V] extends [NonNullable<V>] ? number : ([T] extends [NonNullable<T>] ? string : number);
 // `__fits<string, __JsonAsEmpty<T>>("")`: true of a Map, Set, WeakMap or WeakSet, written by JSON.stringify as {}
 type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
+// `__fits<string, __JsonHasFields<T>>("")`: true of a T that is not one of those, nor a union of them only
+type __JsonHasFields<T> = T extends { _jsonAsEmpty(): boolean } ? number : string;
+// `__fits<string, __JsonAsEmptyOrNot<T>>("")`: true of a union of one of those and of other types (TypeScriptCompiler#2266)
+type __JsonAsEmptyOrNot<T> = string extends __JsonAsEmpty<T> ? (number extends __JsonAsEmpty<T> ? string : number) : number;
+// `__fits<string, __KnownToJson<T>>("")`: true of a T that is neither such a union nor `any`
+type __KnownToJson<T> = string extends __JsonAsEmptyOrNot<T> ? number : __KnownType<T>;
+// `__fits<string, __TakesUndefined<T>>("")`: true of a T with undefined in it (TypeScriptCompiler#2276)
+type __TakesUndefined<T> = undefined extends T ? string : number;
+type __FunctionMark<T> = T extends (...args: any[]) => any ? string : number;
+// `__fits<string, __HoldsFunction<T>>("")`: true of a function, or of a union with one in it (TypeScriptCompiler#2283)
+type __HoldsFunction<T> = string extends __FunctionMark<T> ? string : number;
+type __TypeMark<T, W> = T extends W ? string : number;
+// `__fits<string, __HoldsType<T, W>>("")`: true of a W, or of a union with one in it
+type __HoldsType<T, W> = string extends __TypeMark<T, W> ? string : number;
+// what of a union JSON.stringify walks by its fields: its objects (T itself when it is one)
+type __ObjectMember<T> = T extends string | number | boolean | null | undefined | any[] ? never : T;
+type __ArrayMember<T> = T extends any[] ? string : number;
+type __ObjectMemberMark<T> = T extends string | number | boolean | null | undefined | any[] ? number : string;
+// `__fits<string, __HoldsNoArray<T>>("")`: true of a T that is no array, nor a union with one in it
+type __HoldsNoArray<T> = string extends __ArrayMember<T> ? number : string;
+// ...true of a union of an array and an object
+type __HoldsArrayAndObject<T> = string extends __ArrayMember<T> ? (string extends __ObjectMemberMark<T> ? string : number) : number;
 // `__fits<string, __HasToJSON<T>>("")`: true of an object with a toJSON() of its own
 type __HasToJSON<T> = T extends { toJSON(): any } ? string : number;
 // `__fits<string, __MayBeNumeric<T>>("")`: true of a T that is a number or an integer, or a union with one in it - so
@@ -75,15 +99,15 @@ function __fits<V extends T, T>(t: V): t is V {
 
 // reduce and reduceRight from a value the accumulator owns: the functions' own `initial?: V` is an optional, which
 // -mm=own could not prove who owns once the loop gives the accumulator another value (TypeScriptCompiler#2070)
-function __reduceFrom<T, V>(source: T[], func: (v: V, t: T, i: number) => V, initial: V): V {
+function __reduceFrom<T, V>(source: T[], func: (v: V, t: T, i: number, array: T[]) => V, initial: V): V {
     let result = initial;
-    for (let i = 0; i in source; i++) result = func(result, source[i], i);
+    for (let i = 0; i in source; i++) result = func(result, source[i], i, source);
     return result;
 }
 
-function __reduceRightFrom<T, V>(source: T[], func: (v: V, t: T, i: number) => V, initial: V): V {
+function __reduceRightFrom<T, V>(source: T[], func: (v: V, t: T, i: number, array: T[]) => V, initial: V): V {
     let result = initial;
-    for (let i = source.length - 1; i in source; i--) result = func(result, source[i], i);
+    for (let i = source.length - 1; i in source; i--) result = func(result, source[i], i, source);
     return result;
 }
 
@@ -217,7 +241,9 @@ namespace __Array {
             // under -mm=own the element is read into the state before the yield: a tuple made from
             // a borrow of it in the yield itself is not one own can follow yet
             const v = this[i];
-            yield [i, v];
+            // (the pair by its type: of an array of arrays, `[i, v]` is an array of numbers and arrays,
+            // TypeScriptCompiler#2224)
+            yield <[typeof i, T]>[i, v];
         }
     }
 
@@ -423,13 +449,13 @@ namespace __Array {
     // starts from a copy of it instead (@copies), when the elements are values, strings or arrays of values
     @copies
     // the callback is given the element's index too, as in JavaScript (`(acc, x, i) => ...`, GitHub #1144)
-    function reduce<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
+    function reduce<T, V = T>(this: T[], func: (v: V, t: T, i: number, array: T[]) => V, initial?: V): V {
         // an accumulator of `undefined` itself - a promise of nothing (`await xs.reduce(async (p, x) => { await p; ... },
         // Promise.resolve())`) - is one given: the function is called for every element, from the first (it was started
         // from the first element as if none had been given, TypeScriptCompiler#1949)
         if (__fits<string, __UndefinedType<V>>("")) {
             let given = <V>initial;
-            for (let i = 0; i in this; i++) given = func(given, this[i], i);
+            for (let i = 0; i in this; i++) given = func(given, this[i], i, this);
             return given;
         }
 
@@ -451,7 +477,7 @@ namespace __Array {
                     throw new TypeError("-mm=own: reduce of objects with no initial value");
                 } else {
                     let result = <V>this[0];
-                    for (let i = 1; i in this; i++) result = func(result, this[i], i);
+                    for (let i = 1; i in this; i++) result = func(result, this[i], i, this);
                     return result;
                 }
             }
@@ -461,7 +487,7 @@ namespace __Array {
                     if (typeof this[0] == "number") {
                         // integers given to a function of numbers (`[1, 2].reduce(add)`, TypeScriptCompiler#1712)
                         let result = <V><any>this[0];
-                        for (let i = 1; i in this; i++) result = func(result, this[i], i);
+                        for (let i = 1; i in this; i++) result = func(result, this[i], i, this);
                         return result;
                     }
                 }
@@ -478,7 +504,7 @@ namespace __Array {
     // -mm=own: with no initial value the accumulator starts as an element, which has an owner: it
     // starts from a copy of it instead (@copies), when the elements are values, strings or arrays of values
     @copies
-    function reduceRight<T, V = T>(this: T[], func: (v: V, t: T, i: number) => V, initial?: V): V {
+    function reduceRight<T, V = T>(this: T[], func: (v: V, t: T, i: number, array: T[]) => V, initial?: V): V {
         // (first, and out of the function: -mm=own then sees the value moved to the accumulator)
         if (initial !== undefined) {
             return __reduceRightFrom<T, V>(this, func, <V>initial);
@@ -496,7 +522,7 @@ namespace __Array {
                     throw new TypeError("-mm=own: reduceRight of objects with no initial value");
                 } else {
                     let result = <V>this[this.length - 1];
-                    for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
+                    for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i, this);
                     return result;
                 }
             }
@@ -504,7 +530,7 @@ namespace __Array {
                 if (__fits<string, __MayBeNumeric<V>>("")) {
                     if (typeof this[0] == "number") {
                         let result = <V><any>this[this.length - 1];
-                        for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i);
+                        for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i, this);
                         return result;
                     }
                 }
@@ -1063,12 +1089,14 @@ type TypedArrayTotal<T> = T extends s64 ? T : T extends u64 ? T : number;
 // seen through the other. The elements are held through a Shared handle, so under -mm=own each window
 // holds a count of them and none owns them alone. The length is fixed, as in JavaScript: there is no
 // push, pop, shift, unshift or splice. Not here: set(array, offset), which the indexer's set(index,
-// value) takes the name of, as a class cannot overload a method; `buffer`, as its elements are not
-// an ArrayBuffer's bytes (a DataView reads those). `from` takes an array, not any iterable.
+// value) takes the name of, as a class cannot overload a method. `from` takes an array, not any iterable.
 class TypedArray<T> {
     private store: Shared<T[]>;
     private first: int;
     private count: int;
+    // the buffer its elements are the bytes of, once it has one: given to the constructor, or asked for (`buffer`)
+    private backing: ArrayBuffer | null = null;
+    private overShared = false;
 
     constructor(data: T[] = []) {
         this.first = 0;
@@ -1100,6 +1128,48 @@ class TypedArray<T> {
         this.first = 0;
         this.count = source.length;
         this.store = new Shared<T[]>(data);
+    }
+
+    // A window onto a buffer's bytes, as in JavaScript: a write through either is seen through the other, and through a
+    // DataView of it (TypeScriptCompiler#2171). The store is the buffer's own array, read as elements of T: `first` and
+    // `count` are in elements, and nothing here asks that array for its length, which is in bytes
+    constructor(buffer: ArrayBuffer | SharedArrayBuffer, byteOffset = 0, length?: int) {
+        if (__MEMORY_MODEL__ == "own") {
+            // (the buffer owns its bytes alone)
+            throw new TypeError("a typed array over an ArrayBuffer is not supported under -mm=own; use a DataView");
+        } else {
+            const size = sizeof<T>();
+            const start = <int>byteOffset;
+            if (start < 0 || start % size != 0) {
+                throw new RangeError("start offset of a typed array should be a multiple of its element's size");
+            }
+
+            const bytes = buffer.byteLength;
+            let count: int = 0;
+            if (length === undefined) {
+                if (bytes % size != 0) {
+                    throw new RangeError("byte length of a typed array should be a multiple of its element's size");
+                }
+
+                if (start > bytes) {
+                    throw new RangeError("Start offset is outside the bounds of the buffer");
+                }
+
+                count = <int>((bytes - start) / size);
+            } else {
+                count = length;
+                if (count < 0 || start + count * size > bytes) {
+                    throw new RangeError("Invalid typed array length");
+                }
+            }
+
+            this.first = <int>(start / size);
+            this.count = count;
+            let held = buffer.__bytes();
+            this.store = new Shared<T[]>(LoadReference(<Reference<T[]>>ReferenceOf(held)));
+            if (buffer instanceof ArrayBuffer) this.backing = buffer;
+            else this.overShared = true;
+        }
     }
 
     // Uint8Array.of(1, 2), Float64Array.from([1.5, 2.5], x => x * 2) (TypeScriptCompiler#1675)
@@ -1144,6 +1214,19 @@ class TypedArray<T> {
         __storeInside(this.store.value, this.first + index, value);
     }
 
+    // `a.set(source, offset)`: the elements of an array or of another typed array, copied first, as the two may share
+    // their store. The compiler calls it so: `set` is the indexer's name here (TypeScriptCompiler#2172)
+    public __setFrom<A>(source: A, offset: int = 0) {
+        const count = source.length;
+        if (offset < 0 || count + offset > this.length) {
+            throw new RangeError("offset is out of bounds");
+        }
+
+        const data: T[] = [];
+        for (let i = 0; i < count; i++) data.push(<T>source[i]);
+        for (let i = 0; i < count; i++) this[i + offset] = data[i];
+    }
+
     public get length() {
         return this.count;
     }
@@ -1159,6 +1242,30 @@ class TypedArray<T> {
     // where the window starts in the elements it shares, in bytes: 0 unless it is a subarray
     public get byteOffset(): int {
         return this.first * sizeof<T>();
+    }
+
+    // The buffer the elements are in, the same one each time and for every subarray (TypeScriptCompiler#2289). An array made
+    // of a length or of values keeps them as an array until it is asked for: they are put in a buffer then
+    public get buffer(): ArrayBuffer {
+        if (__MEMORY_MODEL__ == "own") {
+            // (the buffer owns its bytes alone)
+            throw new TypeError("the buffer of a typed array is not supported under -mm=own; use a DataView of an ArrayBuffer");
+        } else {
+            if (this.overShared) {
+                throw new TypeError("the buffer of a typed array over a SharedArrayBuffer is not supported");
+            }
+
+            const backing = this.backing;
+            if (backing != null) return backing;
+
+            const made = new ArrayBuffer(this.count * sizeof<T>());
+            const window = new TypedArray<T>(made);
+            for (let i = 0; i < this.count; i++) window[i] = this[i];
+            this.store = window.store;
+            this.first = 0;
+            this.backing = made;
+            return made;
+        }
     }
 
     // The element itself, for Atomics and for the reads and writes that hand the elements to C. Only
@@ -1444,6 +1551,12 @@ class TypedArray<T> {
         const from = this.__clamp(begin);
         const until = this.__clamp(end);
         const view = new TypedArray<T>(0);
+        if (__MEMORY_MODEL__ != "own") {
+            // (both have the one buffer: it is made before there are two)
+            if (this.overShared) view.overShared = true;
+            else view.backing = this.buffer;
+        }
+
         view.store = this.store;
         view.first = this.first + from;
         view.count = until > from ? until - from : 0;
@@ -1587,6 +1700,19 @@ class ConvertingTypedArray<S> {
         this.elements = new TypedArray<S>(source.elements);
     }
 
+    public static of(...values: number[]): ConvertingTypedArray<S> {
+        return new ConvertingTypedArray<S>(values);
+    }
+
+    public static from<U>(source: U[], map?: (value: U, index: int) => number): ConvertingTypedArray<S> {
+        const result = new ConvertingTypedArray<S>(source.length);
+        for (let i = 0; i < source.length; i++) {
+            result.set(i, map ? map(source[i], i) : <number>source[i]);
+        }
+
+        return result;
+    }
+
     public [index: int]: number;
 
     // outside the window a read gives 0 and a write does nothing, as TypedArray's
@@ -1596,6 +1722,19 @@ class ConvertingTypedArray<S> {
 
     public set(index: int, value: number) {
         this.elements[index] = ConvertingTypedArray.encode<S>(value);
+    }
+
+    // `a.set(source, offset)`: the elements of an array or of another typed array, copied first, as the two may share
+    // their store. The compiler calls it so: `set` is the indexer's name here (TypeScriptCompiler#2172)
+    public __setFrom<A>(source: A, offset: int = 0) {
+        const count = source.length;
+        if (offset < 0 || count + offset > this.length) {
+            throw new RangeError("offset is out of bounds");
+        }
+
+        const data: number[] = [];
+        for (let i = 0; i < count; i++) data.push(<number>source[i]);
+        for (let i = 0; i < count; i++) this[i + offset] = data[i];
     }
 
     public get length() {
@@ -1612,6 +1751,10 @@ class ConvertingTypedArray<S> {
 
     public get byteOffset(): int {
         return this.elements.byteOffset;
+    }
+
+    public get buffer(): ArrayBuffer {
+        return this.elements.buffer;
     }
 
     // one of the same kind around `elements`
@@ -3159,11 +3302,12 @@ namespace JSON {
         if (__MEMORY_MODEL__ == "own") {
             return knownToValue(value);
         } else {
-            if (__fits<string, __KnownType<T>>("")) {
+            // (no else: the code of one is made even where the test is true for the type)
+            if (__fits<string, __KnownToJson<T>>("")) {
                 return knownToValue(value);
-            } else {
-                return anyToValue(<any>value);
             }
+
+            return anyToValue(<any>value);
         }
     }
 
@@ -3199,7 +3343,9 @@ namespace JSON {
             if (given === null) {
                 return new JsonValue();
             } else if (value instanceof ObjectDictionary) {
-                return fieldsToValue(given);
+                // (of a union, `string | Record<string, number>`, its object: a union has no fields to walk,
+                // TypeScriptCompiler#2118)
+                return fieldsToValue(<__ObjectMember<T>>given!);
             } else {
                 if (value instanceof JsonValue) {
                     // -mm=own: the value is only lent to JSON.stringify, and the result owns what it holds,
@@ -3276,7 +3422,17 @@ namespace JSON {
                     return toValue(value!.toJSON());
                 }
 
-                return fieldsToValue(value!);
+                // (a union of an array and an object has the object here, an array was taken above, TypeScriptCompiler#2118.
+                // No else: the code of one is made even where the test is true for the type)
+                if (__fits<string, __HoldsNoArray<T>>("")) {
+                    return fieldsToValue(value!);
+                }
+
+                if (__fits<string, __HoldsArrayAndObject<T>>("")) {
+                    return fieldsToValue(<__ObjectMember<T>>given!);
+                }
+
+                return new JsonValue();
             }
         } else if (typeof value == "bigint") {
             throw new TypeError("JSON.stringify cannot serialize a BigInt");
@@ -3291,6 +3447,15 @@ namespace JSON {
     // `value[key]` is that field with its own type. A tuple of unnamed fields ("0", "1", ...) is an array,
     // as in JavaScript; a function or an undefined field is left out of an object, and is null in an array.
     function fieldsToValue<T, R = JsonValue>(value: T): R {
+        // (a Map or a Set, one of several in an array: {}, TypeScriptCompiler#2231)
+        if (__fits<string, __JsonHasFields<T>>("")) {
+            return writtenFieldsToValue(value);
+        }
+
+        return JsonValue.newObject();
+    }
+
+    function writtenFieldsToValue<T, R = JsonValue>(value: T): R {
         if ("0" in value) {
             const result = JsonValue.newArray();
             for (const key in value) {
@@ -3609,7 +3774,29 @@ function __elementText<T>(value: T): string {
             return "[object Object]";
         }
     } else {
-        return <string>value + "";
+        // (a union with a function, `Fn | [Fn, string]`: by what it holds, TypeScriptCompiler#2283. No else, as in
+        // JSON.toValue)
+        if (__fits<string, __HoldsFunction<T>>("")) {
+            if (__fits<string, __HoldsType<T, string>>("")) {
+                if (typeof value == "string") {
+                    return <string>value + "";
+                }
+            }
+
+            if (__fits<string, __HoldsType<T, number>>("")) {
+                if (typeof value == "number") {
+                    return <number>value + "";
+                }
+            }
+
+            return "[object Object]";
+        }
+
+        if (__fits<number, __HoldsFunction<T>>(0)) {
+            return <string>value + "";
+        }
+
+        return "";
     }
 }
 
@@ -4635,48 +4822,51 @@ class ObjectDictionary<T = any> {
         return this._values[i];
     }
 
-    // writing undefined deletes the entry
+    // writing undefined deletes the entry, unless T has undefined in it: then it is a value as any other
+    // (TypeScriptCompiler#2276)
     set(key: string, value: T | undefined) {
         if (value === undefined) {
-            this.delete(key);
+            if (__fits<string, __TakesUndefined<T>>("")) {
+                this.setUndefined(key);
+            }
+
+            if (__fits<number, __TakesUndefined<T>>(0)) {
+                this.delete(key);
+            }
+
             return;
         }
 
         const i = this.index.get(key);
-        if (i === undefined) {
-            if (this._closed > 0) {
-                throw new TypeError("Cannot add property " + key + ", object is not extensible");
-            }
+        if (i !== undefined && this._closed == 3) {
+            throw new TypeError("Cannot assign to read only property '" + key + "' of object");
+        }
 
-            // an array index ("0", "85") goes among the others, in ascending order, before every other key, as in
-            // JavaScript: `Object.fromEntries([[90, "a"], [85, "b"]])` is {"85":"b","90":"a"} (TypeScriptCompiler#1806)
-            const n = this.arrayIndexOf(key);
-            if (n >= 0) {
-                let at = 0;
-                while (at < this._keys.length) {
-                    const m = this.arrayIndexOf(this._keys[at]);
-                    if (m < 0 || m > n) {
-                        break;
-                    }
+        // (given away once: under -mm=own a value that may be undefined could not be moved at each of three places)
+        this.place(i === undefined ? this.addKey(key) : i, i === undefined, value);
+    }
 
-                    at++;
-                }
-
-                if (at < this._keys.length) {
-                    this._keys.splice(at, 0, "" + key);
-                    this._values.splice(at, 0, value);
-                    for (let j = at; j < this._keys.length; j++) {
-                        this.index.set(this._keys[j], j);
-                    }
-
-                    return;
-                }
-            }
-
-            // a copy of the key: the caller's stays the caller's
-            this.index.set("" + key, this._values.length);
-            this._keys.push("" + key);
+    // a value where its key is: a new one put in, or in place of the one there
+    private place(at: number, added: boolean, value: T) {
+        if (!added) {
+            this._values[at] = value;
+        } else if (at < this._values.length) {
+            this._values.splice(at, 0, value);
+        } else {
             this._values.push(value);
+        }
+    }
+
+    private setUndefined(key: string) {
+        const i = this.index.get(key);
+        if (i === undefined) {
+            const at = this.addKey(key);
+            if (at < this._values.length) {
+                this._values.splice(at, 0, <T>undefined);
+                return;
+            }
+
+            this._values.push(<T>undefined);
             return;
         }
 
@@ -4684,7 +4874,44 @@ class ObjectDictionary<T = any> {
             throw new TypeError("Cannot assign to read only property '" + key + "' of object");
         }
 
-        this._values[i] = value;
+        this._values[i] = <T>undefined;
+    }
+
+    // adds a key that is not there yet; where its value goes among the values
+    private addKey(key: string): number {
+        if (this._closed > 0) {
+            throw new TypeError("Cannot add property " + key + ", object is not extensible");
+        }
+
+        // an array index ("0", "85") goes among the others, in ascending order, before every other key, as in
+        // JavaScript: `Object.fromEntries([[90, "a"], [85, "b"]])` is {"85":"b","90":"a"} (TypeScriptCompiler#1806)
+        const n = this.arrayIndexOf(key);
+        if (n >= 0) {
+            let at = 0;
+            while (at < this._keys.length) {
+                const m = this.arrayIndexOf(this._keys[at]);
+                if (m < 0 || m > n) {
+                    break;
+                }
+
+                at++;
+            }
+
+            if (at < this._keys.length) {
+                this._keys.splice(at, 0, "" + key);
+                for (let j = at; j < this._keys.length; j++) {
+                    this.index.set(this._keys[j], j);
+                }
+
+                return at;
+            }
+        }
+
+        // a copy of the key: the caller's stays the caller's
+        const last = this._keys.length;
+        this.index.set("" + key, last);
+        this._keys.push("" + key);
+        return last;
     }
 
     [key: string]: T | undefined;
@@ -4744,7 +4971,8 @@ class ObjectDictionary<T = any> {
 // the types it is used with, so under -mm=own a dictionary of objects, which can't be copied, fails only
 // where one is spread.
 // `__fits<string, __StringArrayType<T>>("")`: true of a T that is `string[]`
-type __StringArrayType<T> = [T] extends [string[]] ? ([string[]] extends [T] ? string : number) : number;
+// (not of an `any`, which extends everything: its values were read as arrays of strings, TypeScriptCompiler#2337)
+type __StringArrayType<T> = [T] extends [string[]] ? ([string[]] extends [T] ? ([number] extends [T] ? number : string) : number) : number;
 
 // a copy of an array of strings, each string copied
 // (generic, as every function of this file: one made in each program, not a symbol of the library too, which a debug
@@ -5180,6 +5408,15 @@ class FinalizationRegistry<H, T extends object> {
         this.entries.pop();
         return this.heldValues.pop();
     }
+}
+
+// What `using` gives back at the end of its block (TypeScriptCompiler#2386)
+interface Disposable {
+    [Symbol.dispose](): void;
+}
+
+interface AsyncDisposable {
+    [Symbol.asyncDispose](): Promise<void>;
 }
 
 // Resources disposed together, last added first, as in JavaScript: by `using stack = new

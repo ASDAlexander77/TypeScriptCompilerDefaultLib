@@ -68,4 +68,20 @@ interface AsyncGenerator<T = unknown, TReturn = any, TNext = any> {
     next: () => Promise<IteratorResult<T>>;
 }
 
+// the types of a method decorator's descriptor: a program that names them compiles. There are no property descriptors at run
+// time (see Reflect), and the compiler refuses a decorator function (TypeScriptCompiler#2182, #2220)
+interface PropertyDescriptor {
+    configurable?: boolean;
+    enumerable?: boolean;
+    value?: any;
+    writable?: boolean;
+}
+
+interface TypedPropertyDescriptor<T> {
+    configurable?: boolean;
+    enumerable?: boolean;
+    value?: T;
+    writable?: boolean;
+}
+
 type time_t = long;

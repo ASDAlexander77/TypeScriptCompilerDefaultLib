@@ -5,10 +5,25 @@ class Foo {
     }
 }
 
-function makeAndDrop(): WeakRef<Foo> {
-    const obj = new Foo(42);
-    const ref = new WeakRef<Foo>(obj);
-    return ref;
+// many: the collector scans the stack and the registers conservatively, and may take what is left in one of them for a pointer
+// to an object. That keeps one or two alive, a WeakRef that holds its target all of them
+function makeAndDrop(): WeakRef<Foo>[] {
+    const refs: WeakRef<Foo>[] = [];
+    for (let i = 0; i < 200; i++) {
+        const obj = new Foo(42);
+        refs.push(new WeakRef<Foo>(obj));
+    }
+
+    return refs;
+}
+
+function countAlive(refs: WeakRef<Foo>[]): int {
+    let alive = 0;
+    for (const ref of refs) {
+        if (ref.deref() != undefined) alive++;
+    }
+
+    return alive;
 }
 
 // in a function of its own, so no pointer to the object stays in main's frame for the
@@ -30,10 +45,11 @@ function clearStack(depth: int): int {
 }
 
 function main() {
-    const ref = makeAndDrop();
+    const refs = makeAndDrop();
 
     // nothing has collected yet
-    assert(aliveValue(ref) == 42, "deref before a collection gives the object");
+    assert(aliveValue(refs[0]) == 42, "deref before a collection gives the object");
+    assert(countAlive(refs) > 0);
 
     // one that is still held
     const kept = new Foo(7);
@@ -43,7 +59,7 @@ function main() {
     GC_gcollect();
     GC_gcollect();
 
-    assert(ref.deref() == undefined, "deref after the last reference went and a collection ran");
+    assert(countAlive(refs) < 10, "deref after the last reference went and a collection ran");
     assert(aliveValue(keptRef) == 7, "a held object survives the collection");
     assert(kept.value == 7);
 
