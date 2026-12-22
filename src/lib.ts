@@ -87,6 +87,21 @@ export function isFinite(val: number): boolean {
     return !isNaN(val) && val != Number.POSITIVE_INFINITY && val != Number.NEGATIVE_INFINITY;
 }
 
+// the parts one after another, made once at the length of them all
+function textOfParts(parts: string[]): string {
+    let count = 0;
+    for (const item of parts)
+        count += item.length;
+    const newString = "".clone().resize(count);
+    let index = 0;
+    for (const item of parts) {
+        boundedCopy(Ref(newString[index]), sizeof<char>() * (count - index), Ref(item[0]), sizeof<char>() * item.length);
+        index += item.length;
+    }
+
+    return newString;
+}
+
 // the bytes of the text, which are its UTF-8, each as %XX but letters, digits and those in `kept`
 function uriEncode(text: string, kept: string): string {
     const digits = "0123456789ABCDEF";
@@ -105,7 +120,7 @@ function uriEncode(text: string, kept: string): string {
     }
 
     parts.push(text.substring(start));
-    return parts.join();
+    return textOfParts(parts);
 }
 
 function hexDigit(text: string, at: int): int {
@@ -161,7 +176,7 @@ function uriDecode(text: string, kept: string): string {
     }
 
     parts.push(text.substring(start));
-    return parts.join();
+    return textOfParts(parts);
 }
 
 export function encodeURIComponent(text: string): string {
@@ -1813,21 +1828,6 @@ namespace __String {
         return newString;
     }       
 
-    // internal
-    function join(parts: string[]): string {
-        let count = 0;
-        for (const item of parts)
-            count += item.length;
-        const newString = "".clone().resize(count);        
-        let index = 0;
-        for (const item of parts) {
-            boundedCopy(Ref(newString[index]), sizeof<char>() * (count - index), Ref(item[0]), sizeof<char>() * item.length);
-            index += item.length;
-        }
-
-        return newString;
-    }      
-
     export function endsWith(this: string, searchString: string, endPosition: int = this.length): boolean {
         // a null check: "" is falsy, and an empty search string is found
         if (searchString == null)
@@ -2202,7 +2202,7 @@ namespace __String {
         }
 
         parts.push(replacement.substring(from));
-        return join(parts);
+        return textOfParts(parts);
     }
 
     export function replace(this: string, pattern: string | RegExp, replacement: string): string {
@@ -2270,7 +2270,7 @@ namespace __String {
         }
 
         parts.push(this.substring(from));
-        return join(parts);
+        return textOfParts(parts);
     }
 
     export function replaceAll(this: string, pattern: string | RegExp, replacement: string): string {
@@ -2288,7 +2288,7 @@ namespace __String {
                     parts.push(this.substituted(replacement, pattern, at));
                 }
 
-                return join(parts);
+                return textOfParts(parts);
             }
 
             let index = 0;
@@ -2312,7 +2312,7 @@ namespace __String {
                 index = found + pattern.length;
             }
 
-            return join(parts);
+            return textOfParts(parts);
         }
         else
         {
