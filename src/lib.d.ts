@@ -290,7 +290,9 @@ declare class MatchResults
 
     private source: string;
 
-    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string);
+    input: string;
+
+    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string, input?: string);
 
     [index: number]: string;
 
@@ -355,7 +357,7 @@ declare class RegExp {
 
     source: string;
 
-    private flags: string;
+    flags: string;
 
     constructor(source: string, flags?: string);
 
@@ -860,6 +862,77 @@ declare class Headers {
     delete(name: string): void;
 
     toRawString(): string;
+}
+
+@final
+@owned
+declare class URLSearchParams {
+    private _names: string[];
+    private _values: string[];
+    __version: int;
+
+    constructor(init?: string | [string, string][] | { [key: string]: string });
+
+    get size(): number;
+
+    append(name: string, value: string): void;
+
+    delete(name: string, value?: string): void;
+
+    get(name: string): string | null;
+
+    getAll(name: string): string[];
+
+    has(name: string, value?: string): boolean;
+
+    set(name: string, value: string): void;
+
+    sort(): void;
+
+    forEach(callback: (value: string, name: string) => void): void;
+
+    keys(): Iterator<string>;
+
+    values(): Iterator<string>;
+
+    entries(): Iterator<[string, string]>;
+
+    [Symbol.iterator](): Iterator<[string, string]>;
+
+    toString(): string;
+}
+
+@final
+@owned
+declare class URL {
+    protocol: string;
+    username: string;
+    password: string;
+    hostname: string;
+    port: string;
+    pathname: string;
+    hash: string;
+    searchParams: URLSearchParams;
+
+    private query: string;
+    private queryVersion: int;
+    private hasHost: boolean;
+
+    constructor(url: string, base?: string);
+
+    static canParse(url: string, base?: string): boolean;
+
+    get host(): string;
+
+    get origin(): string;
+
+    get search(): string;
+
+    get href(): string;
+
+    toString(): string;
+
+    toJSON(): string;
 }
 
 @final

@@ -1225,7 +1225,7 @@ function namedReplacementOf(source: string, replacement: string): string {
 @final
 export class MatchResults
 {
-    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "") {
+    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "", public input = "") {
     }
 
     [index: number]: string;
@@ -1368,7 +1368,7 @@ export class RegExp
 
     private match: Opaque | null = null;
 
-    constructor(public source: string, private flags = "") {
+    constructor(public source: string, public flags = "") {
         // TODO: finish flags - g, if it is provided it should change lastIndex
         // for now all regex changes lastIndex;
         for (const c of flags)
@@ -1434,7 +1434,7 @@ export class RegExp
         if (moves)
             this.lastIndex = lastIndex + regexp_match_results_suffix_position(cmatch);
 
-        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source);
+        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
     }
 
     test(s: string) {
@@ -3847,6 +3847,358 @@ export class DataView {
         let b: u64 = 0;
         memcpy(<Opaque>Ref(b), <Opaque>Ref(value), 8);
         return b;
+    }
+}
+
+// URL and URLSearchParams (TypeScriptCompiler#2181). A query's name and value, as a form writes them: `+` is a space
+function formEncode(text: string): string {
+    return uriEncode(text, "-_.*").replaceAll("%20", "+");
+}
+
+// (what is not %XX stays as it is: here that is no error)
+function formDecode(text: string): string {
+    const spaced = text.replaceAll("+", " ");
+    try {
+        return uriDecode(spaced, "");
+    } catch (e) {
+        return spaced;
+    }
+}
+
+@final
+export class URLSearchParams {
+    private _names: string[];
+    private _values: string[];
+    // (how many changes there were: a URL's query is written again after one)
+    __version: int = 0;
+
+    constructor(init?: string | [string, string][] | { [key: string]: string }) {
+        this._names = [];
+        this._values = [];
+        if (typeof init == "string") {
+            let query = <string>init;
+            if (query.startsWith("?")) query = query.substring(1);
+            for (const part of query.split("&")) {
+                if (part == "") continue;
+                const sep = part.indexOf("=");
+                this._names.push(formDecode(sep < 0 ? part : part.substring(0, sep)));
+                this._values.push(sep < 0 ? "" : formDecode(part.substring(sep + 1)));
+            }
+        } else if (Array.isArray(init)) {
+            for (const [k, v] of <[string, string][]>init) {
+                this._names.push(k + "");
+                this._values.push(v + "");
+            }
+        } else if (init !== undefined) {
+            const given = <{ [key: string]: string }>init;
+            for (const k in given) {
+                this._names.push(k + "");
+                this._values.push(given[k] + "");
+            }
+        }
+    }
+
+    get size(): number {
+        return this._names.length;
+    }
+
+    append(name: string, value: string): void {
+        this._names.push(name);
+        this._values.push(value);
+        this.__version++;
+    }
+
+    delete(name: string, value?: string): void {
+        this.keepOnly(name, value, -1);
+    }
+
+    get(name: string): string | null {
+        const i = this._names.indexOf(name);
+        if (i < 0) return null;
+        return this._values[i];
+    }
+
+    getAll(name: string): string[] {
+        const found: string[] = [];
+        for (let i = 0; i < this._names.length; i++) {
+            if (this._names[i] == name) found.push(this._values[i]);
+        }
+
+        return found;
+    }
+
+    has(name: string, value?: string): boolean {
+        for (let i = 0; i < this._names.length; i++) {
+            if (this._names[i] == name && (value === undefined || this._values[i] == value)) return true;
+        }
+
+        return false;
+    }
+
+    set(name: string, value: string): void {
+        const i = this._names.indexOf(name);
+        if (i < 0) {
+            this.append(name, value);
+            return;
+        }
+
+        this.keepOnly(name, undefined, i);
+        this._values[i] = value;
+    }
+
+    sort(): void {
+        // (a stable one: those of one name stay in their order)
+        for (let i = 1; i < this._names.length; i++) {
+            for (let j = i; j > 0 && this._names[j - 1] > this._names[j]; j--) {
+                const name = this._names[j] + "";
+                const value = this._values[j] + "";
+                this._names[j] = this._names[j - 1] + "";
+                this._values[j] = this._values[j - 1] + "";
+                this._names[j - 1] = name;
+                this._values[j - 1] = value;
+            }
+        }
+
+        this.__version++;
+    }
+
+    forEach(callback: (value: string, name: string) => void): void {
+        for (let i = 0; i < this._names.length; i++) {
+            callback(this._values[i] + "", this._names[i] + "");
+        }
+    }
+
+    @borrows("this")
+    *keys(): Iterator<string> {
+        for (let i = 0; i < this._names.length; i++) yield this._names[i] + "";
+    }
+
+    @borrows("this")
+    *values(): Iterator<string> {
+        for (let i = 0; i < this._values.length; i++) yield this._values[i] + "";
+    }
+
+    @borrows("this")
+    *entries(): Iterator<[string, string]> {
+        for (let i = 0; i < this._names.length; i++) yield [this._names[i] + "", this._values[i] + ""];
+    }
+
+    @borrows("this")
+    *[Symbol.iterator](): Iterator<[string, string]> {
+        for (let i = 0; i < this._names.length; i++) yield [this._names[i] + "", this._values[i] + ""];
+    }
+
+    toString(): string {
+        let text = "";
+        for (let i = 0; i < this._names.length; i++) {
+            if (i > 0) text += "&";
+            text += formEncode(this._names[i]) + "=" + formEncode(this._values[i]);
+        }
+
+        return text;
+    }
+
+    // drops those of `name` (and of `value`, when there is one) but the one at `kept`
+    private keepOnly(name: string, value: string | undefined, kept: int): void {
+        const names: string[] = [];
+        const values: string[] = [];
+        for (let i = 0; i < this._names.length; i++) {
+            if (i != kept && this._names[i] == name && (value === undefined || this._values[i] == value)) continue;
+            names.push(this._names[i] + "");
+            values.push(this._values[i] + "");
+        }
+
+        this._names = names;
+        this._values = values;
+        this.__version++;
+    }
+}
+
+function defaultPort(protocol: string): string {
+    switch (protocol) {
+        case "http:":
+        case "ws:": return "80";
+        case "https:":
+        case "wss:": return "443";
+        case "ftp:": return "21";
+    }
+
+    return "";
+}
+
+// the path without its `.` and `..`
+function resolvedPath(path: string): string {
+    const parts = path.split("/");
+    const kept: string[] = [];
+    for (let i = 1; i < parts.length; i++) {
+        const last = i == parts.length - 1;
+        if (parts[i] == "..") {
+            if (kept.length > 0) kept.pop();
+            if (last) kept.push("");
+        } else if (parts[i] == ".") {
+            if (last) kept.push("");
+        } else {
+            kept.push(uriEncode(parts[i], "-_.!~*'();:@&=+$,%[]|^"));
+        }
+    }
+
+    // (join takes no separator here)
+    let text = "";
+    for (let i = 0; i < kept.length; i++) text += "/" + kept[i];
+    return text;
+}
+
+// the length of the scheme a URL starts with, its `:` counted; 0 of a text without one
+function schemeLength(url: string): int {
+    for (let i: int = 0; i < url.length; i++) {
+        const c = url[i];
+        if (c == ':') return i > 0 ? i + 1 : 0;
+        const letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+        if (!letter && (i == 0 || !(c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'))) return 0;
+    }
+
+    return 0;
+}
+
+// (its parts are read; hash, pathname and the others may be assigned too, but are not checked or encoded then)
+@final
+export class URL {
+    protocol = "";
+    username = "";
+    password = "";
+    hostname = "";
+    port = "";
+    pathname = "";
+    hash = "";
+    searchParams: URLSearchParams;
+
+    private query = "";
+    private queryVersion: int = 0;
+    private hasHost = false;
+
+    constructor(url: string, base?: string) {
+        let rest = url.trim();
+        let scheme = schemeLength(rest);
+        if (scheme == 0) {
+            if (base === undefined) throw new TypeError("Invalid URL");
+            const from = new URL(base);
+            if (!from.hasHost) throw new TypeError("Invalid URL");
+            if (rest.startsWith("//")) {
+                rest = from.protocol + rest;
+            } else {
+                const path = from.pathname + "";
+                const asked = from.search;
+                const site = from.site();
+                if (rest.startsWith("/")) rest = site + rest;
+                else if (rest.startsWith("?")) rest = site + path + rest;
+                else if (rest.startsWith("#") || rest == "") rest = site + path + asked + rest;
+                else rest = site + path.substring(0, path.lastIndexOf("/") + 1) + rest;
+            }
+
+            scheme = schemeLength(rest);
+        }
+
+        this.protocol = rest.substring(0, scheme).toLowerCase();
+        rest = rest.substring(scheme);
+
+        const mark = rest.indexOf("#");
+        if (mark >= 0) {
+            const fragment = rest.substring(mark + 1);
+            this.hash = fragment == "" ? "" : "#" + uriEncode(fragment, "-_.!~*'();/?:@&=+$,#%[]|^{}\\");
+            rest = rest.substring(0, mark);
+        }
+
+        const question = rest.indexOf("?");
+        if (question >= 0) {
+            const asks = rest.substring(question + 1);
+            this.query = asks == "" ? "" : "?" + uriEncode(asks, "-_.!~*();/?:@&=+$,%[]|^{}`\\");
+            rest = rest.substring(0, question);
+        }
+
+        this.searchParams = new URLSearchParams(this.query + "");
+
+        const ordinary = defaultPort(this.protocol);
+        if (rest.startsWith("//")) {
+            this.hasHost = true;
+            rest = rest.substring(2);
+            const slash = rest.indexOf("/");
+            let authority = slash < 0 ? rest + "" : rest.substring(0, slash);
+            const path = slash < 0 ? "" : rest.substring(slash);
+            const at = authority.lastIndexOf("@");
+            if (at >= 0) {
+                const user = authority.substring(0, at);
+                const colon = user.indexOf(":");
+                this.username = colon < 0 ? user + "" : user.substring(0, colon);
+                if (colon >= 0) this.password = user.substring(colon + 1);
+                authority = authority.substring(at + 1);
+            }
+
+            const portAt = authority.lastIndexOf(":");
+            if (portAt > authority.lastIndexOf("]")) {
+                const digits = authority.substring(portAt + 1);
+                let value = 0;
+                for (let i = 0; i < digits.length; i++) {
+                    const digit = digits.charCodeAt(i) - 48;
+                    if (digit < 0 || digit > 9) throw new TypeError("Invalid URL");
+                    value = value * 10 + digit;
+                }
+
+                if (value > 65535) throw new TypeError("Invalid URL");
+                const number = digits == "" ? "" : `${value}`;
+                this.port = number == ordinary ? "" : number;
+                authority = authority.substring(0, portAt);
+            }
+
+            this.hostname = authority.toLowerCase();
+            if (ordinary != "" && (this.hostname == "" || this.hostname.includes(" "))) throw new TypeError("Invalid URL");
+            this.pathname = path != "" ? resolvedPath(path) : ordinary != "" || this.protocol == "file:" ? "/" : "";
+        } else if (ordinary != "") {
+            throw new TypeError("Invalid URL");
+        } else {
+            this.pathname = rest;
+        }
+    }
+
+    static canParse(url: string, base?: string): boolean {
+        try {
+            const made = new URL(url, base);
+            return made.protocol != "";
+        } catch (e) {
+            return false;
+        }
+    }
+
+    get host(): string {
+        return this.port == "" ? this.hostname + "" : this.hostname + ":" + this.port;
+    }
+
+    get origin(): string {
+        return defaultPort(this.protocol) == "" ? "null" : this.protocol + "//" + this.host;
+    }
+
+    get search(): string {
+        if (this.searchParams.__version == this.queryVersion) return this.query + "";
+        const text = this.searchParams.toString();
+        return text == "" ? "" : "?" + text;
+    }
+
+    get href(): string {
+        return this.site() + this.pathname + this.search + this.hash;
+    }
+
+    toString(): string {
+        return this.href;
+    }
+
+    toJSON(): string {
+        return this.href;
+    }
+
+    // what is before the path
+    private site(): string {
+        const user = this.username == "" && this.password == "" ? ""
+            : this.password == "" ? this.username + "@" : this.username + ":" + this.password + "@";
+        return this.hasHost ? this.protocol + "//" + user + this.host : this.protocol + "";
     }
 }
 

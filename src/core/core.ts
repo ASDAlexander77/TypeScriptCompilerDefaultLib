@@ -124,13 +124,40 @@ export class EvalError extends Error {
     }
 }
 
+// (a function: -mm=own refuses the test of an element where it narrows it)
+function isError(value: any): boolean {
+    return value instanceof Error;
+}
+
+function sameError(name: string, message: string): Error {
+    const made = new Error(message);
+    made.name = name;
+    return made;
+}
+
 export class AggregateError extends Error {
     public errors: any[];
 
     // (a copy of the errors: -mm=own can't make the caller give its array up)
     public constructor(errors: any[], message?: string, options?: ErrorOptions) {
         super(message, options);
-        this.errors = errors.slice();
+        if (__MEMORY_MODEL__ == "own") {
+            // (an `any` holding an object can't be copied there: an error is made again, with its name and its message,
+            // and what is neither an error nor a number is its text, TypeScriptCompiler#2196)
+            this.errors = [];
+            for (let i = 0; i < errors.length; i++) {
+                if (isError(errors[i])) {
+                    this.errors.push(sameError(`${(<Error>errors[i]).name}`, `${(<Error>errors[i]).message}`));
+                } else if (typeof errors[i] == "number") {
+                    this.errors.push(<number>errors[i]);
+                } else {
+                    this.errors.push(`${errors[i]}`);
+                }
+            }
+        } else {
+            this.errors = errors.slice();
+        }
+
         this.name = "AggregateError";
     }
 }
