@@ -11,65 +11,107 @@
 #include "tslang_export.h"
 #include "unicode_properties.h"
 #include "unicode_normalization.h"
+#include "regex_lookbehind.h"
 
 void regexp_error(int code);
 std::regex::flag_type get_flags(const char *flags);
 std::regex_constants::match_flag_type get_match_flags(const char *flags);
 
-extern "C" TSLANG_EXPORT size_t regexp_match_results_size(std::cmatch *cm)
+// What a match gives, the handle the library's RegExp holds: std::regex's results, or those of the matcher that takes a
+// lookbehind (regex_lookbehind.h), where `begin`, the start of the search, is not null
+struct RegexMatch
 {
-    return static_cast<size_t>(cm->size());
+    std::cmatch results;
+    const char *begin = nullptr;
+    std::vector<lookbehind::capture_t> captures;
+
+    size_t size() const
+    {
+        return begin ? captures.size() : results.size();
+    }
+
+    // from the start of the search to the match
+    size_t prefix() const
+    {
+        return static_cast<size_t>(begin ? captures[0].first - begin : results.prefix().length());
+    }
+
+    size_t length(size_t index) const
+    {
+        if (!begin)
+            return static_cast<size_t>(results.length(index));
+        return index < captures.size() ? static_cast<size_t>(captures[index].second - captures[index].first) : 0;
+    }
+
+    size_t position(size_t index) const
+    {
+        // (not results.position(): libc++ has no start to count from after a search that goes on, see get_match_flags_at)
+        if (!begin)
+            return static_cast<size_t>(results.prefix().length() + (results[index].first - results[0].first));
+        const auto matched = index < captures.size() && captures[index].first;
+        return static_cast<size_t>((matched ? captures[index].first : captures[0].second) - begin);
+    }
+
+    std::string text(size_t index) const
+    {
+        if (!begin)
+            return results[index].str();
+        const auto matched = index < captures.size() && captures[index].first;
+        return matched ? std::string(captures[index].first, captures[index].second) : std::string();
+    }
+
+    std::string format(const char *replacement) const
+    {
+        return begin ? lookbehind::format(captures, begin, replacement) : results.format(replacement);
+    }
+};
+
+extern "C" TSLANG_EXPORT size_t regexp_match_results_size(RegexMatch *cm)
+{
+    return cm->size();
 }
 
-extern "C" TSLANG_EXPORT size_t regexp_match_results_prefix_length(std::cmatch *cm)
+extern "C" TSLANG_EXPORT size_t regexp_match_results_prefix_length(RegexMatch *cm)
 {
-    return static_cast<size_t>(cm->prefix().length());
+    return cm->prefix();
 }
 
-extern "C" TSLANG_EXPORT size_t regexp_match_results_suffix_position(std::cmatch *cm)
+extern "C" TSLANG_EXPORT size_t regexp_match_results_suffix_position(RegexMatch *cm)
 {
-    return static_cast<size_t>(cm->prefix().length() + cm->operator[](0).length());
+    return cm->prefix() + cm->length(0);
 }
 
-extern "C" TSLANG_EXPORT void regexp_match_results_sub_match_str_copy_to(std::cmatch *cm, size_t subIndex, char *buffer, size_t count)
+extern "C" TSLANG_EXPORT void regexp_match_results_sub_match_str_copy_to(RegexMatch *cm, size_t subIndex, char *buffer, size_t count)
 {
-    cm->operator[](subIndex).str().copy(buffer, count);
+    cm->text(subIndex).copy(buffer, count);
 }
 
-extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_str_length(std::cmatch *cm, size_t subIndex)
+extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_str_length(RegexMatch *cm, size_t subIndex)
 {
-    return cm->operator[](subIndex).str().size();
+    return cm->text(subIndex).size();
 }
 
-extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_position(std::cmatch *cm, size_t subIndex)
+extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_position(RegexMatch *cm, size_t subIndex)
 {
-    // (not cm->position(): libc++ has no start to count from after a search that goes on, see get_match_flags_at)
-    return static_cast<size_t>(cm->prefix().length() + (cm->operator[](subIndex).first - cm->operator[](0).first));
+    return cm->position(subIndex);
 }
 
-extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_length(std::cmatch *cm, size_t subIndex)
+extern "C" TSLANG_EXPORT size_t regexp_match_results_sub_match_length(RegexMatch *cm, size_t subIndex)
 {
-    return static_cast<size_t>(cm->length(subIndex));
+    return cm->length(subIndex);
 }
 
-extern "C" TSLANG_EXPORT char* regexp_match_results_format(std::cmatch *cm, const char *replacement) 
+// a string of the caller's: new[], given back by regexp_free_string's delete[]
+static char *given_string(const std::string &text)
 {
-    auto result = cm->format(replacement);
+    char *buffer = new char[text.size() + 1];
+    std::memcpy(buffer, text.c_str(), text.size() + 1);
+    return buffer;
+}
 
-    auto len = result.size();
-
-    // new[], given back by regexp_free_string's delete[]
-    char* buffer = new char[len + 1];
-
-#ifdef _WIN32
-    memcpy_s(buffer, len + 1, result.c_str(), len);
-#else
-    std::memcpy(buffer, result.c_str(), len);
-#endif
-
-    buffer[len] = 0;
-    
-    return buffer;    
+extern "C" TSLANG_EXPORT char *regexp_match_results_format(RegexMatch *cm, const char *replacement)
+{
+    return given_string(cm->format(replacement));
 }
 
 // The named groups of a pattern, which std::regex does not know (TypeScriptCompiler#1654): `(?<year>\d+)` is `(\d+)` there,
@@ -499,6 +541,47 @@ static std::shared_ptr<const std::regex> compile_regex(const char *expr, const c
     return std::make_shared<const std::regex>(source, get_flags(flags));
 }
 
+// a pattern with a lookbehind, which std::regex does not take (TypeScriptCompiler#2170)
+struct LookbehindPattern
+{
+    lookbehind::NodePtr root;
+    int groups = 0;
+};
+
+// null of a pattern without one
+static std::unique_ptr<LookbehindPattern> compile_lookbehind(const char *expr, const char *flags)
+{
+    if (!std::strstr(expr, "(?<=") && !std::strstr(expr, "(?<!"))
+        return nullptr;
+    std::vector<std::string> names;
+    const std::string source = without_group_names(expr, names);
+    if (!lookbehind::is_needed(source))
+        return nullptr;
+    const lookbehind::property_t property = [](const std::string &name) {
+        lookbehind::ranges_t ranges;
+        for (const auto &range : property_ranges(name))
+            ranges.push_back({static_cast<uint32_t>(range.first), static_cast<uint32_t>(range.second)});
+        return ranges;
+    };
+    lookbehind::Parser parser(source, flags, property);
+    auto pattern = std::make_unique<LookbehindPattern>();
+    pattern->root = parser.parse();
+    pattern->groups = parser.groups;
+    return pattern;
+}
+
+static std::unique_ptr<LookbehindPattern> make_lookbehind(const char *expr, const char *flags)
+{
+    try
+    {
+        return compile_lookbehind(expr, flags);
+    }
+    catch (property_error &)
+    {
+        throw std::regex_error(std::regex_constants::error_ctype);
+    }
+}
+
 // ...for a match: a property error as std::regex's
 static std::shared_ptr<const std::regex> make_regex(const char *expr, const char *flags)
 {
@@ -520,7 +603,8 @@ extern "C" TSLANG_EXPORT int regexp_check(const char *expr, const char *flags)
     try
     {
         // (made as a match makes it: one with property escapes is kept, not freed here)
-        compile_regex(expr, flags);
+        if (!compile_lookbehind(expr, flags))
+            compile_regex(expr, flags);
         return 0;
     }
     catch (property_error &e)
@@ -575,11 +659,17 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
 {
     try
     {
+        if (auto behind = make_lookbehind(expr, flags))
+        {
+            lookbehind::Matcher matcher(s, flags, behind->groups);
+            return matcher.search(*behind->root, position) ? static_cast<int>(matcher.captures[0].second - (s + position)) : -1;
+        }
+
         std::cmatch cm;
         auto pattern = make_regex(expr, flags);
         if (std::regex_search(s + position, cm, *pattern, get_match_flags_at(flags, position)))
         {
-            return static_cast<int>(regexp_match_results_suffix_position(&cm));
+            return static_cast<int>(cm.prefix().length() + cm.length(0));
         }
 
         return -1;
@@ -592,21 +682,36 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
     return -1;
 }
 
-extern "C" TSLANG_EXPORT std::cmatch *regexp_exec(const char *expr, const char *flags, const char *s, size_t position, std::cmatch *cm)
+extern "C" TSLANG_EXPORT RegexMatch *regexp_exec(const char *expr, const char *flags, const char *s, size_t position, RegexMatch *cm)
 {
     // the results it makes here are the caller's only when it returns them: with no match, or a
     // pattern that is not one, they are given back, where they used to be lost
-    std::cmatch *made = nullptr;
+    RegexMatch *made = nullptr;
     try
     {
         if (cm == nullptr)
         {
-            made = new std::cmatch();
+            made = new RegexMatch();
             cm = made;
         }
 
+        if (auto behind = make_lookbehind(expr, flags))
+        {
+            lookbehind::Matcher matcher(s, flags, behind->groups);
+            if (matcher.search(*behind->root, position))
+            {
+                cm->begin = s + position;
+                cm->captures = std::move(matcher.captures);
+                return cm;
+            }
+
+            delete made;
+            return nullptr;
+        }
+
+        cm->begin = nullptr;
         auto pattern = make_regex(expr, flags);
-        if (std::regex_search(s + position, *cm, *pattern, get_match_flags_at(flags, position)))
+        if (std::regex_search(s + position, cm->results, *pattern, get_match_flags_at(flags, position)))
         {
             return cm;
         }
@@ -624,23 +729,42 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
 {
     try
     {
+        if (auto behind = make_lookbehind(expr, flags))
+        {
+            const auto everyMatch = std::strchr(flags, 'g') != nullptr;
+            const auto length = std::strlen(s);
+            lookbehind::Matcher matcher(s, flags, behind->groups);
+            std::string result;
+            size_t copied = 0;
+            size_t position = 0;
+            while (position <= length && matcher.search(*behind->root, position))
+            {
+                const auto start = static_cast<size_t>(matcher.captures[0].first - s);
+                const auto end = static_cast<size_t>(matcher.captures[0].second - s);
+                result.append(s + copied, start - copied);
+                result += lookbehind::format(matcher.captures, s, replacement);
+                copied = end;
+                position = end;
+                if (!everyMatch)
+                    break;
+                if (end == start)
+                {
+                    // (an empty match: on by a whole character)
+                    if (end >= length)
+                        break;
+                    auto next = s + end;
+                    lookbehind::read_forward(next, s + length);
+                    position = static_cast<size_t>(next - s);
+                }
+            }
+
+            result.append(s + copied, length - copied);
+            return given_string(result);
+        }
+
         std::string text(s);
         auto pattern = make_regex(expr, flags);
-        auto result = std::regex_replace(text, *pattern, replacement, get_match_flags(flags));
-        
-        auto len = result.size();
-
-        char* buffer = new char[len + 1];
-
-#ifdef _WIN32
-        memcpy_s(buffer, len + 1, result.c_str(), len);
-#else
-        std::memcpy(buffer, result.c_str(), len);
-#endif
-
-        buffer[len] = 0;
-        
-        return buffer;
+        return given_string(std::regex_replace(text, *pattern, replacement, get_match_flags(flags)));
     }
     catch (std::regex_error &e)
     {
@@ -650,7 +774,7 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
     return nullptr;
 }
 
-extern "C" TSLANG_EXPORT void regexp_free(std::cmatch *cm)
+extern "C" TSLANG_EXPORT void regexp_free(RegexMatch *cm)
 {
     if (cm != nullptr)
     {
