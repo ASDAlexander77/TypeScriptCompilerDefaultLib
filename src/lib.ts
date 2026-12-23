@@ -102,6 +102,15 @@ function textOfParts(parts: string[]): string {
     return newString;
 }
 
+// the text from `start` up to `end`, both within it and in order
+function pieceOf(text: string, start: int, end: int): string {
+    const count = end - start;
+    if (count == 0) return "";
+    const newString = "".clone().resize(count);
+    boundedCopy(Ref(newString[0]), sizeof<char>() * count, Ref(text[start]), sizeof<char>() * count);
+    return newString;
+}
+
 // the bytes of the text, which are its UTF-8, each as %XX but letters, digits and those in `kept`
 function uriEncode(text: string, kept: string): string {
     const digits = "0123456789ABCDEF";
@@ -320,6 +329,10 @@ namespace __Number {
         if (value == 0) value = 0;
         const kind = exponential ? "e" : "f";
         const size = digits + 80;
+        // (a tie needs a value whose last binary digit is at most the `digits + 1`th after the point: for most the text
+        // is made once, not looked for a tie in one 30 digits longer)
+        const lastPlace = value * 2 ** (digits + 1);
+        if (!exponential && lastPlace != Math.floor(lastPlace)) return convertNumber(size, `%.${digits}${kind}`, value);
         const exact = convertNumber(size, `%.${digits + 30}${kind}`, value);
         let end = exact.length;
         if (exponential) end = exact.indexOf("e");
@@ -1891,7 +1904,7 @@ namespace __String {
         {
             position = 0;
         }
-        else if (position > this.length)
+        else if (position > 0 && position > this.length)
         {
             position = this.length;
         }
@@ -2437,20 +2450,25 @@ namespace __String {
 
             // a piece before every separator and one after the last, empty ones too (`"a,".split(",")` is two, and `""` one);
             // a negative limit is no limit, as in JavaScript
-            let pos = 0;
+            // the lengths once: each is a walk to the text's end, and one for every piece made the time grow with the
+            // square of the text
+            const len: int = this.length;
+            const separatorLength: int = separator.length;
+            let pos: int = 0;
             while (true) {
-                const matchPos = this.indexOf(separator, pos);
-                if (matchPos === -1) {
-                    result.push(this.substring(pos));
+                const found = strstr(<string>Ref(this[pos]), separator);
+                if (found == null) {
+                    result.push(pieceOf(this, pos, len));
                     break;
                 }
 
-                result.push(this.substring(pos, matchPos));
+                const matchPos: int = <index>found - <index>Ref(this[0]);
+                result.push(pieceOf(this, pos, matchPos));
                 if (limit != undefined && limit > 0 && result.length >= limit) {
                     break;
                 }
 
-                pos = matchPos + separator.length;
+                pos = matchPos + separatorLength;
             }
 
             return result;    

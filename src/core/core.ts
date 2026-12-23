@@ -248,29 +248,25 @@ export namespace PrimeHelpers
 export namespace HashHelpers
 {
     export function hashCodeBinary(key: Opaque, size: index): int {
-        let hashValue = 0;
-        let power = 1;
-        const mod = 10 ** 9 + 7;
+        // each step wraps at 32 bits: a remainder by a number (`10 ** 9 + 7`) was a floating-point division, two for every
+        // four bytes, most of the time of a lookup in a Map or a Record
+        let hashValue: uint = 2166136261;
 
         const value4BytesRef: Reference<i32> = key;
         const count4 = size >> 2;
         for (let offset = 0; offset < count4; offset ++) {
-            const v32 = Deref(value4BytesRef[offset]);
-            hashValue = (hashValue + v32 * power) % mod;
-            //print("v32=", v32, "offset=", offset, "addr=", value4BytesRef[offset], "hash=", hashValue);
-            power = (power * PrimeHelpers.hashPrime) % mod
-        }        
+            hashValue = (hashValue ^ <uint>Deref(value4BytesRef[offset])) * 16777619;
+            // (a product only carries upwards: the high bits of a double, where a small whole number has all of its own)
+            hashValue = hashValue ^ (hashValue >>> 15);
+        }
 
         const start4 = count4 << 2;
         const valueByteRef: Reference<byte> = key;
         for (let offset = start4; offset < size; offset ++) {
-            const v8 = Deref(valueByteRef[offset]);
-            hashValue = (hashValue + v8 * power) % mod;
-            //print("v8=", v8, "offset=", offset, "addr=", value4BytesRef[offset], "hash=", hashValue);
-            power = (power * PrimeHelpers.hashPrime) % mod
+            hashValue = (hashValue ^ <uint>Deref(valueByteRef[offset])) * 16777619;
         }
 
-        return hashValue;        
+        return <int>(hashValue ^ (hashValue >>> 13));
     }
 
     export function hashCodeString(key: string): int {
