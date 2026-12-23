@@ -3285,88 +3285,85 @@ function __finally<T>(this: T, onFinally: () => void): T {
     return this;
 }
 
-// JSON.stringify, over JsonValue (src/lib.ts, with JSON.parse). Generic: it is told what it was given by
+// JSON.stringify, over __JsonText (src/lib.ts, with JSON.parse). Generic: it is told what it was given by
 // the type each call is made with. An object literal's or a tuple's fields are walked by `for...in`, which
 // the compiler makes for each field of the type; a class goes by its `toJSON()` if it has one, else by its fields.
 namespace JSON {
-    // A value as a JsonValue. R: a signature is read before lib.ts declares JsonValue, a default type
+    // Writes a value. W: a signature is read before lib.ts declares __JsonText, a default type
     // only when the function is used. An else chain: code after an `if` the type settles is still
     // compiled for that type, and a null cannot be cast to a number.
     // the class objects being written, the outer first (not under -mm=own); cleared by each stringify, as a throw leaves it
     let classesSeen: any[] = [];
 
-    function toValue<T, R = JsonValue>(value: T): R {
-        // an `any` met inside (an element of an `any[]`, a field): its kind is known at run time only, and anyToValue
+    function writeValue<T, W = __JsonText>(out: W, value: T): void {
+        // an `any` met inside (an element of an `any[]`, a field): its kind is known at run time only, and writeAny
         // keeps the arrays and objects it is inside of. Taken by its run-time kind here, a self-holding `any[]` recursed
         // until the stack ran out (TypeScriptCompiler#1895)
         if (__MEMORY_MODEL__ == "own") {
-            return knownToValue(value);
+            writeKnown(out, value);
         } else {
             // (no else: the code of one is made even where the test is true for the type)
             if (__fits<string, __KnownToJson<T>>("")) {
-                return knownToValue(value);
+                writeKnown(out, value);
+                return;
             }
 
-            return anyToValue(<any>value);
+            writeAny(out, <any>value);
         }
     }
 
-    function knownToValue<T, R = JsonValue>(value: T): R {
+    function writeKnown<T, W = __JsonText>(out: W, value: T): void {
         // (`value` by its own type: in the branch of a `typeof` it may have its kind only)
         const given: T = value;
         if (typeof value == "string") {
             // (a null of it: an invalid Date's toJSON, TypeScriptCompiler#1748)
             if (given === null) {
-                return new JsonValue();
+                out.none();
+            } else {
+                out.quoted(<string>value);
             }
-
-            // a copy: the JsonValue keeps its string, and an array's element is only lent here
-            return JsonValue.ofString(<string>value + "");
         } else if (typeof value == "boolean") {
-            return JsonValue.ofBoolean(<boolean>value);
+            out.bool(<boolean>value);
         } else if (typeof value == "null") {
-            return new JsonValue();
+            out.none();
         } else if (typeof value == "undefined") {
-            return new JsonValue();
+            out.none();
         } else if (typeof value == "array") {
             if (given === null) {
-                return new JsonValue();
-            }
+                out.none();
+            } else {
+                out.begin(false);
+                for (const element of value) {
+                    out.item();
+                    writeValue(out, element);
+                }
 
-            const result = JsonValue.newArray();
-            for (const element of value) {
-                result.push(toValue(element));
+                out.end(false);
             }
-
-            return result;
         } else if (typeof value == "class") {
             if (given === null) {
-                return new JsonValue();
+                out.none();
             } else if (value instanceof ObjectDictionary) {
                 // (of a union, `string | Record<string, number>`, its object: a union has no fields to walk,
                 // TypeScriptCompiler#2118)
-                return fieldsToValue(<__ObjectMember<T>>given!);
+                writeFields(out, <__ObjectMember<T>>given!);
             } else {
                 if (value instanceof JsonValue) {
-                    // -mm=own: the value is only lent to JSON.stringify, and the result owns what it holds,
-                    // so it holds a copy (elsewhere the result shares it)
-                    if (__MEMORY_MODEL__ == "own") {
-                        return (<JsonValue>value).clone();
-                    } else {
-                        return <JsonValue>value;
-                    }
+                    (<JsonValue>value).write(out);
+                    return;
                 }
 
                 // (a Map or a Set: {}, TypeScriptCompiler#1957)
                 if (__fits<string, __JsonAsEmpty<T>>("")) {
-                    return JsonValue.newObject();
+                    writeEmpty(out);
+                    return;
                 }
 
                 if (__MEMORY_MODEL__ == "own") {
                     if ("toJSON" in value) {
-                        return toValue(value.toJSON());
+                        writeValue(out, value.toJSON());
                     } else {
-                        return fieldsToValue(given);
+                        writeFields(out, given);
                     }
                 } else {
                     // one of the objects it is inside of again: a circular structure (TypeScriptCompiler#1895)
@@ -3378,15 +3375,13 @@ namespace JSON {
                     }
 
                     classesSeen.push(self);
-                    let result: JsonValue;
                     if ("toJSON" in value) {
-                        result = toValue(value.toJSON());
+                        writeValue(out, value.toJSON());
                     } else {
-                        result = fieldsToValue(given);
+                        writeFields(out, given);
                     }
 
                     classesSeen.pop();
-                    return result;
                 }
             }
         } else if (typeof value == "interface") {
@@ -3395,96 +3390,109 @@ namespace JSON {
                 // (which reads no `any` by key)
                 throw new TypeError("JSON.stringify of an interface value is not supported under -mm=own");
             } else {
-                return anyToValue(<any>value);
+                writeAny(out, <any>value);
             }
         } else if (typeof value == "function") {
-            return new JsonValue();
+            out.none();
         } else if (typeof value == "tuple") {
             if (value === undefined) {
-                return new JsonValue();
+                out.none();
             } else {
                 // an object literal's own toJSON() (`{ x: 1, toJSON() { return { x: this.x }; } }`): what it gives, as a
                 // class's (it was left out, and the object written as {}, TypeScriptCompiler#1956)
                 if (__fits<string, __HasToJSON<T>>("")) {
-                    return toValue(value!.toJSON());
+                    writeValue(out, value!.toJSON());
+                    return;
                 }
 
-                return fieldsToValue(value!);
+                writeFields(out, value!);
             }
         } else if (typeof value == "object") {
             // (`{ a: number } | null` is "object" when it is null too, TypeScriptCompiler#1734)
             if (value === null || value === undefined) {
-                return new JsonValue();
+                out.none();
             } else {
                 // an object literal's own toJSON() (`{ x: 1, toJSON() { return { x: this.x }; } }`): what it gives, as a
                 // class's (it was left out, and the object written as {}, TypeScriptCompiler#1956)
                 if (__fits<string, __HasToJSON<T>>("")) {
-                    return toValue(value!.toJSON());
+                    writeValue(out, value!.toJSON());
+                    return;
                 }
 
                 // (a union of an array and an object has the object here, an array was taken above, TypeScriptCompiler#2118.
                 // No else: the code of one is made even where the test is true for the type)
                 if (__fits<string, __HoldsNoArray<T>>("")) {
-                    return fieldsToValue(value!);
+                    writeFields(out, value!);
+                    return;
                 }
 
                 if (__fits<string, __HoldsArrayAndObject<T>>("")) {
-                    return fieldsToValue(<__ObjectMember<T>>given!);
+                    writeFields(out, <__ObjectMember<T>>given!);
+                    return;
                 }
 
-                return new JsonValue();
+                out.none();
             }
         } else if (typeof value == "bigint") {
             throw new TypeError("JSON.stringify cannot serialize a BigInt");
         } else if (typeof value == "number") {
-            return JsonValue.ofNumber(<number>value);
+            out.num(<number>value);
         } else {
-            return new JsonValue();
+            out.none();
         }
     }
 
     // An object literal or a tuple. `for...in` is made for each of its fields, `key` a literal, so
     // `value[key]` is that field with its own type. A tuple of unnamed fields ("0", "1", ...) is an array,
     // as in JavaScript; a function or an undefined field is left out of an object, and is null in an array.
-    function fieldsToValue<T, R = JsonValue>(value: T): R {
+    function writeFields<T, W = __JsonText>(out: W, value: T): void {
         // (a Map or a Set, one of several in an array: {}, TypeScriptCompiler#2231)
         if (__fits<string, __JsonHasFields<T>>("")) {
-            return writtenFieldsToValue(value);
+            writeEachField(out, value);
+            return;
         }
 
-        return JsonValue.newObject();
+        writeEmpty(out);
     }
 
-    function writtenFieldsToValue<T, R = JsonValue>(value: T): R {
+    function writeEmpty<W = __JsonText>(out: W): void {
+        out.begin(true);
+        out.end(true);
+    }
+
+    function writeEachField<T, W = __JsonText>(out: W, value: T): void {
         if ("0" in value) {
-            const result = JsonValue.newArray();
+            out.begin(false);
             for (const key in value) {
+                out.item();
                 if (typeof value[key] == "function" || typeof value[key] == "null" || typeof value[key] == "undefined" || value[key] === undefined) {
-                    result.push(new JsonValue());
+                    out.none();
                 } else {
-                    result.push(toValue(value[key]!));
+                    writeValue(out, value[key]!);
                 }
             }
 
-            return result;
+            out.end(false);
         } else {
-            const result = JsonValue.newObject();
+            out.begin(true);
             for (const key in value) {
                 if (typeof value[key] == "function") {
                     // left out
                 } else if (typeof value[key] == "null") {
-                    result.set(key, new JsonValue());
+                    out.key(key);
+                    out.none();
                 } else if (typeof value[key] == "undefined") {
                     // left out: a field of type undefined, settled by its type, so the `!` below (never) is not
                     // compiled for it (TypeScriptCompiler#1805)
                 } else if (value[key] === undefined) {
                     // left out
                 } else {
-                    result.set(key, toValue(value[key]!));
+                    out.key(key);
+                    writeValue(out, value[key]!);
                 }
             }
 
-            return result;
+            out.end(true);
         }
     }
 
@@ -3505,21 +3513,25 @@ namespace JSON {
     // what an `any` holds is known at run time only (TypeScriptCompiler#1623)
     // `seen`: the arrays and objects it is inside of; one of them again is a circular structure, a TypeError, as in
     // JavaScript (it recursed until the stack ran out, TypeScriptCompiler#1895)
-    function anyToValue<R = JsonValue>(value: any, seen: any[] = []): R {
+    function writeAny<W = __JsonText>(out: W, value: any, seen: any[] = []): void {
         if (value === undefined || value === null || typeof value === "function") {
-            return new JsonValue();
+            out.none();
+            return;
         }
 
         if (typeof value === "string") {
-            return JsonValue.ofString(`${value}`);
+            out.quoted(<string>value);
+            return;
         }
 
         if (typeof value === "boolean") {
-            return JsonValue.ofBoolean(<boolean>value);
+            out.bool(<boolean>value);
+            return;
         }
 
         if (typeof value === "number") {
-            return JsonValue.ofNumber(<number>value);
+            out.num(<number>value);
+            return;
         }
 
         for (const outer of seen) {
@@ -3530,26 +3542,36 @@ namespace JSON {
 
         seen.push(value);
         if (typeof value === "array") {
-            const list = JsonValue.newArray();
+            out.begin(false);
             const length = <number>value.length;
             for (let i = 0; i < length; i++) {
-                list.push(anyToValue(value[i], seen));
+                out.item();
+                writeAny(out, value[i], seen);
             }
 
+            out.end(false);
             seen.pop();
-            return list;
+            return;
         }
 
-        const result = JsonValue.newObject();
+        out.begin(true);
         for (const key in value) {
             const field = value[key];
             if (field !== undefined && typeof field !== "function") {
-                result.set(key, anyToValue(field, seen));
+                out.key(key);
+                writeAny(out, field, seen);
             }
         }
 
+        out.end(true);
         seen.pop();
-        return result;
+    }
+
+    // an `any` as a JsonValue, through its text: for a replacer function, which is asked about each value
+    function anyToValue<R = JsonValue>(value: any): R {
+        const out = new __JsonText("", true);
+        writeAny(out, value);
+        return JsonValue.parseExact(out.text());
     }
 
     // the keys a replacer array keeps (`JSON.stringify(o, ["a", "c"])`, TypeScriptCompiler#1830); none for null
@@ -3615,24 +3637,37 @@ namespace JSON {
             filtered = typeof replacer == "array";
         }
 
-        if (__MEMORY_MODEL__ == "own") {
-            // (which reads no `any` by key: the compiler says so)
-            const json = toValue(value);
-            return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
-        } else {
+        if (__MEMORY_MODEL__ != "own") {
             classesSeen = [];
+        }
+
+        // a replacer is asked about the value as a JsonValue, read from its text (with NaN and -0 in it as they are)
+        const replaces = filtered || typeof replacer == "function";
+        const out = new __JsonText(replaces ? "" : spacing, replaces);
+        writeGiven(out, value);
+        if (filtered) {
+            return JsonValue.parseExact(out.text()).kept(keys).stringify(spacing);
+        }
+
+        if (__MEMORY_MODEL__ != "own") {
+            // (own reads no `any` by key: the compiler says so)
             if (typeof replacer == "function") {
-                const json: JsonValue = __fits<string, __KnownType<T>>("") ? toValue(value) : anyToValue(<any>value);
-                const replaced = replacedValue(json, "", <P>replacer);
+                const replaced = replacedValue(JsonValue.parseExact(out.text()), "", <P>replacer);
                 return replaced === undefined ? <string><any>undefined : replaced.stringify(spacing);
             }
+        }
 
+        return out.text();
+    }
+
+    function writeGiven<T, W = __JsonText>(out: W, value: T): void {
+        if (__MEMORY_MODEL__ == "own") {
+            writeValue(out, value);
+        } else {
             if (__fits<string, __KnownType<T>>("")) {
-                const json = toValue(value);
-                return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
+                writeValue(out, value);
             } else {
-                const json = anyToValue(<any>value);
-                return filtered ? json.kept(keys).stringify(spacing) : json.stringify(spacing);
+                writeAny(out, <any>value);
             }
         }
     }

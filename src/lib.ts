@@ -4574,25 +4574,6 @@ const JSON_MAX_DEPTH = 512;
 // An object with this many members or more finds a member by its name through a table.
 const JSON_INDEX_FROM = 16;
 
-function jsonAppend(output: char[], text: string): void {
-    // the length once: it is a walk to the text's end each time it is asked for
-    const length = text.length;
-    for (let i = 0; i < length; i++) {
-        output.push(text[i]);
-    }
-}
-
-function jsonNewLine(output: char[], space: string, level: int): void {
-    if (space.length == 0) {
-        return;
-    }
-
-    output.push(<char>0x0A);
-    for (let i = 0; i < level; i++) {
-        jsonAppend(output, space);
-    }
-}
-
 function jsonHexDigit(digit: int): char {
     if (digit < 10) {
         return <char>(0x30 + digit);
@@ -4601,36 +4582,220 @@ function jsonHexDigit(digit: int): char {
     return <char>(0x61 + digit - 10);
 }
 
-function jsonAppendQuoted(output: char[], text: string): void {
-    output.push(<char>0x22);
-    const length = text.length;
-    for (let i = 0; i < length; i++) {
-        const c = <int>text[i];
-        let escape = 0;
-        switch (c) {
-            case 0x22: escape = 0x22; break;
-            case 0x5C: escape = 0x5C; break;
-            case 0x08: escape = 0x62; break;
-            case 0x0C: escape = 0x66; break;
-            case 0x0A: escape = 0x6E; break;
-            case 0x0D: escape = 0x72; break;
-            case 0x09: escape = 0x74; break;
+// The text of a JSON value, written while the value is walked: JSON.stringify's (src/generics/lib.generics.ts) and
+// JsonValue's. The commas, the lines and their indentation are its own.
+@final
+export class __JsonText {
+    private buffer: char[];
+    // how much of the buffer is written, and how much there is
+    private used: int;
+    private room: int;
+    private level: int;
+    // nothing is written yet in the array or object being written
+    private first: boolean;
+    // an array's or object's `space` a level, "" for a text of one line
+    private space: string;
+    // NaN, the infinities and -0 written as they are, for JsonValue.parseExact: a text in between only
+    private exact: boolean;
+
+    public constructor(space: string, exact: boolean) {
+        this.buffer = [];
+        this.buffer.length = 120;
+        this.used = 0;
+        this.room = 120;
+        this.level = 0;
+        this.first = true;
+        this.space = space + "";
+        this.exact = exact;
+    }
+
+    // (the public ones first, in the order of lib.d.ts: a program calls them by their place)
+    public text(): string {
+        const length = this.used;
+        const result = "".clone().resize(length);
+        boundedCopy(Ref(result[0]), length, Ref(this.buffer[0]), length);
+        return result;
+    }
+
+    // before each element of an array; key() does it for an object's member
+    public item(): void {
+        if (this.first) {
+            this.first = false;
+        } else {
+            this.put(0x2C);
         }
 
-        if (escape != 0) {
-            output.push(<char>0x5C);
-            output.push(<char>escape);
-        } else if (c < 0x20) {
-            jsonAppend(output, "\\u00");
-            output.push(jsonHexDigit(c >> 4));
-            output.push(jsonHexDigit(c & 15));
-        } else {
-            // the bytes of a character past ASCII go as they are: the text is UTF-8
-            output.push(text[i]);
+        this.line();
+    }
+
+    public key(name: string): void {
+        this.item();
+        this.quoted(name);
+        this.put(0x3A);
+        if (this.space.length > 0) {
+            this.put(0x20);
         }
     }
 
-    output.push(<char>0x22);
+    // an array, or an object
+    public begin(isObject: boolean): void {
+        this.level++;
+        if (this.level > JSON_MAX_DEPTH + 1) {
+            throw new RangeError("JSON value is nested too deeply, or contains itself");
+        }
+
+        this.put(isObject ? 0x7B : 0x5B);
+        this.first = true;
+    }
+
+    public end(isObject: boolean): void {
+        this.level--;
+        if (!this.first) {
+            this.line();
+        }
+
+        this.put(isObject ? 0x7D : 0x5D);
+        this.first = false;
+    }
+
+    public none(): void {
+        this.raw("null", 0, 4);
+    }
+
+    public bool(value: boolean): void {
+        if (value) {
+            this.raw("true", 0, 4);
+        } else {
+            this.raw("false", 0, 5);
+        }
+    }
+
+    // JavaScript's text for a number; JSON has no NaN or Infinity, and no -0
+    public num(value: number): void {
+        const whole = value > -1000000000 && value < 1000000000 ? <int>value : 0;
+        if (whole == value) {
+            if (whole != 0) {
+                this.integer(whole);
+            } else if (this.exact && 1 / value < 0) {
+                this.raw("-0", 0, 2);
+            } else {
+                this.put(0x30);
+            }
+        } else if (isFinite(value) || this.exact) {
+            const text = value.toString();
+            this.raw(text, 0, text.length);
+        } else {
+            this.none();
+        }
+    }
+
+    public quoted(text: string): void {
+        const length: int = text.length;
+        this.need(length + 2);
+        this.put(0x22);
+        // what needs no escape is copied in one go; the bytes of a character past ASCII go as they are: the text is UTF-8
+        let start = 0;
+        for (let i = 0; i < length; i++) {
+            const c = <int>text[i];
+            if (c >= 0x20 && c != 0x22 && c != 0x5C) {
+                continue;
+            }
+
+            this.raw(text, start, i - start);
+            start = i + 1;
+            this.put(0x5C);
+            switch (c) {
+                case 0x22: this.put(0x22); break;
+                case 0x5C: this.put(0x5C); break;
+                case 0x08: this.put(0x62); break;
+                case 0x0C: this.put(0x66); break;
+                case 0x0A: this.put(0x6E); break;
+                case 0x0D: this.put(0x72); break;
+                case 0x09: this.put(0x74); break;
+                default:
+                    this.raw("u00", 0, 3);
+                    this.put(<int>jsonHexDigit(c >> 4));
+                    this.put(<int>jsonHexDigit(c & 15));
+                    break;
+            }
+        }
+
+        this.raw(text, start, length - start);
+        this.put(0x22);
+    }
+
+    // room for `count` more
+    private need(count: int): void {
+        if (this.used + count <= this.room) {
+            return;
+        }
+
+        let room = this.room * 2;
+        while (room < this.used + count) {
+            room *= 2;
+        }
+
+        this.buffer.length = room;
+        this.room = room;
+    }
+
+    private put(c: int): void {
+        if (this.used == this.room) {
+            this.need(1);
+        }
+
+        this.buffer[this.used] = <char>c;
+        this.used++;
+    }
+
+    // `count` characters of the text from `start` on, as they are
+    private raw(text: string, start: int, count: int): void {
+        if (count <= 0) {
+            return;
+        }
+
+        this.need(count);
+        boundedCopy(Ref(this.buffer[this.used]), count, Ref(text[start]), count);
+        this.used += count;
+    }
+
+    private line(): void {
+        const width: int = this.space.length;
+        if (width == 0) {
+            return;
+        }
+
+        this.put(0x0A);
+        for (let i = 0; i < this.level; i++) {
+            this.raw(this.space, 0, width);
+        }
+    }
+
+    // not 0, and of nine digits at most
+    private integer(value: int): void {
+        let rest = value;
+        if (rest < 0) {
+            this.put(0x2D);
+            rest = -rest;
+        }
+
+        let digits = 1;
+        let limit = 10;
+        while (digits < 9 && rest >= limit) {
+            digits++;
+            limit *= 10;
+        }
+
+        this.need(digits);
+        for (let at = this.used + digits - 1; at >= this.used; at--) {
+            // (`/` and `%` would divide; the product's whole part is right for every value of nine digits)
+            const tenth = <int>(rest * 0.1);
+            this.buffer[at] = <char>(0x30 + rest - tenth * 10);
+            rest = tenth;
+        }
+
+        this.used += digits;
+    }
 }
 
 // A JSON value. The compiler has no objects whose fields are found at run time, so `JSON.parse` gives
@@ -4700,7 +4865,13 @@ export class JsonValue {
     // what JSON.parse does: a SyntaxError for what is not JSON
     public static parse(text: string): JsonValue {
         // a copy: under -mm=own the parser keeps what it is given, and this function only borrows it
-        const parser = new JsonParser(text + "");
+        const parser = new JsonParser(text + "", false);
+        return parser.parseDocument();
+    }
+
+    // a text __JsonText wrote as exact
+    public static parseExact(text: string): JsonValue {
+        const parser = new JsonParser(text + "", true);
         return parser.parseDocument();
     }
 
@@ -4949,11 +5120,9 @@ export class JsonValue {
 
     // the JSON text; `space` indents it, one per level
     public stringify(space = ""): string {
-        const output: char[] = [];
-        this.write(output, space, 0);
-        output.push(<char>0);
-        // a copy: output goes with this function
-        return <string><Opaque>Ref(output[0]) + "";
+        const output = new __JsonText(space, false);
+        this.write(output);
+        return output.text();
     }
 
     public toString(): string {
@@ -4965,6 +5134,26 @@ export class JsonValue {
     // cannot do.
     public toJSON(): string {
         return this.stringify();
+    }
+
+    public write(output: __JsonText): void {
+        switch (this.tag) {
+            case JSON_BOOLEAN:
+                output.bool(this.flag);
+                return;
+            case JSON_NUMBER:
+                output.num(this.num);
+                return;
+            case JSON_STRING:
+                output.quoted(this.str);
+                return;
+            case JSON_ARRAY:
+            case JSON_OBJECT:
+                this.writeContainer(output);
+                return;
+        }
+
+        output.none();
     }
 
     @lends("this")
@@ -5061,64 +5250,21 @@ export class JsonValue {
         }
     }
 
-    private write(output: char[], space: string, level: int): void {
-        if (level > JSON_MAX_DEPTH) {
-            throw new RangeError("JSON value is nested too deeply, or contains itself");
-        }
-
-        switch (this.tag) {
-            case JSON_BOOLEAN:
-                jsonAppend(output, this.flag ? "true" : "false");
-                return;
-            case JSON_NUMBER:
-                // JavaScript's text for a number; JSON has no NaN or Infinity, and no -0
-                if (!isFinite(this.num)) {
-                    jsonAppend(output, "null");
-                } else if (this.num == 0) {
-                    jsonAppend(output, "0");
-                } else {
-                    jsonAppend(output, this.num.toString());
-                }
-
-                return;
-            case JSON_STRING:
-                jsonAppendQuoted(output, this.str);
-                return;
-            case JSON_ARRAY:
-            case JSON_OBJECT:
-                this.writeContainer(output, space, level);
-                return;
-        }
-
-        jsonAppend(output, "null");
-    }
-
-    private writeContainer(output: char[], space: string, level: int): void {
+    private writeContainer(output: __JsonText): void {
         const isObject = this.tag == JSON_OBJECT;
-        output.push(<char>(isObject ? 0x7B : 0x5B));
-        const count = this.items.length;
+        output.begin(isObject);
+        const count: int = this.items.length;
         for (let i = 0; i < count; i++) {
-            if (i > 0) {
-                output.push(<char>0x2C);
-            }
-
-            jsonNewLine(output, space, level + 1);
             if (isObject) {
-                jsonAppendQuoted(output, this.names[i]);
-                output.push(<char>0x3A);
-                if (space.length > 0) {
-                    output.push(<char>0x20);
-                }
+                output.key(this.names[i]);
+            } else {
+                output.item();
             }
 
-            this.items[i].write(output, space, level + 1);
+            this.items[i].write(output);
         }
 
-        if (count > 0) {
-            jsonNewLine(output, space, level);
-        }
-
-        output.push(<char>(isObject ? 0x7D : 0x5D));
+        output.end(isObject);
     }
 }
 
@@ -5129,7 +5275,7 @@ class JsonParser {
     private size: int;
 
     @keeps("text")
-    public constructor(private text: string) {
+    public constructor(private text: string, private exact: boolean) {
         this.pos = 0;
         this.depth = 0;
         this.size = text.length;
@@ -5144,6 +5290,116 @@ class JsonParser {
         }
 
         return value;
+    }
+
+    // as parseDocument, the value as JavaScript's JSON.parse gives it (JsonValue.toAny), made at once
+    public parseAnyDocument(): any {
+        this.skipSpace();
+        const value = this.parseAny();
+        this.skipSpace();
+        if (this.pos != this.size) {
+            this.fail();
+        }
+
+        return value;
+    }
+
+    private parseAny(): any {
+        const c = this.peek();
+        if (c == 0x7B) return this.parseAnyObject();
+        if (c == 0x5B) return this.parseAnyArray();
+        if (c == 0x22) return this.parseString();
+        if (c == 0x2D || this.isDigit(c)) return this.parseNumber();
+        if (c == 0x74) {
+            this.expectWord("true");
+            return true;
+        }
+
+        if (c == 0x66) {
+            this.expectWord("false");
+            return false;
+        }
+
+        if (c == 0x6E) {
+            this.expectWord("null");
+            return null;
+        }
+
+        this.fail();
+        return null;
+    }
+
+    private parseAnyArray(): any {
+        const result: any[] = [];
+        if (this.opens(0x5D)) {
+            do {
+                this.skipSpace();
+                result.push(this.parseAny());
+            } while (this.goesOn(0x5D));
+        }
+
+        return result;
+    }
+
+    private parseAnyObject(): any {
+        const result: Record<string, any> = {};
+        if (this.opens(0x7D)) {
+            do {
+                const key = this.parseKey();
+                result[key] = this.parseAny();
+            } while (this.goesOn(0x7D));
+        }
+
+        return result;
+    }
+
+    // past the bracket that opens an array or an object: whether anything is in it
+    private opens(close: int): boolean {
+        this.enter();
+        this.pos++;
+        this.skipSpace();
+        if (this.peek() != close) {
+            return true;
+        }
+
+        this.pos++;
+        this.depth--;
+        return false;
+    }
+
+    // after an element or a member: whether a comma follows, and so another one
+    private goesOn(close: int): boolean {
+        this.skipSpace();
+        const c = this.peek();
+        if (c != 0x2C && c != close) {
+            this.fail();
+        }
+
+        this.pos++;
+        if (c == 0x2C) {
+            return true;
+        }
+
+        this.depth--;
+        return false;
+    }
+
+    // a member's name, up to its value
+    private parseKey(): string {
+        this.skipSpace();
+        if (this.peek() != 0x22) {
+            this.fail();
+        }
+
+        const key = this.parseString();
+        this.skipSpace();
+        if (this.peek() != 0x3A) {
+            this.fail();
+        }
+
+        this.pos++;
+        this.skipSpace();
+        return key;
     }
 
     private fail(): void {
@@ -5192,6 +5448,16 @@ class JsonParser {
             return new JsonValue();
         }
 
+        if (this.exact && c == 0x4E) {
+            this.expectWord("NaN");
+            return JsonValue.ofNumber(Number.NaN);
+        }
+
+        if (this.exact && c == 0x49) {
+            this.expectWord("Infinity");
+            return JsonValue.ofNumber(Number.POSITIVE_INFINITY);
+        }
+
         this.fail();
         return new JsonValue();
     }
@@ -5204,77 +5470,27 @@ class JsonParser {
     }
 
     private parseArray(): JsonValue {
-        this.enter();
-        this.pos++;
         const result = JsonValue.newArray();
-        this.skipSpace();
-        if (this.peek() == 0x5D) {
-            this.pos++;
-            this.depth--;
-            return result;
+        if (this.opens(0x5D)) {
+            do {
+                this.skipSpace();
+                result.push(this.parseValue());
+            } while (this.goesOn(0x5D));
         }
 
-        while (true) {
-            this.skipSpace();
-            result.push(this.parseValue());
-            this.skipSpace();
-            const c = this.peek();
-            if (c == 0x2C) {
-                this.pos++;
-                continue;
-            }
-
-            if (c == 0x5D) {
-                this.pos++;
-                this.depth--;
-                return result;
-            }
-
-            this.fail();
-        }
+        return result;
     }
 
     private parseObject(): JsonValue {
-        this.enter();
-        this.pos++;
         const result = JsonValue.newObject();
-        this.skipSpace();
-        if (this.peek() == 0x7D) {
-            this.pos++;
-            this.depth--;
-            return result;
+        if (this.opens(0x7D)) {
+            do {
+                const key = this.parseKey();
+                result.set(key, this.parseValue());
+            } while (this.goesOn(0x7D));
         }
 
-        while (true) {
-            this.skipSpace();
-            if (this.peek() != 0x22) {
-                this.fail();
-            }
-
-            const key = this.parseString();
-            this.skipSpace();
-            if (this.peek() != 0x3A) {
-                this.fail();
-            }
-
-            this.pos++;
-            this.skipSpace();
-            result.set(key, this.parseValue());
-            this.skipSpace();
-            const c = this.peek();
-            if (c == 0x2C) {
-                this.pos++;
-                continue;
-            }
-
-            if (c == 0x7D) {
-                this.pos++;
-                this.depth--;
-                return result;
-            }
-
-            this.fail();
-        }
+        return result;
     }
 
     private expectWord(word: string): void {
@@ -5291,51 +5507,64 @@ class JsonParser {
         return c >= 0x30 && c <= 0x39;
     }
 
-    private digits(output: char[]): void {
+    private digits(): void {
         if (!this.isDigit(this.peek())) {
             this.fail();
         }
 
         while (this.isDigit(this.peek())) {
-            output.push(<char>this.peek());
             this.pos++;
         }
     }
 
     private parseNumber(): number {
-        const output: char[] = [];
-        if (this.peek() == 0x2D) {
-            output.push(<char>0x2D);
+        const start = this.pos;
+        const negative = this.peek() == 0x2D;
+        if (negative) {
             this.pos++;
+            if (this.exact && this.peek() == 0x49) {
+                this.expectWord("Infinity");
+                return Number.NEGATIVE_INFINITY;
+            }
         }
 
         // a leading zero stands alone
+        const from = this.pos;
         if (this.peek() == 0x30) {
-            output.push(<char>0x30);
             this.pos++;
         } else {
-            this.digits(output);
+            this.digits();
         }
 
+        // up to 15 digits: an integer the number holds exactly
+        let simple = this.pos - from <= 15;
+        const to = this.pos;
         if (this.peek() == 0x2E) {
-            output.push(<char>0x2E);
+            simple = false;
             this.pos++;
-            this.digits(output);
+            this.digits();
         }
 
         if (this.peek() == 0x65 || this.peek() == 0x45) {
-            output.push(<char>0x65);
+            simple = false;
             this.pos++;
             if (this.peek() == 0x2B || this.peek() == 0x2D) {
-                output.push(<char>this.peek());
                 this.pos++;
             }
 
-            this.digits(output);
+            this.digits();
         }
 
-        output.push(<char>0);
-        return parseFloat(<string><Opaque>Ref(output[0]));
+        if (!simple) {
+            return parseFloat(this.text.substring(start, this.pos));
+        }
+
+        let value: number = 0;
+        for (let i = from; i < to; i++) {
+            value = value * 10 + (<int>this.text[i] - 0x30);
+        }
+
+        return negative ? -value : value;
     }
 
     private parseHex4(): int {
@@ -5445,7 +5674,28 @@ class JsonParser {
 
     private parseString(): string {
         this.pos++;
+        const start = this.pos;
+        // most have no escape: a part of the text
+        while (this.pos < this.size) {
+            const c = <int>this.text[this.pos];
+            if (c == 0x22) {
+                const end = this.pos;
+                this.pos++;
+                return this.text.substring(start, end);
+            }
+
+            if (c == 0x5C || c < 0x20) {
+                break;
+            }
+
+            this.pos++;
+        }
+
         const output: char[] = [];
+        for (let i = start; i < this.pos; i++) {
+            output.push(this.text[i]);
+        }
+
         while (true) {
             const c = this.peek();
             if (c < 0x20) {
@@ -5480,7 +5730,8 @@ export namespace JSON {
             return reviver("", JsonValue.parse(text).toAnyRevived(reviver));
         }
 
-        return JsonValue.parse(text).toAny();
+        const parser = new JsonParser(text + "", false);
+        return parser.parseAnyDocument();
     }
 }
 

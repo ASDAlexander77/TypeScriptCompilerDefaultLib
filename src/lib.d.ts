@@ -964,6 +964,30 @@ declare class Response {
 
 @final
 @owned
+declare class __JsonText {
+    private buffer: char[];
+    private used: int;
+    private room: int;
+    private level: int;
+    private first: boolean;
+    private space: string;
+    private exact: boolean;
+
+    constructor(space: string, exact: boolean);
+
+    text(): string;
+    item(): void;
+    key(name: string): void;
+    begin(isObject: boolean): void;
+    end(isObject: boolean): void;
+    none(): void;
+    bool(value: boolean): void;
+    num(value: number): void;
+    quoted(text: string): void;
+}
+
+@final
+@owned
 declare class JsonValue {
     private tag: int;
     private flag: boolean;
@@ -982,6 +1006,7 @@ declare class JsonValue {
     static newArray(): JsonValue;
     static newObject(): JsonValue;
     static parse(text: string): JsonValue;
+    static parseExact(text: string): JsonValue;
 
     get kind(): string;
     isNull(): boolean;
@@ -1007,6 +1032,7 @@ declare class JsonValue {
     stringify(space?: string): string;
     toString(): string;
     toJSON(): string;
+    write(output: __JsonText): void;
 }
 
 @owned
