@@ -1035,10 +1035,38 @@ declare class JsonValue {
     write(output: __JsonText): void;
 }
 
+@final
+@owned
+declare class __JsonParser {
+    private pos: int;
+    private depth: int;
+    private size: int;
+    private text: string;
+    private exact: boolean;
+
+    @keeps("text")
+    constructor(text: string, exact: boolean);
+
+    peek(): int;
+    opens(close: int): boolean;
+    goesOn(close: int): boolean;
+    parseKey(): string;
+    parseString(): string;
+    parseNumber(): number;
+    expectWord(word: string): void;
+    skipSpace(): void;
+    finish(): void;
+    refuse(): void;
+}
+
 @owned
 declare namespace JSON {
     function parse(text: string, reviver?: (key: string, value: any) => any): any;
 }
+
+// What a JSON text holds, by its types: told apart by `typeof`, `=== null` and Array.isArray; what is left is the
+// object. Made in less time than the `any` of JSON.parse: a number or a boolean is in its array itself.
+declare type JsNode = number | string | boolean | null | JsNode[] | Record<string, JsNode>;
 
 @owned
 declare function fetch(url: string, init?: { method?: string, headers?: [string, string][], body?: string }): Response;

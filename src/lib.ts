@@ -4865,13 +4865,13 @@ export class JsonValue {
     // what JSON.parse does: a SyntaxError for what is not JSON
     public static parse(text: string): JsonValue {
         // a copy: under -mm=own the parser keeps what it is given, and this function only borrows it
-        const parser = new JsonParser(text + "", false);
+        const parser = new __JsonParser(text + "", false);
         return parser.parseDocument();
     }
 
     // a text __JsonText wrote as exact
     public static parseExact(text: string): JsonValue {
-        const parser = new JsonParser(text + "", true);
+        const parser = new __JsonParser(text + "", true);
         return parser.parseDocument();
     }
 
@@ -5269,7 +5269,8 @@ export class JsonValue {
 }
 
 // RFC 8259, as JSON.parse reads it: no comments, no trailing commas, whitespace only between tokens.
-class JsonParser {
+@final
+export class __JsonParser {
     private pos: int;
     private depth: int;
     private size: int;
@@ -5281,14 +5282,198 @@ class JsonParser {
         this.size = text.length;
     }
 
-    public parseDocument(): JsonValue {
+    // (these first, in the order of lib.d.ts: JsNode.parse in a program calls them by their place)
+    // the byte at the position, or -1 at the end of the text
+    public peek(): int {
+        if (this.pos < this.size) {
+            return <int>this.text[this.pos];
+        }
+
+        return -1;
+    }
+
+    // past the bracket that opens an array or an object: whether anything is in it
+    public opens(close: int): boolean {
+        this.enter();
+        this.pos++;
         this.skipSpace();
-        const value = this.parseValue();
+        if (this.peek() != close) {
+            return true;
+        }
+
+        this.pos++;
+        this.depth--;
+        return false;
+    }
+
+    // after an element or a member: whether a comma follows, and so another one
+    public goesOn(close: int): boolean {
+        this.skipSpace();
+        const c = this.peek();
+        if (c != 0x2C && c != close) {
+            this.fail();
+        }
+
+        this.pos++;
+        if (c == 0x2C) {
+            return true;
+        }
+
+        this.depth--;
+        return false;
+    }
+
+    // a member's name, up to its value
+    public parseKey(): string {
+        this.skipSpace();
+        if (this.peek() != 0x22) {
+            this.fail();
+        }
+
+        const key = this.parseString();
+        this.skipSpace();
+        if (this.peek() != 0x3A) {
+            this.fail();
+        }
+
+        this.pos++;
+        this.skipSpace();
+        return key;
+    }
+
+    public parseString(): string {
+        this.pos++;
+        const start = this.pos;
+        // most have no escape: a part of the text
+        while (this.pos < this.size) {
+            const c = <int>this.text[this.pos];
+            if (c == 0x22) {
+                const end = this.pos;
+                this.pos++;
+                return this.text.substring(start, end);
+            }
+
+            if (c == 0x5C || c < 0x20) {
+                break;
+            }
+
+            this.pos++;
+        }
+
+        const output: char[] = [];
+        for (let i = start; i < this.pos; i++) {
+            output.push(this.text[i]);
+        }
+
+        while (true) {
+            const c = this.peek();
+            if (c < 0x20) {
+                // the end of the text, or a control character, which JSON has only escaped
+                this.fail();
+            }
+
+            this.pos++;
+            if (c == 0x22) {
+                break;
+            }
+
+            if (c == 0x5C) {
+                this.parseEscape(output);
+            } else {
+                output.push(<char>c);
+            }
+        }
+
+        output.push(<char>0);
+        // a copy: output goes with this function
+        return <string><Opaque>Ref(output[0]) + "";
+    }
+
+    public parseNumber(): number {
+        const start = this.pos;
+        const negative = this.peek() == 0x2D;
+        if (negative) {
+            this.pos++;
+            if (this.exact && this.peek() == 0x49) {
+                this.expectWord("Infinity");
+                return Number.NEGATIVE_INFINITY;
+            }
+        }
+
+        // a leading zero stands alone
+        const from = this.pos;
+        if (this.peek() == 0x30) {
+            this.pos++;
+        } else {
+            this.digits();
+        }
+
+        // up to 15 digits: an integer the number holds exactly
+        let simple = this.pos - from <= 15;
+        const to = this.pos;
+        if (this.peek() == 0x2E) {
+            simple = false;
+            this.pos++;
+            this.digits();
+        }
+
+        if (this.peek() == 0x65 || this.peek() == 0x45) {
+            simple = false;
+            this.pos++;
+            if (this.peek() == 0x2B || this.peek() == 0x2D) {
+                this.pos++;
+            }
+
+            this.digits();
+        }
+
+        if (!simple) {
+            return parseFloat(this.text.substring(start, this.pos));
+        }
+
+        let value: number = 0;
+        for (let i = from; i < to; i++) {
+            value = value * 10 + (<int>this.text[i] - 0x30);
+        }
+
+        return negative ? -value : value;
+    }
+
+    public expectWord(word: string): void {
+        for (let i = 0; i < word.length; i++) {
+            if (this.peek() != <int>word[i]) {
+                this.fail();
+            }
+
+            this.pos++;
+        }
+    }
+
+    public skipSpace(): void {
+        let c = this.peek();
+        while (c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09) {
+            this.pos++;
+            c = this.peek();
+        }
+    }
+
+    // after it: nothing else is in the text
+    public finish(): void {
         this.skipSpace();
         if (this.pos != this.size) {
             this.fail();
         }
+    }
 
+    // no value starts here
+    public refuse(): void {
+        this.fail();
+    }
+
+    public parseDocument(): JsonValue {
+        this.skipSpace();
+        const value = this.parseValue();
+        this.finish();
         return value;
     }
 
@@ -5296,11 +5481,7 @@ class JsonParser {
     public parseAnyDocument(): any {
         this.skipSpace();
         const value = this.parseAny();
-        this.skipSpace();
-        if (this.pos != this.size) {
-            this.fail();
-        }
-
+        this.finish();
         return value;
     }
 
@@ -5353,78 +5534,12 @@ class JsonParser {
         return result;
     }
 
-    // past the bracket that opens an array or an object: whether anything is in it
-    private opens(close: int): boolean {
-        this.enter();
-        this.pos++;
-        this.skipSpace();
-        if (this.peek() != close) {
-            return true;
-        }
-
-        this.pos++;
-        this.depth--;
-        return false;
-    }
-
-    // after an element or a member: whether a comma follows, and so another one
-    private goesOn(close: int): boolean {
-        this.skipSpace();
-        const c = this.peek();
-        if (c != 0x2C && c != close) {
-            this.fail();
-        }
-
-        this.pos++;
-        if (c == 0x2C) {
-            return true;
-        }
-
-        this.depth--;
-        return false;
-    }
-
-    // a member's name, up to its value
-    private parseKey(): string {
-        this.skipSpace();
-        if (this.peek() != 0x22) {
-            this.fail();
-        }
-
-        const key = this.parseString();
-        this.skipSpace();
-        if (this.peek() != 0x3A) {
-            this.fail();
-        }
-
-        this.pos++;
-        this.skipSpace();
-        return key;
-    }
-
     private fail(): void {
         if (this.pos >= this.size) {
             throw new SyntaxError("Unexpected end of JSON input");
         }
 
         throw new SyntaxError(`Unexpected token in JSON at position ${this.pos}`);
-    }
-
-    // the byte at the position, or -1 at the end of the text
-    private peek(): int {
-        if (this.pos < this.size) {
-            return <int>this.text[this.pos];
-        }
-
-        return -1;
-    }
-
-    private skipSpace(): void {
-        let c = this.peek();
-        while (c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09) {
-            this.pos++;
-            c = this.peek();
-        }
     }
 
     private parseValue(): JsonValue {
@@ -5493,16 +5608,6 @@ class JsonParser {
         return result;
     }
 
-    private expectWord(word: string): void {
-        for (let i = 0; i < word.length; i++) {
-            if (this.peek() != <int>word[i]) {
-                this.fail();
-            }
-
-            this.pos++;
-        }
-    }
-
     private isDigit(c: int): boolean {
         return c >= 0x30 && c <= 0x39;
     }
@@ -5515,56 +5620,6 @@ class JsonParser {
         while (this.isDigit(this.peek())) {
             this.pos++;
         }
-    }
-
-    private parseNumber(): number {
-        const start = this.pos;
-        const negative = this.peek() == 0x2D;
-        if (negative) {
-            this.pos++;
-            if (this.exact && this.peek() == 0x49) {
-                this.expectWord("Infinity");
-                return Number.NEGATIVE_INFINITY;
-            }
-        }
-
-        // a leading zero stands alone
-        const from = this.pos;
-        if (this.peek() == 0x30) {
-            this.pos++;
-        } else {
-            this.digits();
-        }
-
-        // up to 15 digits: an integer the number holds exactly
-        let simple = this.pos - from <= 15;
-        const to = this.pos;
-        if (this.peek() == 0x2E) {
-            simple = false;
-            this.pos++;
-            this.digits();
-        }
-
-        if (this.peek() == 0x65 || this.peek() == 0x45) {
-            simple = false;
-            this.pos++;
-            if (this.peek() == 0x2B || this.peek() == 0x2D) {
-                this.pos++;
-            }
-
-            this.digits();
-        }
-
-        if (!simple) {
-            return parseFloat(this.text.substring(start, this.pos));
-        }
-
-        let value: number = 0;
-        for (let i = from; i < to; i++) {
-            value = value * 10 + (<int>this.text[i] - 0x30);
-        }
-
-        return negative ? -value : value;
     }
 
     private parseHex4(): int {
@@ -5671,54 +5726,6 @@ class JsonParser {
 
         this.fail();
     }
-
-    private parseString(): string {
-        this.pos++;
-        const start = this.pos;
-        // most have no escape: a part of the text
-        while (this.pos < this.size) {
-            const c = <int>this.text[this.pos];
-            if (c == 0x22) {
-                const end = this.pos;
-                this.pos++;
-                return this.text.substring(start, end);
-            }
-
-            if (c == 0x5C || c < 0x20) {
-                break;
-            }
-
-            this.pos++;
-        }
-
-        const output: char[] = [];
-        for (let i = start; i < this.pos; i++) {
-            output.push(this.text[i]);
-        }
-
-        while (true) {
-            const c = this.peek();
-            if (c < 0x20) {
-                // the end of the text, or a control character, which JSON has only escaped
-                this.fail();
-            }
-
-            this.pos++;
-            if (c == 0x22) {
-                break;
-            }
-
-            if (c == 0x5C) {
-                this.parseEscape(output);
-            } else {
-                output.push(<char>c);
-            }
-        }
-
-        output.push(<char>0);
-        // a copy: output goes with this function
-        return <string><Opaque>Ref(output[0]) + "";
-    }
 }
 
 // JSON.parse gives what JavaScript's does, in an `any` (`JSON.parse(t).a`, TypeScriptCompiler#1782); JsonValue.parse
@@ -5730,7 +5737,7 @@ export namespace JSON {
             return reviver("", JsonValue.parse(text).toAnyRevived(reviver));
         }
 
-        const parser = new JsonParser(text + "", false);
+        const parser = new __JsonParser(text + "", false);
         return parser.parseAnyDocument();
     }
 }

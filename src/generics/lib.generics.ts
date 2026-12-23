@@ -3673,6 +3673,67 @@ namespace JSON {
     }
 }
 
+// JsNode is what a JSON text holds, by its types (lib.d.ts)
+namespace JsNode {
+    // a SyntaxError for what is not JSON, as JSON.parse
+    // (generic, to be made in the program that calls it: here the parser is not declared yet, and the library itself can't
+    // have a type that refers to itself through a Record, TypeScriptCompiler#2430; JsNode is in lib.d.ts)
+    function parse<P = __JsonParser, N = JsNode>(text: string): N {
+        const parser = new P(text + "", false);
+        parser.skipSpace();
+        const value = parseNode<P, N>(parser);
+        parser.finish();
+        return value;
+    }
+
+    function parseNode<P, N>(parser: P): N {
+        const c = parser.peek();
+        if (c == 0x7B) {
+            const members: Record<string, N> = {};
+            if (parser.opens(0x7D)) {
+                do {
+                    const key = parser.parseKey();
+                    members[key] = parseNode<P, N>(parser);
+                } while (parser.goesOn(0x7D));
+            }
+
+            return members;
+        }
+
+        if (c == 0x5B) {
+            const elements: N[] = [];
+            if (parser.opens(0x5D)) {
+                do {
+                    parser.skipSpace();
+                    elements.push(parseNode<P, N>(parser));
+                } while (parser.goesOn(0x5D));
+            }
+
+            return elements;
+        }
+
+        if (c == 0x22) return parser.parseString();
+        if (c == 0x2D || c >= 0x30 && c <= 0x39) return parser.parseNumber();
+        if (c == 0x74) {
+            parser.expectWord("true");
+            return true;
+        }
+
+        if (c == 0x66) {
+            parser.expectWord("false");
+            return false;
+        }
+
+        if (c == 0x6E) {
+            parser.expectWord("null");
+            return null;
+        }
+
+        parser.refuse();
+        return null;
+    }
+}
+
 interface PromiseFulfilledResult<T> {
     status: string;
     value: T;
