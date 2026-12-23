@@ -258,6 +258,7 @@ function __invalidCharacter(message: string): Error {
 // missing. (a string ends at its first zero byte: bytes after one are lost)
 export function atob(data: string): string {
     const len: int = data.length;
+    if (len == 0) return "";
     const out = "".clone().resize(<int>(len / 4 + 1) * 6);
     let at: int = 0;
     let bits: int = 0;
@@ -2142,6 +2143,8 @@ namespace __String {
     }
 
     function pad(addSize: index, padString: string): string {
+        // nothing to fill it with
+        if (padString.length == 0) return "";
         let newPadString = "".clone().resize(addSize);
         let padStringIndex = 0;
         const padStringLength = padString.length;
