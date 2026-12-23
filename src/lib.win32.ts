@@ -10,7 +10,7 @@ type time_t = long;
 // LC_TIME
 
 @varargs
-@nodrops declare function sprintf_s(out: string, n: index, format: string): void;
+@nodrops declare function sprintf_s(out: Ref<char>, n: index, format: string): void;
 
 // The functions below are used by the names core/core.os.d.ts declares: @dllname keeps them, where an exported name
 // otherwise carries its module (TypeScriptCompiler #1577).
@@ -20,9 +20,9 @@ export function convertNumber(bufferSize: int, format: string, value: number): s
     //return convertf(bufferSize, format, value);
     let buffer : char[] = [];
     buffer.length = bufferSize;
-    const s = <string> <Opaque> Ref(buffer[0]);
+    const s: Ref<char> = Ref(buffer[0]);
     sprintf_s(s, bufferSize, format, value);
-    return s;
+    return <string><Opaque>s;
 }
 
 @dllname("convertInteger")
@@ -31,9 +31,9 @@ export function convertInteger(bufferSize: int, format: string, value: i32): str
     //return convertf(bufferSize, format, value);
     let buffer : char[] = [];
     buffer.length = bufferSize;
-    const s = <string> <Opaque> Ref(buffer[0]);
+    const s: Ref<char> = Ref(buffer[0]);
     sprintf_s(s, bufferSize, format, value);
-    return s;
+    return <string><Opaque>s;
 }
 
 // Date & Time
@@ -166,7 +166,7 @@ export function gettimezone(): i32 {
 }
 
 // errno_t, not a string: declared `string`, a nonzero error would be copied as one
-@nodrops declare function _ctime64_s(buffer: string, numberOfElements: index, time: Reference<time_t>): int;
+@nodrops declare function _ctime64_s(buffer: Ref<char>, numberOfElements: index, time: Reference<time_t>): int;
 @dllname("timestamp_to_string")
 export function timestamp_to_string(maxsize: index, time: long): string {
     let timeInSec: time_t = __secondsOf(time);
@@ -176,37 +176,37 @@ export function timestamp_to_string(maxsize: index, time: long): string {
 
     let buffer : char[] = [];
     buffer.length = maxsize;
-    const s = <string> <Opaque> Ref(buffer[0]);
+    const s: Ref<char> = Ref(buffer[0]);
     const error = _ctime64_s(s, maxsize, Ref(timeInSec));
-    return s;
+    return <string><Opaque>s;
 }
 
 // errno_t
-@nodrops declare function asctime_s(buffer: string, numberOfElements: index, time: Reference<tm>): int;
+@nodrops declare function asctime_s(buffer: Ref<char>, numberOfElements: index, time: Reference<tm>): int;
 @dllname("time_to_string")
 export function time_to_string(maxsize: index, time: long, isUtc: boolean): string {
     let tm = isUtc ? gmtime_tm(time) : localtime_tm(time);
 
     let buffer : char[] = [];
     buffer.length = maxsize;
-    const s = <string> <Opaque> Ref(buffer[0]);    
+    const s: Ref<char> = Ref(buffer[0]);
     const error = asctime_s(s, maxsize, Ref(tm));
-    return s;
+    return <string><Opaque>s;
 }
 
-@nodrops declare function strftime(out: string, maxsize: index, format: string, tm: Reference<tm>): index;
+@nodrops declare function strftime(out: Ref<char>, maxsize: index, format: string, tm: Reference<tm>): index;
 @dllname("time_format")
 export function time_format(maxsize: index, format: string, time: long, isUtc: boolean): string {
     let tm = isUtc ? gmtime_tm(time) : localtime_tm(time);
 
     let buffer : char[] = [];
     buffer.length = maxsize;
-    const s = <string> <Opaque> Ref(buffer[0]);
+    const s: Ref<char> = Ref(buffer[0]);
     const len = strftime(s, maxsize, format, Ref(tm));
-    return s;
+    return <string><Opaque>s;
 }
 
-@nodrops declare function _strftime_l(out: string, maxsize: index, format: string, tm: Reference<tm>, locale: Opaque): index;
+@nodrops declare function _strftime_l(out: Ref<char>, maxsize: index, format: string, tm: Reference<tm>, locale: Opaque): index;
 @dllname("time_format_locale")
 export function time_format_locale(maxsize: index, format: string, time: long, locale: string, isUtc: boolean): string {
     let tm = isUtc ? gmtime_tm(time) : localtime_tm(time);
@@ -216,12 +216,12 @@ export function time_format_locale(maxsize: index, format: string, time: long, l
 
     let buffer : char[] = [];
     buffer.length = maxsize;
-    const s = <string> <Opaque> Ref(buffer[0]);
+    const s: Ref<char> = Ref(buffer[0]);
     const len = _strftime_l(s, maxsize, format, Ref(tm), locale_t);
 
     _free_locale(locale_t);
 
-    return s;
+    return <string><Opaque>s;
 }
 
 // an Error's stack (core/core.os.d.ts): the wrappers capture the return addresses and name them (wrappers/os.cpp)
