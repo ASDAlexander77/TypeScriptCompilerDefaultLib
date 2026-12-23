@@ -4999,13 +4999,19 @@ function objectDictionaryValues<T>(d: ObjectDictionary<T>): T[] {
     for (const k in d) {
         // -mm=own: a value has one owner, the dictionary, so what is given is a copy: of an array of values by
         // @copies, of an array of strings element by element (TypeScriptCompiler#2026)
-        if (__fits<string, __StringArrayType<T>>("")) {
-            r.push(<T>__copyStrings(<string[]>d[k]));
-        }
-
-        if (__fits<number, __StringArrayType<T>>(0)) {
+        if (__MEMORY_MODEL__ != "own") {
+            // (what the dictionary holds, not a copy: a write to it is seen there, TypeScriptCompiler#2398)
             let v = <T>d[k];
             r.push(v);
+        } else {
+            if (__fits<string, __StringArrayType<T>>("")) {
+                r.push(<T>__copyStrings(<string[]>d[k]));
+            }
+
+            if (__fits<number, __StringArrayType<T>>(0)) {
+                let v = <T>d[k];
+                r.push(v);
+            }
         }
     }
 
@@ -5017,13 +5023,19 @@ function objectDictionaryEntries<T>(d: ObjectDictionary<T>): [string, T][] {
     const r: [string, T][] = [];
     for (const k in d) {
         // (as objectDictionaryValues)
-        if (__fits<string, __StringArrayType<T>>("")) {
-            r.push([k, <T>__copyStrings(<string[]>d[k])]);
-        }
-
-        if (__fits<number, __StringArrayType<T>>(0)) {
+        if (__MEMORY_MODEL__ != "own") {
+            // (what the dictionary holds, not a copy: a write to it is seen there, TypeScriptCompiler#2398)
             let v = <T>d[k];
             r.push([k, v]);
+        } else {
+            if (__fits<string, __StringArrayType<T>>("")) {
+                r.push([k, <T>__copyStrings(<string[]>d[k])]);
+            }
+
+            if (__fits<number, __StringArrayType<T>>(0)) {
+                let v = <T>d[k];
+                r.push([k, v]);
+            }
         }
     }
 
