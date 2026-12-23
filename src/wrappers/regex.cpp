@@ -839,9 +839,8 @@ static std::shared_ptr<const std::regex> kept_regex(const std::string &source, s
     return std::shared_ptr<const std::regex>(found->second, [](const std::regex *) {});
 }
 
-// the compiled pattern: one with property escapes kept (kept_regex), any other made for the call. A property std::regex
-// can't take throws property_error
-static std::shared_ptr<const std::regex> compile_regex(const char *expr, const char *flags, bool wide = false)
+// the compiled pattern. A property std::regex can't take throws property_error
+static std::shared_ptr<const std::regex> compile_new_regex(const char *expr, const char *flags, bool wide)
 {
     std::vector<std::string> names;
     std::string withoutNames = without_group_names(expr, names);
@@ -855,6 +854,49 @@ static std::shared_ptr<const std::regex> compile_regex(const char *expr, const c
     }
 
     return std::make_shared<const std::regex>(source, get_flags(flags));
+}
+
+// ...or the one made for an earlier call: compiling takes several times longer than a short match, and a RegExp has only
+// its source and flags to give here. The last patterns used are kept, a program making new ones without end keeps no more
+// than these. Never destroyed at exit (the list is not a static object), as in kept_regex.
+static std::shared_ptr<const std::regex> compile_regex(const char *expr, const char *flags, bool wide = false)
+{
+    struct Compiled
+    {
+        std::string expr;
+        std::string flags;
+        bool wide;
+        std::shared_ptr<const std::regex> pattern;
+    };
+    constexpr size_t most = 32;
+    static auto *guard = new std::mutex();
+    static auto *compiled = new std::vector<Compiled>();
+    // (a pattern no longer kept is freed after the lock is released)
+    std::shared_ptr<const std::regex> dropped;
+    {
+        std::lock_guard<std::mutex> lock(*guard);
+        for (size_t index = 0; index < compiled->size(); index++)
+        {
+            const auto &entry = (*compiled)[index];
+            if (entry.wide == wide && entry.expr == expr && entry.flags == flags)
+            {
+                // to the front: the last one is the one not used for the longest time
+                std::rotate(compiled->begin(), compiled->begin() + index, compiled->begin() + index + 1);
+                return compiled->front().pattern;
+            }
+        }
+    }
+
+    auto pattern = compile_new_regex(expr, flags, wide);
+    std::lock_guard<std::mutex> lock(*guard);
+    if (compiled->size() >= most)
+    {
+        dropped = std::move(compiled->back().pattern);
+        compiled->pop_back();
+    }
+
+    compiled->insert(compiled->begin(), {expr, flags, wide, pattern});
+    return pattern;
 }
 
 // a pattern with a lookbehind, which std::regex does not take (TypeScriptCompiler#2170)
