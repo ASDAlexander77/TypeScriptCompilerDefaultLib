@@ -6,6 +6,8 @@ interface Iterator<T> {
     next: () => IterateResult<T>;
     // an early exit from a for...of over the iterator (`break`, `return`, a throw) calls it, as in JavaScript
     return?: (value?: T) => IterateResult<T>;
+    // (-mm=own: a Generator's, below)
+    __close?: () => void;
 }
 
 interface ClassIterator<T> {
@@ -23,10 +25,18 @@ type IteratorResult<T, TReturn = any> = IterateResult<T>;
 
 interface Iterable<T> {
     next: () => IterateResult<T>;
+    // (as an Iterator's, above)
+    return?: (value?: T) => IterateResult<T>;
+    // (-mm=own: a Generator's, below)
+    __close?: () => void;
 }
 
 interface IterableIterator<T> {
     next: () => IterateResult<T>;
+    // (as an Iterator's, above)
+    return?: (value?: T) => IterateResult<T>;
+    // (-mm=own: a Generator's, below)
+    __close?: () => void;
 }
 
 interface Generator<T = unknown, TReturn = any, TNext = any> {
@@ -37,6 +47,8 @@ interface Generator<T = unknown, TReturn = any, TNext = any> {
     // number or a boolean); one declared otherwise, or not at all, is a Generator without them
     return?: (value: T) => IterateResult<T>;
     throw?: (e: any) => IterateResult<T>;
+    // -mm=own: finishes it with no value given, what a for...of left early calls (the compiler makes it)
+    __close?: () => void;
 }
 
 // Promise<T> is T: an async generator's next() gives the result itself
