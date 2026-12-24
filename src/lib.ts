@@ -2003,6 +2003,15 @@ namespace __String {
             return 0;
         }
 
+        // two texts of ASCII letters and digits alone, in the system's own locale: the bytes tell, with no text made and
+        // no locale set (#201)
+        if (options === undefined && locale.length == 0) {
+            const plain = plainCompare(this, compareString);
+            if (plain != PLAIN_COMPARE_NONE) {
+                return plain;
+            }
+        }
+
         const letters = accentFolded(this).toLowerCase();
         const otherLetters = accentFolded(compareString).toLowerCase();
         if (letters !== otherLetters) {
@@ -2674,6 +2683,73 @@ const REGEXP_TEXT_WIDE: int = 1;
 
 function textKind(text: string): int {
     return isAscii(text) ? REGEXP_TEXT_ASCII : REGEXP_TEXT_WIDE;
+}
+
+// Does the system's locale put ASCII letters and digits in the order of their bytes, case aside? English does, and
+// the C locale; Danish ("aa" after "z"), Czech ("ch" after "h") and others do not, so only the ones known to are taken.
+// Asked once: 0 not yet, 1 yes, 2 no. (wasm has no locale: its strcoll compares the bytes)
+let __collationKind: int = 0;
+function collationIsPlain(): boolean {
+    if (__collationKind == 0) {
+        const given = setlocale(LC_COLLATE, "");
+        let plain = true;
+        if (given != null) {
+            const name = <string>given;
+            plain = name == "C" || name == "POSIX" || name.startsWith("C.") || name.startsWith("en_") || name.startsWith("en-")
+                || name.startsWith("English_");
+        }
+
+        __collationKind = plain ? 1 : 2;
+    }
+
+    return __collationKind == 1;
+}
+
+// localeCompare of two texts that are ASCII letters and digits alone, without making a text or setting the locale:
+// the letters first, case aside, a shorter text before a longer one that starts with it; then, for the same letters,
+// lower case before upper. PLAIN_COMPARE_NONE when a text has anything else in it (a space or a hyphen is not a
+// letter to a collation, which then goes by its own rules), or the system's locale has an order of its own
+const PLAIN_COMPARE_NONE: int = 2;
+function plainCompare(text: string, other: string): int {
+    const len: int = text.length;
+    const otherLen: int = other.length;
+    const common: int = len < otherLen ? len : otherLen;
+    // by the letters, and by their case where the letters are the same
+    let letters: int = 0;
+    let cases: int = 0;
+    for (let i: int = 0; i < common; i++) {
+        const a: int = <int>text[i] & 0xFF;
+        const b: int = <int>other[i] & 0xFF;
+        const la: int = a >= 65 && a <= 90 ? a + 32 : a;
+        const lb: int = b >= 65 && b <= 90 ? b + 32 : b;
+        if (!((la >= 97 && la <= 122) || (la >= 48 && la <= 57)) || !((lb >= 97 && lb <= 122) || (lb >= 48 && lb <= 57))) {
+            return PLAIN_COMPARE_NONE;
+        }
+
+        if (letters == 0) {
+            if (la != lb) {
+                letters = la < lb ? -1 : 1;
+            } else if (cases == 0 && a != b) {
+                // (the lower one is the greater byte)
+                cases = a > b ? -1 : 1;
+            }
+        }
+    }
+
+    for (let i: int = common; i < len; i++) {
+        const a: int = <int>text[i] & 0xFF;
+        if (!((a >= 97 && a <= 122) || (a >= 65 && a <= 90) || (a >= 48 && a <= 57))) return PLAIN_COMPARE_NONE;
+    }
+
+    for (let i: int = common; i < otherLen; i++) {
+        const b: int = <int>other[i] & 0xFF;
+        if (!((b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57))) return PLAIN_COMPARE_NONE;
+    }
+
+    if (!collationIsPlain()) return PLAIN_COMPARE_NONE;
+    if (letters != 0) return letters;
+    if (len != otherLen) return len < otherLen ? -1 : 1;
+    return cases;
 }
 
 // are all the bytes of the text ASCII (below 0x80)?
