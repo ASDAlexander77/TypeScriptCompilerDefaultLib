@@ -165,6 +165,13 @@ export function time_format_locale(maxsize: index, format: string, time: long, l
     return time_format(maxsize, format, time, isUtc);
 }
 
+// performance.now() (core/core.os.d.ts): the host's clock is the only one here, in whole milliseconds
+@dllname("monotonicMilliseconds")
+export function monotonicMilliseconds(): number
+{
+    return tslang_wasm_now();
+}
+
 // an Error's stack (core/core.os.d.ts): wasm has no stack to walk, so an Error's `stack` is its first line alone
 @dllname("error_stack_capture")
 export function error_stack_capture(pcs: Opaque, max: int): int

@@ -3,6 +3,7 @@
 #include <iomanip>
 #include <ctime>
 #include <cctype>
+#include <chrono>
 #include <cstring>
 #include <vector>
 
@@ -337,4 +338,11 @@ extern "C" TSLANG_EXPORT long long parse_date(const char* dateStr)
     }
 
     return -1;
+}
+
+// performance.now(): milliseconds with their fraction, on a clock that only goes forward (the system's clock is set
+// now and then, and Date.now gives whole milliseconds)
+extern "C" TSLANG_EXPORT double tslang_monotonic_ms()
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }

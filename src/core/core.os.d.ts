@@ -19,6 +19,10 @@
 
 @nodrops declare function getMilliseconds(): i64;
 
+// milliseconds with their fraction since some moment, on a clock that only goes forward: performance.now(). lib.wasm.ts
+// has the host's clock alone, in whole milliseconds
+@nodrops declare function monotonicMilliseconds(): number;
+
 @nodrops declare function maketime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64;
 @nodrops declare function makegmtime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64;
 

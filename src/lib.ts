@@ -5767,13 +5767,18 @@ export namespace JSON {
     }
 }
 
-// performance.now(): the milliseconds since it was first asked (TypeScriptCompiler#1834), to the millisecond the
-// system's clock gives (Date.now)
+// performance.now(): the milliseconds since it was first asked (TypeScriptCompiler#1834), with their fraction, on a
+// clock that only goes forward (#200: it was Date.now, whole milliseconds, which times no short piece of code)
 let __performanceOrigin: number = -1;
+let __performanceStarted = false;
 export static class performance {
     public now(): number {
-        const t: number = Date.now();
-        if (__performanceOrigin < 0) __performanceOrigin = t;
+        const t: number = monotonicMilliseconds();
+        if (!__performanceStarted) {
+            __performanceStarted = true;
+            __performanceOrigin = t;
+        }
+
         return t - __performanceOrigin;
     }
 }
