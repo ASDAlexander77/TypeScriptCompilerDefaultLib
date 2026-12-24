@@ -1,4 +1,5 @@
 #include <iostream>
+#include <cstdint>
 #include <cstring>
 #include <regex>
 #include <memory>
@@ -12,6 +13,11 @@
 #include "unicode_properties.h"
 #include "unicode_normalization.h"
 #include "regex_lookbehind.h"
+
+// what the caller of a match knows of the text it gives (lib.ts has the same numbers)
+constexpr int REGEXP_TEXT_UNKNOWN = -1;
+constexpr int REGEXP_TEXT_ASCII = 0;
+constexpr int REGEXP_TEXT_WIDE = 1;
 
 void regexp_error(int code);
 std::regex::flag_type get_flags(const char *flags);
@@ -653,6 +659,29 @@ static bool has_non_ascii(const std::string &text)
     return std::any_of(text.begin(), text.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; });
 }
 
+// ...of the text a match searches, in place and eight bytes at a time: it is asked at every exec and test of a pattern
+// that a character past ASCII matters to, and a copy of the text made each call grew a loop of matches with the square
+// of the text (TypeScriptCompilerDefaultLib#199)
+static bool has_non_ascii(const char *text, const char *end)
+{
+    while (end - text >= 8)
+    {
+        uint64_t word;
+        std::memcpy(&word, text, 8);
+        if (word & 0x8080808080808080ULL)
+            return true;
+        text += 8;
+    }
+
+    for (; text < end; text++)
+    {
+        if (static_cast<unsigned char>(*text) >= 0x80)
+            return true;
+    }
+
+    return false;
+}
+
 // What of a pattern is not a match of single bytes, in place: `\p{...}` and `\P{...}` with the u (or v) flag, and a class
 // with one of them or a character past ASCII in it (`[é]`, `[\u0300-\u036f]`, `[^\u0000-\u007f]`, #2249), are the
 // alternation of the byte sequences of their code points; a character past ASCII that is repeated (`é+`) is a group.
@@ -840,12 +869,17 @@ static std::shared_ptr<const std::regex> kept_regex(const std::string &source, s
 }
 
 // the compiled pattern. A property std::regex can't take throws property_error
-static std::shared_ptr<const std::regex> compile_new_regex(const char *expr, const char *flags, bool wide)
+// `wideMatters`: the pattern for a text with characters past ASCII is another one (it has a `.`, a `[^...]`, `\D`, `\W` or
+// `\S`); of a pattern where it is the same, the text need not be looked at
+static std::shared_ptr<const std::regex> compile_new_regex(const char *expr, const char *flags, bool wide, bool &wideMatters)
 {
     std::vector<std::string> names;
     std::string withoutNames = without_group_names(expr, names);
     auto isKept = false;
-    auto source = with_code_points(with_code_point_escapes(withoutNames, flags), flags, wide, isKept);
+    const auto escaped = with_code_point_escapes(withoutNames, flags);
+    auto source = with_code_points(escaped, flags, wide, isKept);
+    auto isKeptOther = false;
+    wideMatters = with_code_points(escaped, flags, !wide, isKeptOther) != source;
     if (std::strchr(flags, 's'))
         source = with_dots_for_all(source);
     if (isKept)
@@ -859,13 +893,15 @@ static std::shared_ptr<const std::regex> compile_new_regex(const char *expr, con
 // ...or the one made for an earlier call: compiling takes several times longer than a short match, and a RegExp has only
 // its source and flags to give here. The last patterns used are kept, a program making new ones without end keeps no more
 // than these. Never destroyed at exit (the list is not a static object), as in kept_regex.
-static std::shared_ptr<const std::regex> compile_regex(const char *expr, const char *flags, bool wide = false)
+// `wideMatters`, when asked for: see compile_new_regex
+static std::shared_ptr<const std::regex> compile_regex(const char *expr, const char *flags, bool wide = false, bool *wideMatters = nullptr)
 {
     struct Compiled
     {
         std::string expr;
         std::string flags;
         bool wide;
+        bool wideMatters;
         std::shared_ptr<const std::regex> pattern;
     };
     constexpr size_t most = 32;
@@ -882,12 +918,17 @@ static std::shared_ptr<const std::regex> compile_regex(const char *expr, const c
             {
                 // to the front: the last one is the one not used for the longest time
                 std::rotate(compiled->begin(), compiled->begin() + index, compiled->begin() + index + 1);
+                if (wideMatters)
+                    *wideMatters = compiled->front().wideMatters;
                 return compiled->front().pattern;
             }
         }
     }
 
-    auto pattern = compile_new_regex(expr, flags, wide);
+    auto matters = false;
+    auto pattern = compile_new_regex(expr, flags, wide, matters);
+    if (wideMatters)
+        *wideMatters = matters;
     std::lock_guard<std::mutex> lock(*guard);
     if (compiled->size() >= most)
     {
@@ -895,7 +936,7 @@ static std::shared_ptr<const std::regex> compile_regex(const char *expr, const c
         compiled->pop_back();
     }
 
-    compiled->insert(compiled->begin(), {expr, flags, wide, pattern});
+    compiled->insert(compiled->begin(), {expr, flags, wide, matters, pattern});
     return pattern;
 }
 
@@ -940,12 +981,20 @@ static std::unique_ptr<LookbehindPattern> make_lookbehind(const char *expr, cons
     }
 }
 
-// ...for a match: a property error as std::regex's
-static std::shared_ptr<const std::regex> make_regex(const char *expr, const char *flags, const char *text)
+// ...for a match: a property error as std::regex's. The text searched is [text, end). `kind` is what the caller knows of
+// it: REGEXP_TEXT_ASCII, REGEXP_TEXT_WIDE (it has characters past ASCII), or REGEXP_TEXT_UNKNOWN, and then it is looked at
+// here - only for a pattern that is another one for such a text, which most are not
+static std::shared_ptr<const std::regex> make_regex(const char *expr, const char *flags, const char *text, const char *end,
+                                                    int kind = REGEXP_TEXT_UNKNOWN)
 {
     try
     {
-        return compile_regex(expr, flags, has_non_ascii(text));
+        auto wideMatters = false;
+        auto pattern = compile_regex(expr, flags, false, &wideMatters);
+        if (!wideMatters)
+            return pattern;
+        const auto wide = kind == REGEXP_TEXT_UNKNOWN ? has_non_ascii(text, end) : kind == REGEXP_TEXT_WIDE;
+        return wide ? compile_regex(expr, flags, true) : pattern;
     }
     catch (property_error &)
     {
@@ -1011,11 +1060,15 @@ static std::regex_constants::match_flag_type get_match_flags_at(const char *flag
     return matchFlags;
 }
 
-// the search starts at `position` of `s`; the result is counted from there
-extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, const char *s, size_t position)
+// the search starts at `position` of `s`; the result is counted from there. `length` is the text's, which the string
+// keeps: the end of the text is not looked for at each call. `kind`: see make_regex
+extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, const char *s, size_t position, size_t length, int kind)
 {
     try
     {
+        if (position > length)
+            return -1;
+
         if (auto behind = make_lookbehind(expr, flags))
         {
             lookbehind::Matcher matcher(s, flags, behind->groups);
@@ -1023,8 +1076,9 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
         }
 
         std::cmatch cm;
-        auto pattern = make_regex(expr, flags, s);
-        if (std::regex_search(s + position, cm, *pattern, get_match_flags_at(flags, position)))
+        // (the text from `position` on is what tells: a pattern for ASCII finds in an ASCII text what the other one does)
+        auto pattern = make_regex(expr, flags, s + position, s + length, kind);
+        if (std::regex_search(s + position, s + length, cm, *pattern, get_match_flags_at(flags, position)))
         {
             return static_cast<int>(cm.prefix().length() + cm.length(0));
         }
@@ -1039,7 +1093,9 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
     return -1;
 }
 
-extern "C" TSLANG_EXPORT RegexMatch *regexp_exec(const char *expr, const char *flags, const char *s, size_t position, RegexMatch *cm)
+// `length` and `kind` as regexp_test's
+extern "C" TSLANG_EXPORT RegexMatch *regexp_exec(const char *expr, const char *flags, const char *s, size_t position, RegexMatch *cm,
+                                                 size_t length, int kind)
 {
     // the results it makes here are the caller's only when it returns them: with no match, or a
     // pattern that is not one, they are given back, where they used to be lost
@@ -1067,8 +1123,14 @@ extern "C" TSLANG_EXPORT RegexMatch *regexp_exec(const char *expr, const char *f
         }
 
         cm->begin = nullptr;
-        auto pattern = make_regex(expr, flags, s);
-        if (std::regex_search(s + position, cm->results, *pattern, get_match_flags_at(flags, position)))
+        if (position > length)
+        {
+            delete made;
+            return nullptr;
+        }
+
+        auto pattern = make_regex(expr, flags, s + position, s + length, kind);
+        if (std::regex_search(s + position, s + length, cm->results, *pattern, get_match_flags_at(flags, position)))
         {
             return cm;
         }
@@ -1120,7 +1182,7 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
         }
 
         std::string text(s);
-        auto pattern = make_regex(expr, flags, s);
+        auto pattern = make_regex(expr, flags, text.data(), text.data() + text.size());
         return given_string(std::regex_replace(text, *pattern, replacement, get_match_flags(flags)));
     }
     catch (std::regex_error &e)
@@ -1167,24 +1229,9 @@ std::regex::flag_type get_flags(const char *flags)
 
 std::regex_constants::match_flag_type get_match_flags(const char *flags)
 {
-    auto result = std::regex_constants::match_default;
-    auto str = std::string(flags);
-
-    //result |= std::regex_constants::match_not_bol;
-    //result |= std::regex_constants::match_not_eol;
-
-    for (auto c : str) 
-    {
-        switch (c)
-        {
-            case 'm': 
-                //result &= ~std::regex_constants::match_not_bol;
-                //result &= ~std::regex_constants::match_not_eol;
-                break;
-        }
-    }
-
-    return result;
+    // (no flag changes them: `m` is the pattern's, see get_flags)
+    (void)flags;
+    return std::regex_constants::match_default;
 }
 
 void regexp_error(int code)

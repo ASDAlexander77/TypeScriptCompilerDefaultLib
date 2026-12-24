@@ -1529,39 +1529,7 @@ export class RegExp
     }
 
     exec(s: string): MatchResults | null {
-        // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
-        const moves = this.global || this.sticky;
-        // past the end there is nothing to search, and nothing to read: as in JavaScript the
-        // match fails and lastIndex goes back to 0 (at 0 there is nothing to ask the length for)
-        if (moves && this.lastIndex > 0 && this.lastIndex > s.length)
-        {
-            this.lastIndex = 0;
-            return null;
-        }
-
-        const lastIndex: index = moves ? this.lastIndex : 0;
-        const cmatch = regexp_exec(this.source, this.flags, s, lastIndex, this.match);
-        if (!cmatch)
-        {
-            if (moves)
-                this.lastIndex = 0;
-
-            return null;
-        }
-
-        this.match = cmatch;
-
-        // a sticky one matches where lastIndex is, and nowhere after it (TypeScriptCompiler#2127)
-        if (this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
-        {
-            this.lastIndex = 0;
-            return null;
-        }
-
-        if (moves)
-            this.lastIndex = lastIndex + regexp_match_results_suffix_position(cmatch);
-
-        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
+        return this.execOf(s, REGEXP_TEXT_UNKNOWN);
     }
 
     test(s: string) {
@@ -1577,7 +1545,7 @@ export class RegExp
                 return false;
             }
 
-            const result = regexp_test(this.source, this.flags, s, this.lastIndex);
+            const result = regexp_test(this.source, this.flags, s, this.lastIndex, s.length, REGEXP_TEXT_UNKNOWN);
             if (result >= 0)
             {
                 this.lastIndex += <index> result;
@@ -1588,13 +1556,13 @@ export class RegExp
             return false;
         }
 
-        return regexp_test(this.source, this.flags, s, 0) >= 0;
+        return regexp_test(this.source, this.flags, s, 0, s.length, REGEXP_TEXT_UNKNOWN) >= 0;
     }
 
     // Where the first match starts, or -1. It gave where the match ends, less one: right only for
     // a match of one character.
     search(s: string): int {
-        const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
+        const cmatch = regexp_exec(this.source, this.flags, s, 0, null, s.length, REGEXP_TEXT_UNKNOWN);
         if (!cmatch)
             return -1;
 
@@ -1617,7 +1585,7 @@ export class RegExp
             return s;
         }
 
-        const cmatch = regexp_exec(this.source, this.flags, s, from, null);
+        const cmatch = regexp_exec(this.source, this.flags, s, from, null, s.length, REGEXP_TEXT_UNKNOWN);
         if (cmatch && this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
         {
             regexp_free(cmatch);
@@ -1679,7 +1647,7 @@ export class RegExp
         if (len == 0)
         {
             // an empty string the separator matches has no pieces
-            const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
+            const cmatch = regexp_exec(this.source, this.flags, s, 0, null, s.length, REGEXP_TEXT_UNKNOWN);
             if (cmatch)
             {
                 regexp_free(cmatch);
@@ -1691,12 +1659,14 @@ export class RegExp
         }
 
         let cmatch: Opaque | null = null;
+        // (the text is looked at once, not by every search of it)
+        const kind = textKind(s);
         // p: where the current piece starts, q: where the search goes on from
         let p: index = 0;
         let q: index = 0;
         while (q < len)
         {
-            const found = regexp_exec(this.source, this.flags, s, q, cmatch);
+            const found = regexp_exec(this.source, this.flags, s, q, cmatch, len, kind);
             if (!found)
                 break;
 
@@ -1759,7 +1729,7 @@ export class RegExp
     private testSticky(s: string): boolean {
         if (this.lastIndex == 0 || this.lastIndex <= s.length)
         {
-            const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, null);
+            const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, null, s.length, REGEXP_TEXT_UNKNOWN);
             if (cmatch)
             {
                 const here = regexp_match_results_prefix_length(cmatch) == 0;
@@ -1775,6 +1745,44 @@ export class RegExp
 
         this.lastIndex = 0;
         return false;
+    }
+
+    // exec for a caller that knows what the text is, REGEXP_TEXT_ASCII or REGEXP_TEXT_WIDE: match, matchAll, split and
+    // the replaces look at the text once, where each exec of theirs would look at it again (#199)
+    execOf(s: string, kind: int): MatchResults | null {
+        // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
+        const moves = this.global || this.sticky;
+        // past the end there is nothing to search, and nothing to read: as in JavaScript the
+        // match fails and lastIndex goes back to 0 (at 0 there is nothing to ask the length for)
+        if (moves && this.lastIndex > 0 && this.lastIndex > s.length)
+        {
+            this.lastIndex = 0;
+            return null;
+        }
+
+        const lastIndex: index = moves ? this.lastIndex : 0;
+        const cmatch = regexp_exec(this.source, this.flags, s, lastIndex, this.match, s.length, kind);
+        if (!cmatch)
+        {
+            if (moves)
+                this.lastIndex = 0;
+
+            return null;
+        }
+
+        this.match = cmatch;
+
+        // a sticky one matches where lastIndex is, and nowhere after it (TypeScriptCompiler#2127)
+        if (this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
+        {
+            this.lastIndex = 0;
+            return null;
+        }
+
+        if (moves)
+            this.lastIndex = lastIndex + regexp_match_results_suffix_position(cmatch);
+
+        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
     }
 }
 
@@ -2039,9 +2047,10 @@ namespace __String {
         expr.lastIndex = 0;
 
         const results: RegExpMatchArray = newMatch(-1, this, expr);
+        const kind = textKind(this);
         while (true)
         {
-            const result = expr.exec(this);
+            const result = expr.execOf(this, kind);
             if (result == null)
                 break;
 
@@ -2068,9 +2077,11 @@ namespace __String {
         // searched and expr.lastIndex is 0 again once all matches are read
         expr.lastIndex = 0;
 
+        // typed, as `more` below: textKind is declared after the generator's state is laid out
+        const kind: int = textKind(this);
         while (true)
         {
-            const result = expr.exec(this);
+            const result = expr.execOf(this, kind);
             if (result == null)
                 break;
 
@@ -2270,10 +2281,11 @@ namespace __String {
 
             // the whole string is searched, as for a match with the "g" flag
             pattern.lastIndex = 0;
+            const kind = textKind(this);
             while (true)
             {
                 const start = pattern.global ? pattern.lastIndex : 0;
-                const result = pattern.exec(this);
+                const result = pattern.execOf(this, kind);
                 if (result == null)
                     break;
 
@@ -2307,10 +2319,11 @@ namespace __String {
 
         // the whole string is searched, as for a match with the "g" flag
         pattern.lastIndex = 0;
+        const kind = textKind(this);
         while (true)
         {
             const start = pattern.global ? pattern.lastIndex : 0;
-            const result = pattern.exec(this);
+            const result = pattern.execOf(this, kind);
             if (result == null)
                 break;
 
@@ -2652,6 +2665,16 @@ class StringIterator implements ClassIterator<string> {
     }
 }
 */
+
+// what a match is told of the text it searches (regex.cpp has the same numbers): nothing, that all of it is ASCII, or
+// that it has characters past ASCII
+const REGEXP_TEXT_UNKNOWN: int = -1;
+const REGEXP_TEXT_ASCII: int = 0;
+const REGEXP_TEXT_WIDE: int = 1;
+
+function textKind(text: string): int {
+    return isAscii(text) ? REGEXP_TEXT_ASCII : REGEXP_TEXT_WIDE;
+}
 
 // are all the bytes of the text ASCII (below 0x80)?
 function isAscii(text: string): boolean {
