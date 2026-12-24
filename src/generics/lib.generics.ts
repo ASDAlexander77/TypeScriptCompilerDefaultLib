@@ -689,7 +689,9 @@ namespace __Array {
     }
 
     // the iterator borrows the array, as values() does: under -mm=own the result may not outlive it
+    // (and shares the elements as it does: refused where the program asks for it, TypeScriptCompiler#2433)
     @borrows("this")
+    @sharesElements
     function iterator<T>(this: T[]) {
         return this.values();
     }
