@@ -2597,11 +2597,19 @@ namespace __String {
         return upper;
     }
 
+    // One pass over an ASCII text, which most are: each byte's case is changed as it is checked, with no call into the C
+    // library for it (#203). A text with a byte past ASCII is done over by its code points
     export function toLowerCase(this: string): string {
-        if (!isAscii(this)) return caseMapped(this, false);
         const lower = this.clone();
-        const len = this.length;
-        for (let i = 0; i < len; i++) lower[i] = tolower(this[i]);
+        const len: int = this.length;
+        let seen: int = 0;
+        for (let i: int = 0; i < len; i++) {
+            const c: int = <int>this[i];
+            seen |= c;
+            lower[i] = <char>(c >= 65 && c <= 90 ? c + 32 : c);
+        }
+
+        if ((seen & 0x80) != 0) return caseMapped(this, false);
         return lower;
     }
 
@@ -2610,10 +2618,16 @@ namespace __String {
     }
 
     export function toUpperCase(this: string): string {
-        if (!isAscii(this)) return caseMapped(this, true);
         const upper = this.clone();
-        const len = this.length;
-        for (let i = 0; i < len; i++) upper[i] = toupper(this[i]);
+        const len: int = this.length;
+        let seen: int = 0;
+        for (let i: int = 0; i < len; i++) {
+            const c: int = <int>this[i];
+            seen |= c;
+            upper[i] = <char>(c >= 97 && c <= 122 ? c - 32 : c);
+        }
+
+        if ((seen & 0x80) != 0) return caseMapped(this, true);
         return upper;
     }
 
@@ -3042,6 +3056,21 @@ export class String {
     // character in JavaScript. A code is a UTF-16 unit: only its low 16 bits count. A string ends at
     // its first 0, so a 0 code ends the result there.
     public static fromCharCode(...codes: int[]): string {
+        // ASCII codes alone, as `String.fromCharCode(97 + i)` is: each is a byte of the text, written into it (#203: every
+        // call made an array of the bytes and a copy of it). A 0 ends the text, so it goes the long way
+        const count: int = codes.length;
+        let plain = count > 0;
+        for (let i: int = 0; plain && i < count; i++) {
+            const code = codes[i] & 0xFFFF;
+            plain = code > 0 && code < 0x80;
+        }
+
+        if (plain) {
+            const text = "".clone().resize(count);
+            for (let i: int = 0; i < count; i++) text[i] = <char>(codes[i] & 0xFFFF);
+            return text;
+        }
+
         let buffer: char[] = [];
         for (let i = 0; i < codes.length; i++) {
             let code = codes[i] & 0xFFFF;
