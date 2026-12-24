@@ -566,7 +566,8 @@ export class Number {
     }
 
     public static isInteger(value: number): boolean {
-        return (value - <i64>value) == 0;
+        // (not by a cast to i64: a number past 2^63 is whole too)
+        return isFinite(value) && value == Math.floor(value);
     }
 
     public static isNaN(value: number): boolean {
@@ -3440,7 +3441,8 @@ export static class Math {
      * @param x The numeric expression to test
      */
     sign(x: number): number {
-        return (x > 0) ? 1 : ((x < 0) ? -1 : 0);
+        // (0, -0 and NaN are themselves)
+        return x > 0 ? 1.0 : (x < 0 ? -1.0 : x);
     }
 
     /**
