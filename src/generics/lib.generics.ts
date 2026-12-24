@@ -679,8 +679,8 @@ namespace __Array {
                 } else {
                     const sa = <string>a;
                     const sb = <string>b;
-                    if (sa == sb) return 0;
-                    return sa > sb ? 1 : -1;
+                    // (`<` and `>` of the same texts are one comparison; `==` is one of its own, TypeScriptCompiler#2465)
+                    return sa > sb ? 1 : sa < sb ? -1 : 0;
                 }
             });
         }
