@@ -1529,7 +1529,7 @@ export class RegExp
     }
 
     exec(s: string): MatchResults | null {
-        return this.execOf(s, REGEXP_TEXT_UNKNOWN);
+        return this.execOf(s, REGEXP_TEXT_UNKNOWN, true);
     }
 
     test(s: string) {
@@ -1748,8 +1748,10 @@ export class RegExp
     }
 
     // exec for a caller that knows what the text is, REGEXP_TEXT_ASCII or REGEXP_TEXT_WIDE: match, matchAll, split and
-    // the replaces look at the text once, where each exec of theirs would look at it again (#199)
-    execOf(s: string, kind: int): MatchResults | null {
+    // the replaces look at the text once, where each exec of theirs would look at it again (#199). `keepsInput`: the
+    // result has the text as its `input`. Those callers read what was matched and where, never `input`, and say false:
+    // under -mm=own a result holds a copy of the text, one for every match of a loop
+    execOf(s: string, kind: int, keepsInput: boolean): MatchResults | null {
         // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
         const moves = this.global || this.sticky;
         // past the end there is nothing to search, and nothing to read: as in JavaScript the
@@ -1781,6 +1783,9 @@ export class RegExp
 
         if (moves)
             this.lastIndex = lastIndex + regexp_match_results_suffix_position(cmatch);
+
+        if (!keepsInput)
+            return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, "");
 
         return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
     }
@@ -2059,7 +2064,7 @@ namespace __String {
         const kind = textKind(this);
         while (true)
         {
-            const result = expr.execOf(this, kind);
+            const result = expr.execOf(this, kind, false);
             if (result == null)
                 break;
 
@@ -2090,7 +2095,7 @@ namespace __String {
         const kind: int = textKind(this);
         while (true)
         {
-            const result = expr.execOf(this, kind);
+            const result = expr.execOf(this, kind, false);
             if (result == null)
                 break;
 
@@ -2294,7 +2299,7 @@ namespace __String {
             while (true)
             {
                 const start = pattern.global ? pattern.lastIndex : 0;
-                const result = pattern.execOf(this, kind);
+                const result = pattern.execOf(this, kind, false);
                 if (result == null)
                     break;
 
@@ -2332,7 +2337,7 @@ namespace __String {
         while (true)
         {
             const start = pattern.global ? pattern.lastIndex : 0;
-            const result = pattern.execOf(this, kind);
+            const result = pattern.execOf(this, kind, false);
             if (result == null)
                 break;
 
