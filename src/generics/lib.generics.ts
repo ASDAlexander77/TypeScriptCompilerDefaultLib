@@ -1107,12 +1107,10 @@ class TypedArray<T> {
     }
 
     // `length` elements, each 0, as in JavaScript: new Uint8Array(4096) is a buffer for Stdio.read
+    // (an array's new elements are 0 when its length is set: no second pass over them here, #202)
     constructor(length: int) {
         const data: T[] = [];
         data.length = length;
-        for (let i = 0; i < length; i++) {
-            data[i] = <T>0;
-        }
 
         this.first = 0;
         this.count = length;
@@ -1122,13 +1120,15 @@ class TypedArray<T> {
     // a copy of another's elements, as new Uint8Array(other) is: the two share nothing
     constructor(source: TypedArray<T>) {
         const data: T[] = [];
-        data.length = source.length;
-        for (let i = 0; i < source.length; i++) {
-            data[i] = source[i];
+        const count = source.count;
+        data.length = count;
+        const first = source.first;
+        for (let i = 0; i < count; i++) {
+            __storeInside(data, i, __loadInside(source.store.value, first + i));
         }
 
         this.first = 0;
-        this.count = source.length;
+        this.count = count;
         this.store = new Shared<T[]>(data);
     }
 
@@ -1217,16 +1217,46 @@ class TypedArray<T> {
     }
 
     // `a.set(source, offset)`: the elements of an array or of another typed array, copied first, as the two may share
-    // their store. The compiler calls it so: `set` is the indexer's name here (TypeScriptCompiler#2172)
+    // their store (a subarray, or the array this one was made of). The compiler calls it so: `set` is the indexer's
+    // name here (TypeScriptCompiler#2172). Two that share nothing - nearly every call - need no copy: the elements go
+    // straight into the window, which the check says they fit in, with no check for each. The copy, when there is
+    // one, is made at its length, not grown by push (#202)
     public __setFrom<A>(source: A, offset: int = 0) {
-        const count = source.length;
+        const count: int = source.length;
         if (offset < 0 || count + offset > this.length) {
             throw new RangeError("offset is out of bounds");
         }
 
+        if (count == 0) {
+            return;
+        }
+
+        const store = this.store.value;
+        const first = this.first + offset;
+        // an array shares the store when it is the one this was made of, a typed array when it is a window of the same
+        // elements, or of the same buffer: either way their elements start at the same place
+        const elements = <index>Ref(store[0]);
+        let shared = false;
+        if (typeof source == "array") {
+            shared = <index>Ref(source[0]) == elements;
+        } else {
+            shared = source.__storeAddress() == elements;
+        }
+
+        if (!shared) {
+            for (let i = 0; i < count; i++) __storeInside(store, first + i, <T>source[i]);
+            return;
+        }
+
         const data: T[] = [];
-        for (let i = 0; i < count; i++) data.push(<T>source[i]);
-        for (let i = 0; i < count; i++) this[i + offset] = data[i];
+        data.length = count;
+        for (let i = 0; i < count; i++) __storeInside(data, i, <T>source[i]);
+        for (let i = 0; i < count; i++) __storeInside(store, first + i, __loadInside(data, i));
+    }
+
+    // where the elements it shares with other windows start (a window of at least one element): see __setFrom
+    public __storeAddress(): index {
+        return <index>Ref(this.store.value[0]);
     }
 
     public get length() {
@@ -1399,8 +1429,10 @@ class TypedArray<T> {
 
     @lends("this")
     public fill(value: T, start = 0, end = this.length): TypedArray<T> {
-        const until = this.__clamp(end);
-        for (let i = this.__clamp(start); i < until; i++) this[i] = value;
+        // (both ends are in the window: no check for each element)
+        const until = this.first + this.__clamp(end);
+        const store = this.store.value;
+        for (let i = this.first + this.__clamp(start); i < until; i++) __storeInside(store, i, value);
         return this;
     }
 
@@ -1734,9 +1766,33 @@ class ConvertingTypedArray<S> {
             throw new RangeError("offset is out of bounds");
         }
 
+        if (count == 0) {
+            return;
+        }
+
+        // as TypedArray's: a copy only of what shares its elements with this one
+        const elements = this.elements.__storeAddress();
+        let shared = false;
+        if (typeof source == "array") {
+            shared = <index>Ref(source[0]) == elements;
+        } else {
+            shared = source.__storeAddress() == elements;
+        }
+
+        if (!shared) {
+            for (let i = 0; i < count; i++) this[i + offset] = <number>source[i];
+            return;
+        }
+
+        // (the copy at its length, not grown by push)
         const data: number[] = [];
-        for (let i = 0; i < count; i++) data.push(<number>source[i]);
-        for (let i = 0; i < count; i++) this[i + offset] = data[i];
+        data.length = count;
+        for (let i = 0; i < count; i++) __storeInside(data, i, <number>source[i]);
+        for (let i = 0; i < count; i++) this[i + offset] = __loadInside(data, i);
+    }
+
+    public __storeAddress(): index {
+        return this.elements.__storeAddress();
     }
 
     public get length() {
