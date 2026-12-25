@@ -116,6 +116,12 @@ declare function GC_gcollect(): void;
 // 0 of a pattern the engine takes, else why not (regex.cpp)
 @nodrops declare function regexp_check(expr: string, flags: string): int;
 @nodrops declare function regexp_exec(expr: string, flags: string, s: string, position: index, cm: Opaque | null, length: index, kind: int): Opaque | null;
+// a RegExp's handle, the compiled program of its pattern, and the matches by it (regex.cpp). Null: there is none, and
+// the matches give the source and flags
+@nodrops declare function regexp_program(expr: string, flags: string): Opaque | null;
+@nodrops declare function regexp_program_test(program: Opaque, s: string, position: index, length: index): int;
+@nodrops declare function regexp_program_exec(program: Opaque, s: string, position: index, cm: Opaque | null, length: index): Opaque | null;
+@nodrops declare function regexp_program_replace(program: Opaque, everyMatch: int, s: string, replacement: string): Opaque;
 @nodrops declare function regexp_match_results_size(cm: Opaque): index;
 @nodrops declare function regexp_match_results_prefix_length(cm: Opaque): index;
 @nodrops declare function regexp_match_results_suffix_position(cm: Opaque): index;

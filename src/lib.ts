@@ -1673,6 +1673,10 @@ export class RegExp
 
     private match: Opaque | null = null;
 
+    // the compiled program of the pattern, which every match is made by (regex.cpp's regexp_program); null where the
+    // library keeps no more of them, and the matches then give the source and flags
+    private program: Opaque | null = null;
+
     constructor(public source: string, public flags = "") {
         // TODO: finish flags - g, if it is provided it should change lastIndex
         // for now all regex changes lastIndex;
@@ -1700,9 +1704,12 @@ export class RegExp
 
         // a pattern that can't be one is a SyntaxError here, as in JavaScript (TypeScriptCompiler#1899: `(?M-:a)` was
         // taken, and a property escape the engine knows not printed its message at the first match, which then failed)
-        const problem = regexp_check(source, flags);
-        if (problem != 0) {
-            throw new SyntaxError("Invalid regular expression: /" + source + "/" + flags + ": " + regexpProblem(problem));
+        this.program = regexp_program(source, flags);
+        if (this.program == null) {
+            const problem = regexp_check(source, flags);
+            if (problem != 0) {
+                throw new SyntaxError("Invalid regular expression: /" + source + "/" + flags + ": " + regexpProblem(problem));
+            }
         }
     }
 
@@ -1725,7 +1732,7 @@ export class RegExp
                 return false;
             }
 
-            const result = regexp_test(this.source, this.flags, s, this.lastIndex, s.length, REGEXP_TEXT_UNKNOWN);
+            const result = this.testAt(s, this.lastIndex, s.length);
             if (result >= 0)
             {
                 this.lastIndex += <index> result;
@@ -1736,13 +1743,13 @@ export class RegExp
             return false;
         }
 
-        return regexp_test(this.source, this.flags, s, 0, s.length, REGEXP_TEXT_UNKNOWN) >= 0;
+        return this.testAt(s, 0, s.length) >= 0;
     }
 
     // Where the first match starts, or -1. It gave where the match ends, less one: right only for
     // a match of one character.
     search(s: string): int {
-        const cmatch = regexp_exec(this.source, this.flags, s, 0, null, s.length, REGEXP_TEXT_UNKNOWN);
+        const cmatch = this.execAt(s, 0, null, s.length);
         if (!cmatch)
             return -1;
 
@@ -1765,7 +1772,7 @@ export class RegExp
             return s;
         }
 
-        const cmatch = regexp_exec(this.source, this.flags, s, from, null, s.length, REGEXP_TEXT_UNKNOWN);
+        const cmatch = this.execAt(s, from, null, s.length);
         if (cmatch && this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
         {
             regexp_free(cmatch);
@@ -1802,7 +1809,7 @@ export class RegExp
     }
 
     replaceAll(s: string, replacement: string): string {
-        const r = regexp_replace(this.source, this.flags, s, namedReplacementOf(this.source, replacement));
+        const r = this.replaceIn(s, namedReplacementOf(this.source, replacement));
         // no text comes back for a pattern that is not a regular expression
         if (r == null)
             throw new SyntaxError(`Invalid regular expression: /${this.source}/`);
@@ -1827,7 +1834,7 @@ export class RegExp
         if (len == 0)
         {
             // an empty string the separator matches has no pieces
-            const cmatch = regexp_exec(this.source, this.flags, s, 0, null, s.length, REGEXP_TEXT_UNKNOWN);
+            const cmatch = this.execAt(s, 0, null, s.length);
             if (cmatch)
             {
                 regexp_free(cmatch);
@@ -1846,7 +1853,7 @@ export class RegExp
         let q: index = 0;
         while (q < len)
         {
-            const found = regexp_exec(this.source, this.flags, s, q, cmatch, len, kind);
+            const found = this.execAt(s, q, cmatch, len);
             if (!found)
                 break;
 
@@ -1905,11 +1912,33 @@ export class RegExp
     }
 
     // (after the members lib.d.ts declares: a program calls those by their place in the class's table)
+    // a match by the pattern's program, or by its source and flags where the RegExp has none
+    private testAt(s: string, position: index, length: index): int {
+        const program = this.program;
+        if (program != null)
+            return regexp_program_test(program, s, position, length);
+        return regexp_test(this.source, this.flags, s, position, length, REGEXP_TEXT_UNKNOWN);
+    }
+
+    private execAt(s: string, position: index, cm: Opaque | null, length: index): Opaque | null {
+        const program = this.program;
+        if (program != null)
+            return regexp_program_exec(program, s, position, cm, length);
+        return regexp_exec(this.source, this.flags, s, position, cm, length, REGEXP_TEXT_UNKNOWN);
+    }
+
+    private replaceIn(s: string, replacement: string): Opaque {
+        const program = this.program;
+        if (program != null)
+            return regexp_program_replace(program, this.global ? 1 : 0, s, replacement);
+        return regexp_replace(this.source, this.flags, s, replacement);
+    }
+
     // as exec: only a match that starts at lastIndex is one (TypeScriptCompiler#2127)
     private testSticky(s: string): boolean {
         if (this.lastIndex == 0 || this.lastIndex <= s.length)
         {
-            const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, null, s.length, REGEXP_TEXT_UNKNOWN);
+            const cmatch = this.execAt(s, this.lastIndex, null, s.length);
             if (cmatch)
             {
                 const here = regexp_match_results_prefix_length(cmatch) == 0;
@@ -1944,7 +1973,7 @@ export class RegExp
         }
 
         const lastIndex: index = moves ? this.lastIndex : 0;
-        const cmatch = regexp_exec(this.source, this.flags, s, lastIndex, this.match, s.length, kind);
+        const cmatch = this.execAt(s, lastIndex, this.match, s.length);
         if (!cmatch)
         {
             if (moves)

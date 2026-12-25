@@ -365,6 +365,8 @@ declare class RegExp {
 
     private match: Opaque | null;
 
+    private program: Opaque | null;
+
     source: string;
 
     flags: string;
