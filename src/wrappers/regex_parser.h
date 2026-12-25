@@ -1,13 +1,14 @@
-#ifndef TSLANG_REGEX_LOOKBEHIND_H
-#define TSLANG_REGEX_LOOKBEHIND_H
+#ifndef TSLANG_REGEX_PARSER_H
+#define TSLANG_REGEX_PARSER_H
 
-// A small backtracking matcher for the patterns std::regex cannot take: those with a lookbehind, `(?<=a)b` and `(?<!a)b`
-// (TypeScriptCompiler#2170). Every other pattern stays with std::regex. It follows the ECMAScript specification: a node is
-// matched in a direction, and a lookbehind's body is matched backwards from where the match stands. A character is a whole
-// UTF-8 sequence. Errors are std::regex_error, which the callers already handle.
+// The parser of the library's regular expressions: a pattern's text to its tree, which regex_engine.h compiles and matches
+// (TypeScriptCompilerDefaultLib#212; it was written for the patterns std::regex could not take, those with a lookbehind,
+// TypeScriptCompiler#2170). It follows the ECMAScript specification. A character is a whole UTF-8 sequence. Errors are
+// std::regex_error, which the callers already handle.
 
 #include <cstdint>
 #include <cstring>
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <regex>
@@ -15,31 +16,11 @@
 #include <utility>
 #include <vector>
 
-namespace lookbehind
+namespace regex_parser
 {
 
 using ranges_t = std::vector<std::pair<uint32_t, uint32_t>>;
 using property_t = std::function<ranges_t(const std::string &)>;
-
-// a `(?<=` or `(?<!` outside a class
-inline bool is_needed(const std::string &source)
-{
-    auto inClass = false;
-    for (size_t i = 0; i < source.size(); i++)
-    {
-        const auto c = source[i];
-        if (c == '\\')
-            i++;
-        else if (c == '[')
-            inClass = true;
-        else if (c == ']')
-            inClass = false;
-        else if (!inClass && (source.compare(i, 4, "(?<=") == 0 || source.compare(i, 4, "(?<!") == 0))
-            return true;
-    }
-
-    return false;
-}
 
 struct Node
 {
@@ -564,253 +545,6 @@ class Parser
     }
 };
 
-class Matcher
-{
-    using Continuation = std::function<bool(const char *)>;
-
-    // (a frame of matching a repeated group: past this many the pattern is given up, as std::regex gives one up, not the stack)
-    static constexpr int MaximumDepth = 6000;
-
-    const char *begin;
-    const char *end;
-    bool ignoreCase;
-    bool multiline;
-    int depth = 0;
-
-    struct Deeper
-    {
-        int &depth;
-        explicit Deeper(int &depth) : depth(depth)
-        {
-            if (++depth > MaximumDepth)
-            {
-                --depth;
-                throw std::regex_error(std::regex_constants::error_stack);
-            }
-        }
-        ~Deeper()
-        {
-            --depth;
-        }
-    };
-
-    bool in_set(const Node &node, uint32_t c) const
-    {
-        auto holds = [&](uint32_t value) {
-            for (const auto &range : node.ranges)
-            {
-                if (value >= range.first && value <= range.second)
-                    return true;
-            }
-
-            return false;
-        };
-        auto found = holds(c);
-        if (!found && ignoreCase)
-        {
-            const auto lower = fold(c);
-            found = holds(lower) || (lower >= 'a' && lower <= 'z' && holds(lower - 32));
-        }
-
-        return found != node.negated;
-    }
-
-    // one character of a set, in the direction; moves `at` where it takes one
-    bool step(const Node &node, const char *&at, bool backward) const
-    {
-        if (backward ? at == begin : at == end)
-            return false;
-        auto after = at;
-        const auto c = backward ? read_backward(after, begin) : read_forward(after, end);
-        if (!in_set(node, c))
-            return false;
-        at = after;
-        return true;
-    }
-
-    bool word_at(const char *at) const
-    {
-        return at >= begin && at < end && is_word(static_cast<unsigned char>(*at));
-    }
-
-    bool sequence(const Node &node, size_t index, const char *at, bool backward, const Continuation &next)
-    {
-        if (index == node.children.size())
-            return next(at);
-        const auto &child = *node.children[backward ? node.children.size() - 1 - index : index];
-        return match(child, at, backward, [&](const char *after) { return sequence(node, index + 1, after, backward, next); });
-    }
-
-    // a set repeated: counted in a loop, however long the text
-    bool repeat_set(const Node &node, const char *at, bool backward, const Continuation &next)
-    {
-        const auto &set = *node.children.front();
-        size_t count = 0;
-        for (; count < node.least; count++)
-        {
-            if (!step(set, at, backward))
-                return false;
-        }
-
-        if (!node.greedy)
-        {
-            for (;; count++)
-            {
-                if (next(at))
-                    return true;
-                if (count >= node.most || !step(set, at, backward))
-                    return false;
-            }
-        }
-
-        const auto least = at;
-        while (count < node.most && step(set, at, backward))
-            count++;
-        for (;;)
-        {
-            if (next(at))
-                return true;
-            if (at == least)
-                return false;
-            if (backward)
-                read_forward(at, end);
-            else
-                read_backward(at, begin);
-        }
-    }
-
-    bool repeat(const Node &node, size_t count, const char *at, bool backward, const Continuation &next)
-    {
-        auto again = [&]() {
-            if (count >= node.most)
-                return false;
-            const std::vector<capture_t> saved(captures);
-            for (auto group = node.firstGroup; group <= node.lastGroup; group++)
-                captures[static_cast<size_t>(group)] = {nullptr, nullptr};
-            const auto matched = match(*node.children.front(), at, backward, [&](const char *after) {
-                // (a turn that took nothing adds nothing: it would go on for ever)
-                if (after == at && count >= node.least)
-                    return false;
-                return repeat(node, count + 1, after, backward, next);
-            });
-            if (!matched)
-                captures = saved;
-            return matched;
-        };
-        if (count < node.least)
-            return again();
-        return node.greedy ? again() || next(at) : next(at) || again();
-    }
-
-    bool match(const Node &node, const char *at, bool backward, const Continuation &next)
-    {
-        Deeper deeper(depth);
-        switch (node.kind)
-        {
-        case Node::Set:
-            return step(node, at, backward) && next(at);
-        case Node::LineStart:
-            return (at == begin || (multiline && is_line_end(static_cast<unsigned char>(at[-1])))) && next(at);
-        case Node::LineEnd:
-            return (at == end || (multiline && is_line_end(static_cast<unsigned char>(*at)))) && next(at);
-        case Node::WordBoundary:
-            return ((word_at(at - 1) != word_at(at)) != node.negated) && next(at);
-        case Node::Sequence:
-            return sequence(node, 0, at, backward, next);
-        case Node::Alternation:
-            for (const auto &choice : node.children)
-            {
-                if (match(*choice, at, backward, next))
-                    return true;
-            }
-
-            return false;
-        case Node::Group: {
-            if (node.group == 0)
-                return match(*node.children.front(), at, backward, next);
-            const auto index = static_cast<size_t>(node.group);
-            return match(*node.children.front(), at, backward, [&](const char *after) {
-                const auto saved = captures[index];
-                captures[index] = backward ? capture_t{after, at} : capture_t{at, after};
-                if (next(after))
-                    return true;
-                captures[index] = saved;
-                return false;
-            });
-        }
-        case Node::Repeat:
-            return node.children.front()->kind == Node::Set ? repeat_set(node, at, backward, next) : repeat(node, 0, at, backward, next);
-        case Node::BackReference: {
-            const auto captured = captures[static_cast<size_t>(node.group)];
-            if (!captured.first)
-                return next(at);
-            const auto length = captured.second - captured.first;
-            if (backward ? at - begin < length : end - at < length)
-                return false;
-            const auto from = backward ? at - length : at;
-            for (std::ptrdiff_t i = 0; i < length; i++)
-            {
-                const auto left = static_cast<unsigned char>(from[i]);
-                const auto right = static_cast<unsigned char>(captured.first[i]);
-                if (left != right && (!ignoreCase || fold(left) != fold(right)))
-                    return false;
-            }
-
-            return next(backward ? from : at + length);
-        }
-        case Node::Look: {
-            const std::vector<capture_t> saved(captures);
-            const auto found = match(*node.children.front(), at, node.behind, [](const char *) { return true; });
-            if (found == node.negated)
-            {
-                captures = saved;
-                return false;
-            }
-
-            if (node.negated)
-                captures = saved;
-            if (next(at))
-                return true;
-            captures = saved;
-            return false;
-        }
-        }
-
-        return false;
-    }
-
-  public:
-    std::vector<capture_t> captures;
-
-    Matcher(const char *begin, const char *flags, int groups)
-        : begin(begin), end(begin + std::strlen(begin)), ignoreCase(std::strchr(flags, 'i') != nullptr),
-          multiline(std::strchr(flags, 'm') != nullptr), captures(static_cast<size_t>(groups) + 1)
-    {
-    }
-
-    // the first match at `position` or after it
-    bool search(const Node &root, size_t position)
-    {
-        for (auto start = begin + position;;)
-        {
-            captures.assign(captures.size(), {nullptr, nullptr});
-            const char *finish = nullptr;
-            if (match(root, start, false, [&](const char *after) {
-                    finish = after;
-                    return true;
-                }))
-            {
-                captures[0] = {start, finish};
-                return true;
-            }
-
-            if (start >= end)
-                return false;
-            read_forward(start, end);
-        }
-    }
-};
-
 // `$&`, `$1`, `` $` ``, `$'` and `$$` of a replacement
 inline std::string format(const std::vector<capture_t> &captures, const char *begin, const char *replacement)
 {
@@ -878,6 +612,6 @@ inline std::string format(const std::vector<capture_t> &captures, const char *be
     return result;
 }
 
-} // namespace lookbehind
+} // namespace regex_parser
 
-#endif // TSLANG_REGEX_LOOKBEHIND_H
+#endif // TSLANG_REGEX_PARSER_H
