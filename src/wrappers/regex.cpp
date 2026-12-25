@@ -969,37 +969,80 @@ static std::unique_ptr<LookbehindPattern> compile_lookbehind(const char *expr, c
     return pattern;
 }
 
-static std::unique_ptr<LookbehindPattern> make_lookbehind(const char *expr, const char *flags)
+// The patterns a thread matched with last, ready for its next match (#212). A RegExp has only its source and flags to give
+// at each call, and each call found the pattern by them twice: a lookbehind pattern was parsed anew, and compile_regex
+// took its lock, looked through its list and counted the pattern's use up and down - 36 ns of a `test` that takes 20.
+// Here they are compared with those of the thread's last four patterns, and nothing is locked or counted. A pattern a
+// thread holds here lives as long as the thread does, also once compile_regex's list has let go of it.
+struct ReadyPattern
 {
+    std::string expr;
+    std::string flags;
+    bool used = false;
+    // with a lookbehind: the matcher's (regex_lookbehind.h); else std::regex's, and the one for a text with characters
+    // past ASCII where that is another (`wideMatters`, see compile_new_regex), made when such a text is first searched
+    std::shared_ptr<const LookbehindPattern> behind;
+    std::shared_ptr<const std::regex> narrow;
+    std::shared_ptr<const std::regex> wide;
+    bool wideMatters = false;
+};
+
+// a property error as std::regex's
+static ReadyPattern &ready_pattern(const char *expr, const char *flags)
+{
+    constexpr size_t most = 4;
+    thread_local ReadyPattern ready[most];
+    thread_local size_t oldest = 0;
+    for (auto &entry : ready)
+    {
+        if (entry.used && entry.expr == expr && entry.flags == flags)
+            return entry;
+    }
+
+    ReadyPattern made;
+    made.expr = expr;
+    made.flags = flags;
+    made.used = true;
     try
     {
-        return compile_lookbehind(expr, flags);
+        made.behind = compile_lookbehind(expr, flags);
+        if (!made.behind)
+            made.narrow = compile_regex(expr, flags, false, &made.wideMatters);
     }
     catch (property_error &)
     {
         throw std::regex_error(std::regex_constants::error_ctype);
     }
+
+    auto &slot = ready[oldest];
+    oldest = (oldest + 1) % most;
+    slot = std::move(made);
+    return slot;
 }
 
-// ...for a match: a property error as std::regex's. The text searched is [text, end). `kind` is what the caller knows of
-// it: REGEXP_TEXT_ASCII, REGEXP_TEXT_WIDE (it has characters past ASCII), or REGEXP_TEXT_UNKNOWN, and then it is looked at
+// ...its std::regex for a match. The text searched is [text, end). `kind` is what the caller knows of it:
+// REGEXP_TEXT_ASCII, REGEXP_TEXT_WIDE (it has characters past ASCII), or REGEXP_TEXT_UNKNOWN, and then it is looked at
 // here - only for a pattern that is another one for such a text, which most are not
-static std::shared_ptr<const std::regex> make_regex(const char *expr, const char *flags, const char *text, const char *end,
-                                                    int kind = REGEXP_TEXT_UNKNOWN)
+static const std::regex &ready_regex(ReadyPattern &ready, const char *text, const char *end, int kind = REGEXP_TEXT_UNKNOWN)
 {
-    try
+    if (!ready.wideMatters)
+        return *ready.narrow;
+    const auto wide = kind == REGEXP_TEXT_UNKNOWN ? has_non_ascii(text, end) : kind == REGEXP_TEXT_WIDE;
+    if (!wide)
+        return *ready.narrow;
+    if (!ready.wide)
     {
-        auto wideMatters = false;
-        auto pattern = compile_regex(expr, flags, false, &wideMatters);
-        if (!wideMatters)
-            return pattern;
-        const auto wide = kind == REGEXP_TEXT_UNKNOWN ? has_non_ascii(text, end) : kind == REGEXP_TEXT_WIDE;
-        return wide ? compile_regex(expr, flags, true) : pattern;
+        try
+        {
+            ready.wide = compile_regex(ready.expr.c_str(), ready.flags.c_str(), true);
+        }
+        catch (property_error &)
+        {
+            throw std::regex_error(std::regex_constants::error_ctype);
+        }
     }
-    catch (property_error &)
-    {
-        throw std::regex_error(std::regex_constants::error_ctype);
-    }
+
+    return *ready.wide;
 }
 
 // 0 of a pattern std::regex takes, else why not: 1-12 the engine's error (in the order of
@@ -1061,7 +1104,7 @@ static std::regex_constants::match_flag_type get_match_flags_at(const char *flag
 }
 
 // the search starts at `position` of `s`; the result is counted from there. `length` is the text's, which the string
-// keeps: the end of the text is not looked for at each call. `kind`: see make_regex
+// keeps: the end of the text is not looked for at each call. `kind`: see ready_regex
 extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, const char *s, size_t position, size_t length, int kind)
 {
     try
@@ -1069,16 +1112,18 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
         if (position > length)
             return -1;
 
-        if (auto behind = make_lookbehind(expr, flags))
+        auto &ready = ready_pattern(expr, flags);
+        if (auto *behind = ready.behind.get())
         {
             lookbehind::Matcher matcher(s, flags, behind->groups);
             return matcher.search(*behind->root, position) ? static_cast<int>(matcher.captures[0].second - (s + position)) : -1;
         }
 
-        std::cmatch cm;
+        // (the thread's: the room for a match's groups is asked for once, not at each call that finds one)
+        thread_local std::cmatch cm;
         // (the text from `position` on is what tells: a pattern for ASCII finds in an ASCII text what the other one does)
-        auto pattern = make_regex(expr, flags, s + position, s + length, kind);
-        if (std::regex_search(s + position, s + length, cm, *pattern, get_match_flags_at(flags, position)))
+        const auto &pattern = ready_regex(ready, s + position, s + length, kind);
+        if (std::regex_search(s + position, s + length, cm, pattern, get_match_flags_at(flags, position)))
         {
             return static_cast<int>(cm.prefix().length() + cm.length(0));
         }
@@ -1108,7 +1153,8 @@ extern "C" TSLANG_EXPORT RegexMatch *regexp_exec(const char *expr, const char *f
             cm = made;
         }
 
-        if (auto behind = make_lookbehind(expr, flags))
+        auto &ready = ready_pattern(expr, flags);
+        if (auto *behind = ready.behind.get())
         {
             lookbehind::Matcher matcher(s, flags, behind->groups);
             if (matcher.search(*behind->root, position))
@@ -1129,8 +1175,8 @@ extern "C" TSLANG_EXPORT RegexMatch *regexp_exec(const char *expr, const char *f
             return nullptr;
         }
 
-        auto pattern = make_regex(expr, flags, s + position, s + length, kind);
-        if (std::regex_search(s + position, s + length, cm->results, *pattern, get_match_flags_at(flags, position)))
+        const auto &pattern = ready_regex(ready, s + position, s + length, kind);
+        if (std::regex_search(s + position, s + length, cm->results, pattern, get_match_flags_at(flags, position)))
         {
             return cm;
         }
@@ -1148,7 +1194,8 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
 {
     try
     {
-        if (auto behind = make_lookbehind(expr, flags))
+        auto &ready = ready_pattern(expr, flags);
+        if (auto *behind = ready.behind.get())
         {
             const auto everyMatch = std::strchr(flags, 'g') != nullptr;
             const auto length = std::strlen(s);
@@ -1182,8 +1229,8 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
         }
 
         std::string text(s);
-        auto pattern = make_regex(expr, flags, text.data(), text.data() + text.size());
-        return given_string(std::regex_replace(text, *pattern, replacement, get_match_flags(flags)));
+        const auto &pattern = ready_regex(ready, text.data(), text.data() + text.size());
+        return given_string(std::regex_replace(text, pattern, replacement, get_match_flags(flags)));
     }
     catch (std::regex_error &e)
     {
