@@ -6,10 +6,15 @@
 
 // With no radix (or 0), a text starting "0x" or "0X" after white space and a sign is read in base 16, any other in base
 // 10, as JavaScript does: `parseInt("0x1f")` is 31 (TypeScriptCompiler#1801)
+//
+// In base 10 up to nine digits are read here (#211): they fit an int whatever they are, and strtol, which takes the
+// locale on each call, cost more than twice the reading. More digits are strtol's, which gives the largest int for a
+// number past it.
 export function parseInt(val: string, radix = 0) {
-    if (radix == 0 && val != null) {
+    if ((radix == 0 || radix == 10) && val != null) {
+        const length = val.length;
         let p = 0;
-        while (p < val.length) {
+        while (p < length) {
             const space = val.charCodeAt(p);
             if (space != 32 && (space < 9 || space > 13)) {
                 break;
@@ -18,14 +23,38 @@ export function parseInt(val: string, radix = 0) {
             p++;
         }
 
-        const sign = p < val.length ? val.charCodeAt(p) : 0;
+        const sign = p < length ? val.charCodeAt(p) : 0;
         if (sign == 43 /* + */ || sign == 45 /* - */) {
             p++;
         }
 
-        const zero = p < val.length ? val.charCodeAt(p) : 0;
-        const x = p + 1 < val.length ? val.charCodeAt(p + 1) : 0;
-        radix = zero == 48 /* 0 */ && (x == 120 /* x */ || x == 88 /* X */) ? 16 : 10;
+        if (radix == 0) {
+            const zero = p < length ? val.charCodeAt(p) : 0;
+            const x = p + 1 < length ? val.charCodeAt(p + 1) : 0;
+            radix = zero == 48 /* 0 */ && (x == 120 /* x */ || x == 88 /* X */) ? 16 : 10;
+        }
+
+        if (radix == 10) {
+            let value: int = 0;
+            let k = p;
+            while (k < length) {
+                // (the byte itself: charCodeAt gives a number, and NaN past the end)
+                const code: int = val[k];
+                const digit = code - 48;
+                if (digit < 0 || digit > 9) {
+                    break;
+                }
+
+                if (k - p == 9) {
+                    return strtol(val, null, 10);
+                }
+
+                value = value * 10 + digit;
+                k++;
+            }
+
+            return sign == 45 ? -value : value;
+        }
     }
 
     // a radix outside 2 to 36 reads no number (JavaScript's NaN; an int has none, so 0): strtol was given it, an invalid
@@ -40,6 +69,10 @@ export function parseInt(val: string, radix = 0) {
 // The number at the start of the text, after white space, as JavaScript reads it: NaN where there is none
 // (`parseFloat("abc")`; strtod gave 0), "Infinity" spelled so only, and no hexadecimal ("0x10" is 0, strtod
 // read 16)
+//
+// A number of up to 15 digits with no exponent ("42", "-3.25", "0.001") is read here (#211): its digits as a whole
+// number, divided by the power of ten of those after the point. Both are below 2^53, each exactly a double, so the
+// one division rounds as strtod does and gives the same number, in a quarter of the time. Any other is strtod's.
 export function parseFloat(val: string): number {
     if (val == null) {
         return Number.NaN;
@@ -74,6 +107,37 @@ export function parseFloat(val: string): number {
 
     if (c == 48 && (d == 120 /* x */ || d == 88 /* X */)) {
         return sign == 45 ? -0.0 : 0.0;
+    }
+
+    // (whole numbers of 64 bits: with more than 15 digits they may have wrapped, and are not used)
+    const length = val.length;
+    let digits: long = 0;
+    let scale: long = 1;
+    let count = 0;
+    let afterPoint = false;
+    let k = q;
+    let ch: int = 0;
+    while (k < length) {
+        ch = <int>val[k];
+        if (ch >= 48 && ch <= 57) {
+            digits = digits * 10 + (ch - 48);
+            if (afterPoint) {
+                scale = scale * 10;
+            }
+
+            count++;
+        } else if (ch == 46 /* . */ && !afterPoint) {
+            afterPoint = true;
+        } else {
+            break;
+        }
+
+        k++;
+    }
+
+    if (count <= 15 && (k >= length || (ch != 101 /* e */ && ch != 69 /* E */))) {
+        const value = <number>digits / <number>scale;
+        return sign == 45 ? -value : value;
     }
 
     return strtod(val, null);
