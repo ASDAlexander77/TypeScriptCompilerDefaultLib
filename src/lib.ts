@@ -6,10 +6,15 @@
 
 // With no radix (or 0), a text starting "0x" or "0X" after white space and a sign is read in base 16, any other in base
 // 10, as JavaScript does: `parseInt("0x1f")` is 31 (TypeScriptCompiler#1801)
+//
+// In base 10 up to nine digits are read here (#211): they fit an int whatever they are, and strtol, which takes the
+// locale on each call, cost more than twice the reading. More digits are strtol's, which gives the largest int for a
+// number past it.
 export function parseInt(val: string, radix = 0) {
-    if (radix == 0 && val != null) {
+    if ((radix == 0 || radix == 10) && val != null) {
+        const length = val.length;
         let p = 0;
-        while (p < val.length) {
+        while (p < length) {
             const space = val.charCodeAt(p);
             if (space != 32 && (space < 9 || space > 13)) {
                 break;
@@ -18,14 +23,38 @@ export function parseInt(val: string, radix = 0) {
             p++;
         }
 
-        const sign = p < val.length ? val.charCodeAt(p) : 0;
+        const sign = p < length ? val.charCodeAt(p) : 0;
         if (sign == 43 /* + */ || sign == 45 /* - */) {
             p++;
         }
 
-        const zero = p < val.length ? val.charCodeAt(p) : 0;
-        const x = p + 1 < val.length ? val.charCodeAt(p + 1) : 0;
-        radix = zero == 48 /* 0 */ && (x == 120 /* x */ || x == 88 /* X */) ? 16 : 10;
+        if (radix == 0) {
+            const zero = p < length ? val.charCodeAt(p) : 0;
+            const x = p + 1 < length ? val.charCodeAt(p + 1) : 0;
+            radix = zero == 48 /* 0 */ && (x == 120 /* x */ || x == 88 /* X */) ? 16 : 10;
+        }
+
+        if (radix == 10) {
+            let value: int = 0;
+            let k = p;
+            while (k < length) {
+                // (the byte itself: charCodeAt gives a number, and NaN past the end)
+                const code: int = val[k];
+                const digit = code - 48;
+                if (digit < 0 || digit > 9) {
+                    break;
+                }
+
+                if (k - p == 9) {
+                    return strtol(val, null, 10);
+                }
+
+                value = value * 10 + digit;
+                k++;
+            }
+
+            return sign == 45 ? -value : value;
+        }
     }
 
     // a radix outside 2 to 36 reads no number (JavaScript's NaN; an int has none, so 0): strtol was given it, an invalid
@@ -40,6 +69,10 @@ export function parseInt(val: string, radix = 0) {
 // The number at the start of the text, after white space, as JavaScript reads it: NaN where there is none
 // (`parseFloat("abc")`; strtod gave 0), "Infinity" spelled so only, and no hexadecimal ("0x10" is 0, strtod
 // read 16)
+//
+// A number of up to 15 digits with no exponent ("42", "-3.25", "0.001") is read here (#211): its digits as a whole
+// number, divided by the power of ten of those after the point. Both are below 2^53, each exactly a double, so the
+// one division rounds as strtod does and gives the same number, in a quarter of the time. Any other is strtod's.
 export function parseFloat(val: string): number {
     if (val == null) {
         return Number.NaN;
@@ -74,6 +107,37 @@ export function parseFloat(val: string): number {
 
     if (c == 48 && (d == 120 /* x */ || d == 88 /* X */)) {
         return sign == 45 ? -0.0 : 0.0;
+    }
+
+    // (whole numbers of 64 bits: with more than 15 digits they may have wrapped, and are not used)
+    const length = val.length;
+    let digits: long = 0;
+    let scale: long = 1;
+    let count = 0;
+    let afterPoint = false;
+    let k = q;
+    let ch: int = 0;
+    while (k < length) {
+        ch = <int>val[k];
+        if (ch >= 48 && ch <= 57) {
+            digits = digits * 10 + (ch - 48);
+            if (afterPoint) {
+                scale = scale * 10;
+            }
+
+            count++;
+        } else if (ch == 46 /* . */ && !afterPoint) {
+            afterPoint = true;
+        } else {
+            break;
+        }
+
+        k++;
+    }
+
+    if (count <= 15 && (k >= length || (ch != 101 /* e */ && ch != 69 /* E */))) {
+        const value = <number>digits / <number>scale;
+        return sign == 45 ? -value : value;
     }
 
     return strtod(val, null);
@@ -3386,6 +3450,20 @@ export class String {
     // }
 }
 
+// Math.random's generator, xorshift128+ (#213): two words of state and a few shifts, the 53 bits a double's fraction
+// holds from each step. It was three calls of the C library's rand(), 45 bits, at three times the cost. The state is
+// the program's, not a thread's: two threads that step it at once still get numbers, not each its own sequence.
+let __randomState0: u64 = 1;
+let __randomState1: u64 = 2;
+
+// (splitmix64, which a seed is spread over both words by)
+function __randomMixed(x: u64): u64 {
+    let z: u64 = x + 0x9E3779B97F4A7C15;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
+    return z ^ (z >> 31);
+}
+
 export static class Math {
     /** The mathematical constant e. This is Euler's number, the base of natural logarithms. */
     public E = 2.718281828459045;
@@ -3408,6 +3486,13 @@ export static class Math {
         let ltime: long = 0;
         time(ltime);
         srand(ltime);
+        // (the second, and the clock's fraction of it: two programs started in one second differ)
+        const seed: u64 = <u64>ltime * 1000003 + <u64>(monotonicMilliseconds() * 1000.0);
+        __randomState0 = __randomMixed(seed);
+        __randomState1 = __randomMixed(__randomState0);
+        if (__randomState0 == 0 && __randomState1 == 0) {
+            __randomState1 = 1;
+        }
     }
 
     /**
@@ -3669,13 +3754,14 @@ export static class Math {
 
     /** Returns a pseudorandom number between 0 and 1. */
     public random(): number {
-        // 45 bits from three calls, 15 from each: rand() gives 15 on Windows (RAND_MAX is 32767) and
-        // 31 on Linux, and its range was taken to be the larger, so on Windows nothing above
-        // 0.000016 came back. Never 1, as in JavaScript.
-        const high = rand() & 0x7FFF;
-        const middle = rand() & 0x7FFF;
-        const low = rand() & 0x7FFF;
-        return (<number>high * 1073741824.0 + <number>middle * 32768.0 + <number>low) / 35184372088832.0;
+        // the top 53 bits of a step's sum over 2^53: never 1, as in JavaScript
+        let s1: u64 = __randomState0;
+        const s0: u64 = __randomState1;
+        __randomState0 = s0;
+        s1 = s1 ^ (s1 << 23);
+        s1 = s1 ^ (s1 >> 17) ^ s0 ^ (s0 >> 26);
+        __randomState1 = s1;
+        return <number>((s1 + s0) >> 11) / 9007199254740992.0;
     }
 
     /**
