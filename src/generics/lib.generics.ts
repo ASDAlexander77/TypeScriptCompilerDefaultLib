@@ -226,10 +226,14 @@ namespace __Array {
         newArray.length = count;
         // element by element, not memcpy: under rc an element may own what it holds, and the new
         // array's store is what takes the reference its release will give back
-        let index = 0;
-        for (const v of this) newArray[index++] = v;
+        // (each part counted from 0 against its own length, read once: see slice, #204)
+        const own: int = this.length;
+        for (let k = 0; k < own; k++) newArray[k] = this[k];
+        let index: int = own;
         for (const item of other) {
-            for (const v of item) newArray[index++] = v;
+            const size: int = item.length;
+            for (let k = 0; k < size; k++) newArray[index + k] = item[k];
+            index += size;
         }
 
         return newArray;
@@ -288,8 +292,11 @@ namespace __Array {
             end = this.length;
         }
 
-        for (let i = start; i < end; i++)
-            this[i] = value;
+        // (counted from 0, the count and the first index in locals: see slice, #204)
+        const count: int = end - start;
+        const first: int = start;
+        for (let k = 0; k < count; k++)
+            this[first + k] = value;
 
         return this;
     }
@@ -387,30 +394,29 @@ namespace __Array {
         return -1;
     }
 
-    // Each element's text with the separator before it, then one string of them all. Adding each to
-    // one result copied what was there for every element, and asked its length (a walk to its end)
-    // to know whether a separator was due - which also lost the separator after a leading "".
+    // Each element's text, the separator between two, appended to one result: an append to a local string writes into
+    // its buffer, which grows by doubling. (#206: a string was made of every element with its separator, kept in an
+    // array, and all of them measured and copied again at the end.) The separator is due by the index, not by what the
+    // result holds: a leading "" keeps its separator.
     function join<T>(this: T[], separator = ",") {
-        const parts: string[] = [];
-        const length = this.length;
+        let result = "";
+        const length: int = this.length;
         for (let i = 0; i < length; i++) {
+            if (i > 0) result += separator;
             // a function's text, settled by the element's type first: an array of functions - a Map's value, whose
             // toString joins it - did not compile, the branches below cast it to a string (TypeScriptCompiler#1828)
             if (typeof this[i] == "function") {
-                parts.push((i > 0 ? separator : "") + __elementText(this[i]));
+                result += __elementText(this[i]);
             // an element that is null or undefined is "" (TypeScriptCompiler#1674)
             } else if (this[i] == null) {
-                if (i > 0) parts.push(separator + "");
             } else if (typeof this[i] == "class") {
-                parts.push((i > 0 ? separator : "") + __elementText(this[i]));
-            } else if (i > 0) {
-                parts.push(separator + this[i]);
+                result += __elementText(this[i]);
             } else {
-                parts.push("" + this[i]);
+                result += this[i];
             }
         }
 
-        return "".concat(...parts);
+        return result;
     }
 
     function* keys<T>(this: T[]) {
@@ -577,9 +583,17 @@ namespace __Array {
         }
 
         let newArray: T[] = [];
-        newArray.length = end - start;
-        // element by element, not memcpy (see concat)
-        for (let i = start; i < end; i++) newArray[i - start] = this[i];
+        if (end <= start) {
+            return newArray;
+        }
+
+        // element by element, not memcpy (see concat). Counted from 0 against the count the length was just set to:
+        // with `newArray[i - start]` for i from start the index could be negative as far as the optimizer knew, and
+        // the range check, the growth check and the reload of the data stayed in the loop (#204)
+        const count: int = end - start;
+        const first: int = start;
+        newArray.length = count;
+        for (let k = 0; k < count; k++) newArray[k] = this[first + k];
         return newArray;
     }
 
@@ -1495,17 +1509,16 @@ class TypedArray<T> {
         return -1;
     }
 
+    // (appended to one result, as an array's join: #206)
     public join(separator = ",") {
-        const parts: string[] = [];
-        for (let i = 0; i < this.count; i++) {
-            if (i > 0) {
-                parts.push(separator + this[i]);
-            } else {
-                parts.push("" + this[i]);
-            }
+        let result = "";
+        const count: int = this.count;
+        for (let i = 0; i < count; i++) {
+            if (i > 0) result += separator;
+            result += this[i];
         }
 
-        return "".concat(...parts);
+        return result;
     }
 
     public toString() {
@@ -1961,17 +1974,16 @@ class ConvertingTypedArray<S> {
         return -1;
     }
 
+    // (appended to one result, as an array's join: #206)
     public join(separator = ",") {
-        const parts: string[] = [];
-        for (let i = 0; i < this.length; i++) {
-            if (i > 0) {
-                parts.push(separator + this[i]);
-            } else {
-                parts.push("" + this[i]);
-            }
+        let result = "";
+        const count: int = this.length;
+        for (let i = 0; i < count; i++) {
+            if (i > 0) result += separator;
+            result += this[i];
         }
 
-        return "".concat(...parts);
+        return result;
     }
 
     public toString() {

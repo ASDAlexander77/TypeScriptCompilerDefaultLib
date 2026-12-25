@@ -296,9 +296,11 @@ declare class MatchResults
 
     private source: string;
 
-    input: string;
+    private text: string;
 
-    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string, input?: string);
+    private lent: Opaque | null;
+
+    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string, text?: string, lent?: Opaque | null);
 
     [index: number]: string | undefined;
 
@@ -313,6 +315,8 @@ declare class MatchResults
     get indices(): MatchIndicesResults/* | undefined*/;    
 
     get groups(): { [key: string]: string | undefined } | undefined;
+
+    get input(): string;
 }
 
 @final

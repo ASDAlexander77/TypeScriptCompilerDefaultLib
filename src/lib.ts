@@ -380,7 +380,65 @@ namespace __Number {
             return <string>value;
         }
 
-        return rounded(value, digits, false);
+        const text = fixedByIntegers(value, digits);
+        return text.length > 0 ? text : rounded(value, digits, false);
+    }
+
+    // toFixed without the C library (#205): the value times 10 ** digits as an integer, rounded as JavaScript rounds - to
+    // the nearer, and of two as near to the larger in magnitude - and its digits written from the end, the point put in.
+    // For up to 15 digits and a product below 2 ** 53; "" for anything else, which `rounded` writes.
+    function fixedByIntegers(value: number, digits: int): string {
+        if (digits < 0 || digits > 15) return "";
+        // -0 is written as 0: `(-0).toFixed(1)` is "0.0" (TypeScriptCompiler#1801)
+        if (value == 0) value = 0;
+        const negative = value < 0;
+        const magnitude = negative ? -value : value;
+        let scale = 1.0;
+        for (let i = 0; i < digits; i++) scale *= 10;
+        const product = magnitude * scale;
+        if (!(product < 9007199254740992)) return "";
+
+        // what the product lost in its rounding, exactly: magnitude * scale is product + rest (the two halves of each
+        // factor multiply without error). A tie is one in the number itself, not in its rounded product:
+        // `(1.45).toFixed(1)` is "1.4", 1.45 being a little under it, though 1.45 * 10 is 14.5 as a double
+        const split = 134217729.0;
+        const high1 = magnitude * split;
+        const valueHigh = high1 - (high1 - magnitude);
+        const valueLow = magnitude - valueHigh;
+        const high2 = scale * split;
+        const scaleHigh = high2 - (high2 - scale);
+        const scaleLow = scale - scaleHigh;
+        const rest = ((valueHigh * scaleHigh - product) + valueHigh * scaleLow + valueLow * scaleHigh) + valueLow * scaleLow;
+        const whole = Math.floor(product);
+        const overHalf = (product - whole) - 0.5;
+        let n: u64 = <u64>whole;
+        if (overHalf > 0 || (overHalf == 0 && rest >= 0)) n++;
+
+        let count: int = 0;
+        let left: u64 = n;
+        do {
+            count++;
+            left = left / 10;
+        } while (left > 0);
+
+        // at least one digit before the point
+        if (count < digits + 1) count = digits + 1;
+        const size: int = (negative ? 1 : 0) + count + (digits > 0 ? 1 : 0);
+        const out = "".clone().resize(size);
+        if (negative) out[0] = '-';
+        let at: int = size;
+        for (let i = 0; i < count; i++) {
+            if (i == digits && digits > 0) {
+                at--;
+                out[at] = '.';
+            }
+
+            at--;
+            out[at] = <char>(48 + <int>(n % 10));
+            n = n / 10;
+        }
+
+        return out;
     }
 
     // `precision` digits in all: with an exponent where that is under -6 or the digits do not reach the point
@@ -420,6 +478,49 @@ namespace __Number {
         let whole = Math.floor(magnitude);
         let fraction = magnitude - whole;
 
+        // a double's fraction ends in a power-of-two radix, each step exact (1074 binary digits at
+        // most); in another radix it may not end, and is cut at 52 digits
+        const limit: int = (radix & (radix - 1)) == 0 ? 1100 : 52;
+
+        // A whole part below 2 ** 53, as nearly every one is: its digits by integer arithmetic, written from the end
+        // into the text itself, which is made once (#205: each digit made two strings, a substring and a concatenation)
+        if (whole < 9007199254740992) {
+            const base: u64 = <u64>radix;
+            let rest: u64 = <u64>whole;
+            let count: int = 0;
+            let left: u64 = rest;
+            do {
+                count++;
+                left = left / base;
+            } while (left > 0);
+
+            const head: int = (negative ? 1 : 0) + count;
+            const out = "".clone().resize(fraction > 0 ? head + 1 + limit : head);
+            if (negative) out[0] = '-';
+            let at: int = head;
+            do {
+                at--;
+                out[at] = digits[<int>(rest % base)];
+                rest = rest / base;
+            } while (rest > 0);
+
+            if (fraction <= 0) {
+                return out;
+            }
+
+            out[head] = '.';
+            at = head + 1;
+            for (let i = 0; i < limit && fraction > 0; i++) {
+                fraction *= radix;
+                const digit = <int>Math.floor(fraction);
+                out[at] = digits[digit];
+                at++;
+                fraction -= digit;
+            }
+
+            return out.substring(0, at);
+        }
+
         let integerPart = "";
         do {
             const digit = <int>(whole % radix);
@@ -427,9 +528,6 @@ namespace __Number {
             whole = Math.floor(whole / radix);
         } while (whole > 0);
 
-        // a double's fraction ends in a power-of-two radix, each step exact (1074 binary digits at
-        // most); in another radix it may not end, and is cut at 52 digits
-        const limit = (radix & (radix - 1)) == 0 ? 1100 : 52;
         let fractionPart = "";
         for (let i = 0; i < limit && fraction > 0; i++) {
             fraction *= radix;
@@ -1350,7 +1448,13 @@ function namedReplacementOf(source: string, replacement: string): string {
 @final
 export class MatchResults
 {
-    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "", public input = "") {
+    // `text`: the searched text, what `input` gives. Under -mm=own a stored string is a copy, and a copy of the whole
+    // text for every match made a loop of exec grow with the square of the text (#207): there the result holds `lent`,
+    // the address of the text itself, and `text` is empty. The result reads what it matched out of the searched text
+    // anyway, so it may not outlive it. (The compiler takes @borrows only for a generator so far: it does not yet
+    // refuse a result that does.)
+    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "", private text = "",
+        private lent: Opaque | null = null) {
     }
 
     [index: number]: string | undefined;
@@ -1402,6 +1506,16 @@ export class MatchResults
         }
 
         return result;
+    }
+
+    // the text that was searched (a text of its own under -mm=own, made when it is asked for)
+    get input(): string {
+        if (__MEMORY_MODEL__ == "own") {
+            const lent = this.lent;
+            return lent == null ? "" : <string><Opaque>lent + "";
+        }
+
+        return this.text;
     }
 }
 
@@ -1528,6 +1642,7 @@ export class RegExp
         }
     }
 
+    // the result reads the text it was found in (-mm=own: it may not outlive `s`, #207)
     exec(s: string): MatchResults | null {
         return this.execOf(s, REGEXP_TEXT_UNKNOWN, true);
     }
@@ -1786,6 +1901,10 @@ export class RegExp
 
         if (!keepsInput)
             return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, "");
+
+        if (__MEMORY_MODEL__ == "own") {
+            return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, "", <Opaque>s);
+        }
 
         return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
     }
