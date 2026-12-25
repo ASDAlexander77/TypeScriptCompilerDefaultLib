@@ -298,9 +298,9 @@ declare class MatchResults
 
     private text: string;
 
-    private lent: Opaque;
+    private lent: Opaque | null;
 
-    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string, text?: string, lent?: Opaque);
+    constructor(match: Opaque, hasIndices?: boolean, lastIndex?: index, source?: string, text?: string, lent?: Opaque | null);
 
     [index: number]: string | undefined;
 
@@ -371,7 +371,6 @@ declare class RegExp {
 
     constructor(source: string, flags?: string);
 
-    @borrows("s")
     exec(s: string): MatchResults | null;
 
     test(s: string): boolean;

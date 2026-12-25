@@ -1451,9 +1451,10 @@ export class MatchResults
     // `text`: the searched text, what `input` gives. Under -mm=own a stored string is a copy, and a copy of the whole
     // text for every match made a loop of exec grow with the square of the text (#207): there the result holds `lent`,
     // the address of the text itself, and `text` is empty. The result reads what it matched out of the searched text
-    // anyway, so it may not outlive it: exec says so (@borrows), and own refuses a result that would.
+    // anyway, so it may not outlive it. (The compiler takes @borrows only for a generator so far: it does not yet
+    // refuse a result that does.)
     constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "", private text = "",
-        private lent: Opaque = null) {
+        private lent: Opaque | null = null) {
     }
 
     [index: number]: string | undefined;
@@ -1510,7 +1511,8 @@ export class MatchResults
     // the text that was searched (a text of its own under -mm=own, made when it is asked for)
     get input(): string {
         if (__MEMORY_MODEL__ == "own") {
-            return this.lent == null ? "" : <string>this.lent + "";
+            const lent = this.lent;
+            return lent == null ? "" : <string><Opaque>lent + "";
         }
 
         return this.text;
@@ -1640,8 +1642,7 @@ export class RegExp
         }
     }
 
-    // the result reads the text it was found in: it borrows it (-mm=own: it may not outlive `s`, #207)
-    @borrows("s")
+    // the result reads the text it was found in (-mm=own: it may not outlive `s`, #207)
     exec(s: string): MatchResults | null {
         return this.execOf(s, REGEXP_TEXT_UNKNOWN, true);
     }
@@ -1865,7 +1866,6 @@ export class RegExp
     // the replaces look at the text once, where each exec of theirs would look at it again (#199). `keepsInput`: the
     // result has the text as its `input`. Those callers read what was matched and where, never `input`, and say false:
     // under -mm=own a result holds a copy of the text, one for every match of a loop
-    @borrows("s")
     execOf(s: string, kind: int, keepsInput: boolean): MatchResults | null {
         // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
         const moves = this.global || this.sticky;
