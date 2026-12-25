@@ -3,6 +3,8 @@
 #include <cstring>
 #include <regex>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 #include <algorithm>
 #include <string>
@@ -336,6 +338,98 @@ extern "C" TSLANG_EXPORT int regexp_check(const char *expr, const char *flags)
     }
 }
 
+// A RegExp's handle: the compiled program of its pattern, for its matches to give in place of the source and flags, which
+// each call found the program by (#212). The programs are kept for the program's life, one for a source and flags, so a
+// handle needs no owner and is good in every thread. No more than these are kept: past them there is no handle (null), and
+// a RegExp without one gives its source and flags as before. Null too of a pattern that is not one: regexp_check says why.
+extern "C" TSLANG_EXPORT const regex_engine::Program *regexp_program(const char *expr, const char *flags)
+{
+    constexpr size_t most = 1024;
+    static auto *guard = new std::mutex();
+    static auto *kept = new std::unordered_map<std::string, std::shared_ptr<const regex_engine::Program>>();
+    try
+    {
+        auto key = std::string(expr) + '\0' + flags;
+        {
+            std::lock_guard<std::mutex> lock(*guard);
+            const auto found = kept->find(key);
+            if (found != kept->end())
+                return found->second.get();
+            if (kept->size() >= most)
+                return nullptr;
+        }
+
+        auto made = compile_pattern(expr, flags);
+        std::lock_guard<std::mutex> lock(*guard);
+        if (kept->size() >= most)
+            return nullptr;
+        // (another thread may have made it meanwhile: its program is the one kept)
+        return kept->emplace(std::move(key), std::move(made)).first->second.get();
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+static int test_with(const regex_engine::Program &pattern, const char *s, size_t position, size_t length)
+{
+    if (position > length)
+        return -1;
+
+    auto &machine = ready_machine();
+    return machine.search(pattern, s, s + length, position) ? static_cast<int>(machine.captures[0].second - (s + position)) : -1;
+}
+
+static RegexMatch *exec_with(const regex_engine::Program &pattern, const char *s, size_t position, RegexMatch *cm, size_t length)
+{
+    if (position > length)
+        return nullptr;
+
+    auto &machine = ready_machine();
+    if (!machine.search(pattern, s, s + length, position))
+        return nullptr;
+
+    // the results it makes here are the caller's only when it returns them
+    if (cm == nullptr)
+        cm = new RegexMatch();
+    cm->begin = s + position;
+    cm->captures = machine.captures;
+    return cm;
+}
+
+static char *replace_with(const regex_engine::Program &pattern, bool everyMatch, const char *s, const char *replacement)
+{
+    auto &machine = ready_machine();
+    const auto length = std::strlen(s);
+    std::string result;
+    size_t copied = 0;
+    size_t position = 0;
+    while (position <= length && machine.search(pattern, s, s + length, position))
+    {
+        const auto start = static_cast<size_t>(machine.captures[0].first - s);
+        const auto end = static_cast<size_t>(machine.captures[0].second - s);
+        result.append(s + copied, start - copied);
+        result += regex_parser::format(machine.captures, s, replacement);
+        copied = end;
+        position = end;
+        if (!everyMatch)
+            break;
+        if (end == start)
+        {
+            // (an empty match: on by a whole character)
+            if (end >= length)
+                break;
+            auto next = s + end;
+            regex_parser::read_forward(next, s + length);
+            position = static_cast<size_t>(next - s);
+        }
+    }
+
+    result.append(s + copied, length - copied);
+    return given_string(result);
+}
+
 // the search starts at `position` of `s`; the result is counted from there. `length` is the text's, which the string
 // keeps: the end of the text is not looked for at each call. `kind` is what the caller knows of the text (ASCII or not),
 // which the engine does not need
@@ -344,12 +438,22 @@ extern "C" TSLANG_EXPORT int regexp_test(const char *expr, const char *flags, co
     (void)kind;
     try
     {
-        if (position > length)
-            return -1;
+        return test_with(ready_pattern(expr, flags), s, position, length);
+    }
+    catch (std::regex_error &e)
+    {
+        regexp_error(e.code());
+    }
 
-        const auto &pattern = ready_pattern(expr, flags);
-        auto &machine = ready_machine();
-        return machine.search(pattern, s, s + length, position) ? static_cast<int>(machine.captures[0].second - (s + position)) : -1;
+    return -1;
+}
+
+// ...by the RegExp's handle (regexp_program)
+extern "C" TSLANG_EXPORT int regexp_program_test(const regex_engine::Program *program, const char *s, size_t position, size_t length)
+{
+    try
+    {
+        return test_with(*program, s, position, length);
     }
     catch (std::regex_error &e)
     {
@@ -366,20 +470,22 @@ extern "C" TSLANG_EXPORT RegexMatch *regexp_exec(const char *expr, const char *f
     (void)kind;
     try
     {
-        if (position > length)
-            return nullptr;
+        return exec_with(ready_pattern(expr, flags), s, position, cm, length);
+    }
+    catch (std::regex_error &e)
+    {
+        regexp_error(e.code());
+    }
 
-        const auto &pattern = ready_pattern(expr, flags);
-        auto &machine = ready_machine();
-        if (!machine.search(pattern, s, s + length, position))
-            return nullptr;
+    return nullptr;
+}
 
-        // the results it makes here are the caller's only when it returns them
-        if (cm == nullptr)
-            cm = new RegexMatch();
-        cm->begin = s + position;
-        cm->captures = machine.captures;
-        return cm;
+extern "C" TSLANG_EXPORT RegexMatch *regexp_program_exec(const regex_engine::Program *program, const char *s, size_t position,
+                                                         RegexMatch *cm, size_t length)
+{
+    try
+    {
+        return exec_with(*program, s, position, cm, length);
     }
     catch (std::regex_error &e)
     {
@@ -393,36 +499,7 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
 {
     try
     {
-        const auto &pattern = ready_pattern(expr, flags);
-        auto &machine = ready_machine();
-        const auto everyMatch = std::strchr(flags, 'g') != nullptr;
-        const auto length = std::strlen(s);
-        std::string result;
-        size_t copied = 0;
-        size_t position = 0;
-        while (position <= length && machine.search(pattern, s, s + length, position))
-        {
-            const auto start = static_cast<size_t>(machine.captures[0].first - s);
-            const auto end = static_cast<size_t>(machine.captures[0].second - s);
-            result.append(s + copied, start - copied);
-            result += regex_parser::format(machine.captures, s, replacement);
-            copied = end;
-            position = end;
-            if (!everyMatch)
-                break;
-            if (end == start)
-            {
-                // (an empty match: on by a whole character)
-                if (end >= length)
-                    break;
-                auto next = s + end;
-                regex_parser::read_forward(next, s + length);
-                position = static_cast<size_t>(next - s);
-            }
-        }
-
-        result.append(s + copied, length - copied);
-        return given_string(result);
+        return replace_with(ready_pattern(expr, flags), std::strchr(flags, 'g') != nullptr, s, replacement);
     }
     catch (std::regex_error &e)
     {
@@ -432,6 +509,21 @@ extern "C" TSLANG_EXPORT char* regexp_replace(const char *expr, const char *flag
     return nullptr;
 }
 
+// `everyMatch`: the pattern has the g flag
+extern "C" TSLANG_EXPORT char *regexp_program_replace(const regex_engine::Program *program, int everyMatch, const char *s,
+                                                      const char *replacement)
+{
+    try
+    {
+        return replace_with(*program, everyMatch != 0, s, replacement);
+    }
+    catch (std::regex_error &e)
+    {
+        regexp_error(e.code());
+    }
+
+    return nullptr;
+}
 
 extern "C" TSLANG_EXPORT void regexp_free(RegexMatch *cm)
 {
