@@ -3450,6 +3450,20 @@ export class String {
     // }
 }
 
+// Math.random's generator, xorshift128+ (#213): two words of state and a few shifts, the 53 bits a double's fraction
+// holds from each step. It was three calls of the C library's rand(), 45 bits, at three times the cost. The state is
+// the program's, not a thread's: two threads that step it at once still get numbers, not each its own sequence.
+let __randomState0: u64 = 1;
+let __randomState1: u64 = 2;
+
+// (splitmix64, which a seed is spread over both words by)
+function __randomMixed(x: u64): u64 {
+    let z: u64 = x + 0x9E3779B97F4A7C15;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
+    return z ^ (z >> 31);
+}
+
 export static class Math {
     /** The mathematical constant e. This is Euler's number, the base of natural logarithms. */
     public E = 2.718281828459045;
@@ -3472,6 +3486,13 @@ export static class Math {
         let ltime: long = 0;
         time(ltime);
         srand(ltime);
+        // (the second, and the clock's fraction of it: two programs started in one second differ)
+        const seed: u64 = <u64>ltime * 1000003 + <u64>(monotonicMilliseconds() * 1000.0);
+        __randomState0 = __randomMixed(seed);
+        __randomState1 = __randomMixed(__randomState0);
+        if (__randomState0 == 0 && __randomState1 == 0) {
+            __randomState1 = 1;
+        }
     }
 
     /**
@@ -3733,13 +3754,14 @@ export static class Math {
 
     /** Returns a pseudorandom number between 0 and 1. */
     public random(): number {
-        // 45 bits from three calls, 15 from each: rand() gives 15 on Windows (RAND_MAX is 32767) and
-        // 31 on Linux, and its range was taken to be the larger, so on Windows nothing above
-        // 0.000016 came back. Never 1, as in JavaScript.
-        const high = rand() & 0x7FFF;
-        const middle = rand() & 0x7FFF;
-        const low = rand() & 0x7FFF;
-        return (<number>high * 1073741824.0 + <number>middle * 32768.0 + <number>low) / 35184372088832.0;
+        // the top 53 bits of a step's sum over 2^53: never 1, as in JavaScript
+        let s1: u64 = __randomState0;
+        const s0: u64 = __randomState1;
+        __randomState0 = s0;
+        s1 = s1 ^ (s1 << 23);
+        s1 = s1 ^ (s1 >> 17) ^ s0 ^ (s0 >> 26);
+        __randomState1 = s1;
+        return <number>((s1 + s0) >> 11) / 9007199254740992.0;
     }
 
     /**
