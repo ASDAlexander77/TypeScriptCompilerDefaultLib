@@ -371,6 +371,7 @@ declare class RegExp {
 
     constructor(source: string, flags?: string);
 
+    @borrows("s")
     exec(s: string): MatchResults | null;
 
     test(s: string): boolean;
