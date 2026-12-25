@@ -228,6 +228,15 @@ export function time_format_locale(maxsize: index, format: string, time: long, l
 @nodrops declare function tslang_stack_capture(pcs: Opaque, max: int): int;
 @nodrops declare function tslang_stack_text(pcs: Opaque, count: int): int;
 
+// performance.now() (core/core.os.d.ts): the steady clock of the wrappers (wrappers/datetime.cpp)
+@nodrops declare function tslang_monotonic_ms(): number;
+
+@dllname("monotonicMilliseconds")
+export function monotonicMilliseconds(): number
+{
+    return tslang_monotonic_ms();
+}
+
 @dllname("error_stack_capture")
 export function error_stack_capture(pcs: Opaque, max: int): int
 {

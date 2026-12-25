@@ -1529,39 +1529,7 @@ export class RegExp
     }
 
     exec(s: string): MatchResults | null {
-        // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
-        const moves = this.global || this.sticky;
-        // past the end there is nothing to search, and nothing to read: as in JavaScript the
-        // match fails and lastIndex goes back to 0 (at 0 there is nothing to ask the length for)
-        if (moves && this.lastIndex > 0 && this.lastIndex > s.length)
-        {
-            this.lastIndex = 0;
-            return null;
-        }
-
-        const lastIndex: index = moves ? this.lastIndex : 0;
-        const cmatch = regexp_exec(this.source, this.flags, s, lastIndex, this.match);
-        if (!cmatch)
-        {
-            if (moves)
-                this.lastIndex = 0;
-
-            return null;
-        }
-
-        this.match = cmatch;
-
-        // a sticky one matches where lastIndex is, and nowhere after it (TypeScriptCompiler#2127)
-        if (this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
-        {
-            this.lastIndex = 0;
-            return null;
-        }
-
-        if (moves)
-            this.lastIndex = lastIndex + regexp_match_results_suffix_position(cmatch);
-
-        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
+        return this.execOf(s, REGEXP_TEXT_UNKNOWN, true);
     }
 
     test(s: string) {
@@ -1577,7 +1545,7 @@ export class RegExp
                 return false;
             }
 
-            const result = regexp_test(this.source, this.flags, s, this.lastIndex);
+            const result = regexp_test(this.source, this.flags, s, this.lastIndex, s.length, REGEXP_TEXT_UNKNOWN);
             if (result >= 0)
             {
                 this.lastIndex += <index> result;
@@ -1588,13 +1556,13 @@ export class RegExp
             return false;
         }
 
-        return regexp_test(this.source, this.flags, s, 0) >= 0;
+        return regexp_test(this.source, this.flags, s, 0, s.length, REGEXP_TEXT_UNKNOWN) >= 0;
     }
 
     // Where the first match starts, or -1. It gave where the match ends, less one: right only for
     // a match of one character.
     search(s: string): int {
-        const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
+        const cmatch = regexp_exec(this.source, this.flags, s, 0, null, s.length, REGEXP_TEXT_UNKNOWN);
         if (!cmatch)
             return -1;
 
@@ -1617,7 +1585,7 @@ export class RegExp
             return s;
         }
 
-        const cmatch = regexp_exec(this.source, this.flags, s, from, null);
+        const cmatch = regexp_exec(this.source, this.flags, s, from, null, s.length, REGEXP_TEXT_UNKNOWN);
         if (cmatch && this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
         {
             regexp_free(cmatch);
@@ -1679,7 +1647,7 @@ export class RegExp
         if (len == 0)
         {
             // an empty string the separator matches has no pieces
-            const cmatch = regexp_exec(this.source, this.flags, s, 0, null);
+            const cmatch = regexp_exec(this.source, this.flags, s, 0, null, s.length, REGEXP_TEXT_UNKNOWN);
             if (cmatch)
             {
                 regexp_free(cmatch);
@@ -1691,12 +1659,14 @@ export class RegExp
         }
 
         let cmatch: Opaque | null = null;
+        // (the text is looked at once, not by every search of it)
+        const kind = textKind(s);
         // p: where the current piece starts, q: where the search goes on from
         let p: index = 0;
         let q: index = 0;
         while (q < len)
         {
-            const found = regexp_exec(this.source, this.flags, s, q, cmatch);
+            const found = regexp_exec(this.source, this.flags, s, q, cmatch, len, kind);
             if (!found)
                 break;
 
@@ -1759,7 +1729,7 @@ export class RegExp
     private testSticky(s: string): boolean {
         if (this.lastIndex == 0 || this.lastIndex <= s.length)
         {
-            const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, null);
+            const cmatch = regexp_exec(this.source, this.flags, s, this.lastIndex, null, s.length, REGEXP_TEXT_UNKNOWN);
             if (cmatch)
             {
                 const here = regexp_match_results_prefix_length(cmatch) == 0;
@@ -1775,6 +1745,49 @@ export class RegExp
 
         this.lastIndex = 0;
         return false;
+    }
+
+    // exec for a caller that knows what the text is, REGEXP_TEXT_ASCII or REGEXP_TEXT_WIDE: match, matchAll, split and
+    // the replaces look at the text once, where each exec of theirs would look at it again (#199). `keepsInput`: the
+    // result has the text as its `input`. Those callers read what was matched and where, never `input`, and say false:
+    // under -mm=own a result holds a copy of the text, one for every match of a loop
+    execOf(s: string, kind: int, keepsInput: boolean): MatchResults | null {
+        // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
+        const moves = this.global || this.sticky;
+        // past the end there is nothing to search, and nothing to read: as in JavaScript the
+        // match fails and lastIndex goes back to 0 (at 0 there is nothing to ask the length for)
+        if (moves && this.lastIndex > 0 && this.lastIndex > s.length)
+        {
+            this.lastIndex = 0;
+            return null;
+        }
+
+        const lastIndex: index = moves ? this.lastIndex : 0;
+        const cmatch = regexp_exec(this.source, this.flags, s, lastIndex, this.match, s.length, kind);
+        if (!cmatch)
+        {
+            if (moves)
+                this.lastIndex = 0;
+
+            return null;
+        }
+
+        this.match = cmatch;
+
+        // a sticky one matches where lastIndex is, and nowhere after it (TypeScriptCompiler#2127)
+        if (this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
+        {
+            this.lastIndex = 0;
+            return null;
+        }
+
+        if (moves)
+            this.lastIndex = lastIndex + regexp_match_results_suffix_position(cmatch);
+
+        if (!keepsInput)
+            return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, "");
+
+        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
     }
 }
 
@@ -1995,6 +2008,15 @@ namespace __String {
             return 0;
         }
 
+        // two texts of ASCII letters and digits alone, in the system's own locale: the bytes tell, with no text made and
+        // no locale set (#201)
+        if (options === undefined && locale.length == 0) {
+            const plain = plainCompare(this, compareString);
+            if (plain != PLAIN_COMPARE_NONE) {
+                return plain;
+            }
+        }
+
         const letters = accentFolded(this).toLowerCase();
         const otherLetters = accentFolded(compareString).toLowerCase();
         if (letters !== otherLetters) {
@@ -2039,9 +2061,10 @@ namespace __String {
         expr.lastIndex = 0;
 
         const results: RegExpMatchArray = newMatch(-1, this, expr);
+        const kind = textKind(this);
         while (true)
         {
-            const result = expr.exec(this);
+            const result = expr.execOf(this, kind, false);
             if (result == null)
                 break;
 
@@ -2068,9 +2091,11 @@ namespace __String {
         // searched and expr.lastIndex is 0 again once all matches are read
         expr.lastIndex = 0;
 
+        // typed, as `more` below: textKind is declared after the generator's state is laid out
+        const kind: int = textKind(this);
         while (true)
         {
-            const result = expr.exec(this);
+            const result = expr.execOf(this, kind, false);
             if (result == null)
                 break;
 
@@ -2270,10 +2295,11 @@ namespace __String {
 
             // the whole string is searched, as for a match with the "g" flag
             pattern.lastIndex = 0;
+            const kind = textKind(this);
             while (true)
             {
                 const start = pattern.global ? pattern.lastIndex : 0;
-                const result = pattern.exec(this);
+                const result = pattern.execOf(this, kind, false);
                 if (result == null)
                     break;
 
@@ -2307,10 +2333,11 @@ namespace __String {
 
         // the whole string is searched, as for a match with the "g" flag
         pattern.lastIndex = 0;
+        const kind = textKind(this);
         while (true)
         {
             const start = pattern.global ? pattern.lastIndex : 0;
-            const result = pattern.exec(this);
+            const result = pattern.execOf(this, kind, false);
             if (result == null)
                 break;
 
@@ -2575,11 +2602,19 @@ namespace __String {
         return upper;
     }
 
+    // One pass over an ASCII text, which most are: each byte's case is changed as it is checked, with no call into the C
+    // library for it (#203). A text with a byte past ASCII is done over by its code points
     export function toLowerCase(this: string): string {
-        if (!isAscii(this)) return caseMapped(this, false);
         const lower = this.clone();
-        const len = this.length;
-        for (let i = 0; i < len; i++) lower[i] = tolower(this[i]);
+        const len: int = this.length;
+        let seen: int = 0;
+        for (let i: int = 0; i < len; i++) {
+            const c: int = <int>this[i];
+            seen |= c;
+            lower[i] = <char>(c >= 65 && c <= 90 ? c + 32 : c);
+        }
+
+        if ((seen & 0x80) != 0) return caseMapped(this, false);
         return lower;
     }
 
@@ -2588,10 +2623,16 @@ namespace __String {
     }
 
     export function toUpperCase(this: string): string {
-        if (!isAscii(this)) return caseMapped(this, true);
         const upper = this.clone();
-        const len = this.length;
-        for (let i = 0; i < len; i++) upper[i] = toupper(this[i]);
+        const len: int = this.length;
+        let seen: int = 0;
+        for (let i: int = 0; i < len; i++) {
+            const c: int = <int>this[i];
+            seen |= c;
+            upper[i] = <char>(c >= 97 && c <= 122 ? c - 32 : c);
+        }
+
+        if ((seen & 0x80) != 0) return caseMapped(this, true);
         return upper;
     }
 
@@ -2652,6 +2693,83 @@ class StringIterator implements ClassIterator<string> {
     }
 }
 */
+
+// what a match is told of the text it searches (regex.cpp has the same numbers): nothing, that all of it is ASCII, or
+// that it has characters past ASCII
+const REGEXP_TEXT_UNKNOWN: int = -1;
+const REGEXP_TEXT_ASCII: int = 0;
+const REGEXP_TEXT_WIDE: int = 1;
+
+function textKind(text: string): int {
+    return isAscii(text) ? REGEXP_TEXT_ASCII : REGEXP_TEXT_WIDE;
+}
+
+// Does the system's locale put ASCII letters and digits in the order of their bytes, case aside? English does, and
+// the C locale; Danish ("aa" after "z"), Czech ("ch" after "h") and others do not, so only the ones known to are taken.
+// Asked once: 0 not yet, 1 yes, 2 no. (wasm has no locale: its strcoll compares the bytes)
+let __collationKind: int = 0;
+function collationIsPlain(): boolean {
+    if (__collationKind == 0) {
+        const given = setlocale(LC_COLLATE, "");
+        let plain = true;
+        if (given != null) {
+            const name = <string>given;
+            plain = name == "C" || name == "POSIX" || name.startsWith("C.") || name.startsWith("en_") || name.startsWith("en-")
+                || name.startsWith("English_");
+        }
+
+        __collationKind = plain ? 1 : 2;
+    }
+
+    return __collationKind == 1;
+}
+
+// localeCompare of two texts that are ASCII letters and digits alone, without making a text or setting the locale:
+// the letters first, case aside, a shorter text before a longer one that starts with it; then, for the same letters,
+// lower case before upper. PLAIN_COMPARE_NONE when a text has anything else in it (a space or a hyphen is not a
+// letter to a collation, which then goes by its own rules), or the system's locale has an order of its own
+const PLAIN_COMPARE_NONE: int = 2;
+function plainCompare(text: string, other: string): int {
+    const len: int = text.length;
+    const otherLen: int = other.length;
+    const common: int = len < otherLen ? len : otherLen;
+    // by the letters, and by their case where the letters are the same
+    let letters: int = 0;
+    let cases: int = 0;
+    for (let i: int = 0; i < common; i++) {
+        const a: int = <int>text[i] & 0xFF;
+        const b: int = <int>other[i] & 0xFF;
+        const la: int = a >= 65 && a <= 90 ? a + 32 : a;
+        const lb: int = b >= 65 && b <= 90 ? b + 32 : b;
+        if (!((la >= 97 && la <= 122) || (la >= 48 && la <= 57)) || !((lb >= 97 && lb <= 122) || (lb >= 48 && lb <= 57))) {
+            return PLAIN_COMPARE_NONE;
+        }
+
+        if (letters == 0) {
+            if (la != lb) {
+                letters = la < lb ? -1 : 1;
+            } else if (cases == 0 && a != b) {
+                // (the lower one is the greater byte)
+                cases = a > b ? -1 : 1;
+            }
+        }
+    }
+
+    for (let i: int = common; i < len; i++) {
+        const a: int = <int>text[i] & 0xFF;
+        if (!((a >= 97 && a <= 122) || (a >= 65 && a <= 90) || (a >= 48 && a <= 57))) return PLAIN_COMPARE_NONE;
+    }
+
+    for (let i: int = common; i < otherLen; i++) {
+        const b: int = <int>other[i] & 0xFF;
+        if (!((b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57))) return PLAIN_COMPARE_NONE;
+    }
+
+    if (!collationIsPlain()) return PLAIN_COMPARE_NONE;
+    if (letters != 0) return letters;
+    if (len != otherLen) return len < otherLen ? -1 : 1;
+    return cases;
+}
 
 // are all the bytes of the text ASCII (below 0x80)?
 function isAscii(text: string): boolean {
@@ -2943,6 +3061,21 @@ export class String {
     // character in JavaScript. A code is a UTF-16 unit: only its low 16 bits count. A string ends at
     // its first 0, so a 0 code ends the result there.
     public static fromCharCode(...codes: int[]): string {
+        // ASCII codes alone, as `String.fromCharCode(97 + i)` is: each is a byte of the text, written into it (#203: every
+        // call made an array of the bytes and a copy of it). A 0 ends the text, so it goes the long way
+        const count: int = codes.length;
+        let plain = count > 0;
+        for (let i: int = 0; plain && i < count; i++) {
+            const code = codes[i] & 0xFFFF;
+            plain = code > 0 && code < 0x80;
+        }
+
+        if (plain) {
+            const text = "".clone().resize(count);
+            for (let i: int = 0; i < count; i++) text[i] = <char>(codes[i] & 0xFFFF);
+            return text;
+        }
+
         let buffer: char[] = [];
         for (let i = 0; i < codes.length; i++) {
             let code = codes[i] & 0xFFFF;
@@ -5744,13 +5877,18 @@ export namespace JSON {
     }
 }
 
-// performance.now(): the milliseconds since it was first asked (TypeScriptCompiler#1834), to the millisecond the
-// system's clock gives (Date.now)
+// performance.now(): the milliseconds since it was first asked (TypeScriptCompiler#1834), with their fraction, on a
+// clock that only goes forward (#200: it was Date.now, whole milliseconds, which times no short piece of code)
 let __performanceOrigin: number = -1;
+let __performanceStarted = false;
 export static class performance {
     public now(): number {
-        const t: number = Date.now();
-        if (__performanceOrigin < 0) __performanceOrigin = t;
+        const t: number = monotonicMilliseconds();
+        if (!__performanceStarted) {
+            __performanceStarted = true;
+            __performanceOrigin = t;
+        }
+
         return t - __performanceOrigin;
     }
 }
