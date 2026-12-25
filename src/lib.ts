@@ -1451,8 +1451,8 @@ export class MatchResults
     // `text`: the searched text, what `input` gives. Under -mm=own a stored string is a copy, and a copy of the whole
     // text for every match made a loop of exec grow with the square of the text (#207): there the result holds `lent`,
     // the address of the text itself, and `text` is empty. The result reads what it matched out of the searched text
-    // anyway, so it may not outlive it. (The compiler takes @borrows only for a generator so far: it does not yet
-    // refuse a result that does.)
+    // anyway, so it may not outlive it: exec says @borrows("s"), and the compiler refuses a result that would
+    // (TypeScriptCompiler#2476).
     constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "", private text = "",
         private lent: Opaque | null = null) {
     }
@@ -1643,6 +1643,7 @@ export class RegExp
     }
 
     // the result reads the text it was found in (-mm=own: it may not outlive `s`, #207)
+    @borrows("s")
     exec(s: string): MatchResults | null {
         return this.execOf(s, REGEXP_TEXT_UNKNOWN, true);
     }
@@ -1866,6 +1867,7 @@ export class RegExp
     // the replaces look at the text once, where each exec of theirs would look at it again (#199). `keepsInput`: the
     // result has the text as its `input`. Those callers read what was matched and where, never `input`, and say false:
     // under -mm=own a result holds a copy of the text, one for every match of a loop
+    @borrows("s")
     execOf(s: string, kind: int, keepsInput: boolean): MatchResults | null {
         // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
         const moves = this.global || this.sticky;
