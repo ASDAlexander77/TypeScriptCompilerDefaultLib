@@ -1102,6 +1102,11 @@ static class Array {
 // was a u8, TypeScriptCompiler#1631), but a 64-bit element's own type, a bigint's
 type TypedArrayTotal<T> = T extends s64 ? T : T extends u64 ? T : number;
 
+// what a typed array's element is where it is read: a number for a Float32Array, as in JavaScript - the float is
+// widened, so `v * v` of a callback is not rounded to single precision (TypeScriptCompiler#2553, #2560). What is
+// stored back (map's result, fill) is a T.
+type TypedArrayRead<T> = T extends f32 ? number : T;
+
 // A window of `count` elements, from `first` on, of an array that other TypedArrays may share, as
 // in JavaScript: subarray() gives a second window onto the same elements, so a write through one is
 // seen through the other. The elements are held through a Shared handle, so under -mm=own each window
@@ -1362,7 +1367,7 @@ class TypedArray<T> {
         return new TypedArray<T>(data);
     }
 
-    public at(index: int): T | undefined {
+    public at(index: int): TypedArrayRead<T> | undefined {
         if (index < 0) {
             index = index + this.count;
         }
@@ -1442,12 +1447,12 @@ class TypedArray<T> {
         }
     }
 
-    public every(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+    public every(func: (v: TypedArrayRead<T>, i: number, array: TypedArray<T>) => boolean) {
         for (let i = 0; i < this.count; i++) if (!func(this[i], i, this)) return false;
         return true;
     }
 
-    public some(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+    public some(func: (v: TypedArrayRead<T>, i: number, array: TypedArray<T>) => boolean) {
         for (let i = 0; i < this.count; i++) if (func(this[i], i, this)) return true;
         return false;
     }
@@ -1461,7 +1466,7 @@ class TypedArray<T> {
         return this;
     }
 
-    public filter(func: (v: T, i: number, array: TypedArray<T>) => boolean): TypedArray<T> {
+    public filter(func: (v: TypedArrayRead<T>, i: number, array: TypedArray<T>) => boolean): TypedArray<T> {
         const data: T[] = [];
         for (let i = 0; i < this.count; i++) {
             const v = this[i];
@@ -1471,27 +1476,27 @@ class TypedArray<T> {
         return new TypedArray<T>(data);
     }
 
-    public find(func: (v: T, i: number, array: TypedArray<T>) => boolean): T | undefined {
+    public find(func: (v: TypedArrayRead<T>, i: number, array: TypedArray<T>) => boolean): TypedArrayRead<T> | undefined {
         for (let i = 0; i < this.count; i++) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findIndex(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+    public findIndex(func: (v: TypedArrayRead<T>, i: number, array: TypedArray<T>) => boolean) {
         for (let i = 0; i < this.count; i++) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public findLast(func: (v: T, i: number, array: TypedArray<T>) => boolean): T | undefined {
+    public findLast(func: (v: TypedArrayRead<T>, i: number, array: TypedArray<T>) => boolean): TypedArrayRead<T> | undefined {
         for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i, this)) return this[i];
         return undefined;
     }
 
-    public findLastIndex(func: (v: T, i: number, array: TypedArray<T>) => boolean) {
+    public findLastIndex(func: (v: TypedArrayRead<T>, i: number, array: TypedArray<T>) => boolean) {
         for (let i = this.count - 1; i >= 0; i--) if (func(this[i], i, this)) return i;
         return -1;
     }
 
-    public forEach(func: (v: T, i: number, array: TypedArray<T>) => void) {
+    public forEach(func: (v: TypedArrayRead<T>, i: number, array: TypedArray<T>) => void) {
         for (let i = 0; i < this.count; i++) func(this[i], i, this);
     }
 
@@ -1564,14 +1569,14 @@ class TypedArray<T> {
     }
 
     // a TypedArray of the same kind, as in JavaScript: each result is stored as a T
-    public map(func: (v: T, i: number, array: TypedArray<T>) => T): TypedArray<T> {
+    public map(func: (v: TypedArrayRead<T>, i: number, array: TypedArray<T>) => T): TypedArray<T> {
         const data: T[] = [];
         data.length = this.count;
         for (let i = 0; i < this.count; i++) data[i] = func(this[i], i, this);
         return new TypedArray<T>(data);
     }
 
-    public reduce<V = TypedArrayTotal<T>>(func: (v: V, t: T, i: number) => V, initial?: V): V {
+    public reduce<V = TypedArrayTotal<T>>(func: (v: V, t: TypedArrayRead<T>, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.count <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
@@ -1591,7 +1596,7 @@ class TypedArray<T> {
         }
     }
 
-    public reduceRight<V = TypedArrayTotal<T>>(func: (v: V, t: T, i: number) => V, initial?: V): V {
+    public reduceRight<V = TypedArrayTotal<T>>(func: (v: V, t: TypedArrayRead<T>, i: number) => V, initial?: V): V {
         if (initial == undefined) {
             if (this.count <= 0) {
                 throw new TypeError("Reduce of empty array with no initial value");
