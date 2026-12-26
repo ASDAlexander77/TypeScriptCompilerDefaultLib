@@ -1249,6 +1249,15 @@ class TypedArray<T> {
 
         const store = this.store.value;
         const first = this.first + offset;
+        // a typed array of the same elements: its bytes, moved at once. memmove copies as if through a buffer, so two
+        // windows of the same elements need no copy first, and it is the C library's copy: twice the speed of the
+        // loop below for 32 KB (#217)
+        if (__fits<string, __TypeMark<A, TypedArray<T>>>("")) {
+            const other = <TypedArray<T>>source;
+            memmove(<Opaque>Ref(store[first]), <Opaque>Ref(other.store.value[other.first]), <index>(count * sizeof<T>()));
+            return;
+        }
+
         // an array shares the store when it is the one this was made of, a typed array when it is a window of the same
         // elements, or of the same buffer: either way their elements start at the same place
         const elements = <index>Ref(store[0]);
@@ -1488,17 +1497,39 @@ class TypedArray<T> {
 
     // SameValueZero, as in JavaScript: NaN is found, where indexOf does not find it
     public includes(searchElement: T, fromIndex = 0) {
-        for (let i = this.__clamp(fromIndex); i < this.count; i++) {
-            const v = this[i];
-            if (v == searchElement || (v != v && searchElement != searchElement)) return true;
+        return this.__find(searchElement, this.__clamp(fromIndex), true) >= 0;
+    }
+
+    // The first element from `from` on that is the one looked for (`sameValueZero`: or both are NaN), -1 when there
+    // is none. A search loop leaves at the first hit, which no compiler makes a vector loop of: 64 elements at a time
+    // are only counted - a loop with one way out, compared 16 or 32 at once - and the block with a hit in it, and
+    // what is left after the last whole block, is walked one by one (#217).
+    private __find(searchElement: T, from: int, sameValueZero: boolean): int {
+        const store = this.store.value;
+        const first: int = this.first;
+        const until: int = first + this.count;
+        const nan = sameValueZero && searchElement != searchElement;
+        let i: int = first + from;
+        if (!nan) {
+            const blocks: int = until - 63;
+            while (i < blocks) {
+                let hits: int = 0;
+                for (let k = 0; k < 64; k++) hits += __loadInside(store, i + k) == searchElement ? 1 : 0;
+                if (hits != 0) break;
+                i += 64;
+            }
         }
 
-        return false;
+        for (; i < until; i++) {
+            const v = __loadInside(store, i);
+            if (v == searchElement || (nan && v != v)) return i - first;
+        }
+
+        return -1;
     }
 
     public indexOf(searchElement: T, fromIndex = 0) {
-        for (let i = this.__clamp(fromIndex); i < this.count; i++) if (this[i] == searchElement) return i;
-        return -1;
+        return this.__find(searchElement, this.__clamp(fromIndex), false);
     }
 
     public lastIndexOf(searchElement: T, fromIndex = this.length - 1) {
