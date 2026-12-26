@@ -292,11 +292,13 @@ namespace __Array {
             end = this.length;
         }
 
-        // (counted from 0, the count and the first index in locals: see slice, #204)
-        const count: int = end - start;
-        const first: int = start;
-        for (let k = 0; k < count; k++)
-            this[first + k] = value;
+        // Both ends are inside the array by now; said again, next to the loop, so that the compiler sees it: the
+        // loop then has no growth check and no negative-index test, and is a vector loop (#217). Counted from 0
+        // with `first + k` (as slice, #204) it kept both once inlined into a call with the default ends.
+        const from: int = start < 0 ? 0 : start;
+        const until: int = end > this.length ? this.length : end;
+        for (let i = from; i < until; i++)
+            this[i] = value;
 
         return this;
     }

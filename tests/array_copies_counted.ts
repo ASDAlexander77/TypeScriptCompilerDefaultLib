@@ -84,6 +84,34 @@ function main() {
     const texts = ["a", "b", "c"];
     texts.fill("x", 1);
     assert(texts.join("") == "axx", "fill of strings");
+    // ends past the array or before it: the array is never made longer, and nothing outside it is written (#217)
+    const ends = [1, 2, 3, 4, 5, 6];
+    ends.fill(7, 4, 100);
+    assert(ends.join() == "1,2,3,4,7,7" && ends.length == 6, "fill to past the end");
+    ends.fill(8, 6);
+    ends.fill(8, 100, 200);
+    ends.fill(8, 3, -100);
+    ends.fill(8, -100, -100);
+    assert(ends.join() == "1,2,3,4,7,7" && ends.length == 6, "fill of nothing");
+    ends.fill(0, -100, 100);
+    assert(ends.join() == "0,0,0,0,0,0" && ends.length == 6, "fill from before the start to past the end");
+    ends.fill(3, -4, -1);
+    assert(ends.join() == "0,0,3,3,3,0", "fill between negative ends");
+    const none: number[] = [];
+    none.fill(1);
+    none.fill(1, 0, 5);
+    assert(none.length == 0, "fill of an empty array");
+    // long enough for the vector loop and its remainder, from an odd start
+    const wide: number[] = [];
+    wide.length = 1003;
+    wide.fill(1);
+    wide.fill(3, 5, 1001);
+    let wideSum = 0;
+    for (const v of wide) wideSum += v;
+    assert(wideSum == 7 + 3 * 996 && wide[4] == 1 && wide[5] == 3 && wide[1000] == 3 && wide[1001] == 1, "fill of a long range");
+    const ints: int[] = [];
+    ints.length = 259;
+    assert(ints.fill(-2).length == 259 && ints[0] == -2 && ints[258] == -2, "fill of ints gives the array back");
 
     if (__MEMORY_MODEL__ != "own") {
         const items = [new Item(1), new Item(2), new Item(3), new Item(4)];
