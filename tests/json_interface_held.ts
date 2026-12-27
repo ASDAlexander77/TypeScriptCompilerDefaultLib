@@ -27,12 +27,14 @@ interface Holder {
     maybe: Named | null;
 }
 
+// (the constructor first: its parameter property is the first key, as in JavaScript - and with a compiler from before
+// TypeScriptCompiler#2599, which listed the keys in the order of the declarations)
 class User implements Named {
-    private secret = 7;
-    tags = ["a", "b"];
-
     constructor(public name: string) {
     }
+
+    private secret = 7;
+    tags = ["a", "b"];
 }
 
 class Stamp implements Named {
@@ -76,11 +78,11 @@ function main() {
     // a class object held: written as the class's object is when given itself - its private fields too, as JavaScript
     // writes them - or what its toJSON() gives
     const user: Named = new User("u");
-    same(JSON.stringify(user), '{"secret":7,"tags":["a","b"],"name":"u"}');
+    same(JSON.stringify(user), '{"name":"u","secret":7,"tags":["a","b"]}');
     const stamp: Named = new Stamp("s");
     same(JSON.stringify(stamp), '"stamp:s"');
     const mixed: Named[] = [user, stamp, { name: "plain" }, { name: "more", size: 2 }];
-    same(JSON.stringify(mixed), '[{"secret":7,"tags":["a","b"],"name":"u"},"stamp:s",{"name":"plain"},{"name":"more","size":2}]');
+    same(JSON.stringify(mixed), '[{"name":"u","secret":7,"tags":["a","b"]},"stamp:s",{"name":"plain"},{"name":"more","size":2}]');
 
     // an interface that extends another, and one seen as its base
     const sized: Sized = { name: "s", size: 4 };
@@ -90,9 +92,9 @@ function main() {
 
     // interface values inside interface values
     const holder: Holder = { inner: sized, list: [user, { name: "l" }], maybe: null };
-    same(JSON.stringify(holder), '{"inner":{"name":"s","size":4},"list":[{"secret":7,"tags":["a","b"],"name":"u"},{"name":"l"}],"maybe":null}');
+    same(JSON.stringify(holder), '{"inner":{"name":"s","size":4},"list":[{"name":"u","secret":7,"tags":["a","b"]},{"name":"l"}],"maybe":null}');
     holder.maybe = stamp;
-    same(JSON.stringify(holder), '{"inner":{"name":"s","size":4},"list":[{"secret":7,"tags":["a","b"],"name":"u"},{"name":"l"}],"maybe":"stamp:s"}');
+    same(JSON.stringify(holder), '{"inner":{"name":"s","size":4},"list":[{"name":"u","secret":7,"tags":["a","b"]},{"name":"l"}],"maybe":"stamp:s"}');
 
     // a tree of them, with spacing
     const tree: Tree = { label: "root", children: [{ label: "a", children: [] }, { label: "b", children: [{ label: "c", children: [] }] }] };
