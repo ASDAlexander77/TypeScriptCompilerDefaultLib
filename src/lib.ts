@@ -2003,6 +2003,37 @@ export class RegExp
 
         return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
     }
+
+    // The next match of a search for every one (`match` of a "g" pattern), as text, or null when there is no more. A
+    // match nothing asks the groups of needs no result object: its text is the part of `s` between where it starts
+    // and where it ends. lastIndex moves as in execOf (TypeScriptCompiler#2576).
+    matchedOf(s: string): string | null {
+        if (this.lastIndex > 0 && this.lastIndex > s.length)
+        {
+            this.lastIndex = 0;
+            return null;
+        }
+
+        const lastIndex: index = this.lastIndex;
+        const cmatch = this.execAt(s, lastIndex, this.match, s.length);
+        if (!cmatch)
+        {
+            this.lastIndex = 0;
+            return null;
+        }
+
+        this.match = cmatch;
+        const start = regexp_match_results_prefix_length(cmatch);
+        if (this.sticky && start != 0)
+        {
+            this.lastIndex = 0;
+            return null;
+        }
+
+        const end = lastIndex + regexp_match_results_suffix_position(cmatch);
+        this.lastIndex = end;
+        return s.substring(lastIndex + start, end);
+    }
 }
 
 namespace __String {
@@ -2275,14 +2306,12 @@ namespace __String {
         expr.lastIndex = 0;
 
         const results: RegExpMatchArray = newMatch(-1, this, expr);
-        const kind = textKind(this);
         while (true)
         {
-            const result = expr.execOf(this, kind, false);
-            if (result == null)
+            const matched = expr.matchedOf(this);
+            if (matched == null)
                 break;
 
-            const matched = result[0]!;
             results.add(matched);
             if (!skipEmptyMatch(this, expr, matched))
                 break;

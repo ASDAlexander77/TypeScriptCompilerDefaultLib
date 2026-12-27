@@ -834,15 +834,42 @@ class Machine
         program = &pattern;
         begin = text;
         end = textEnd;
+        // (a search after another of the same pattern - every match of a replace - has the room already: it is
+        // cleared where it stands)
         const auto groups = static_cast<size_t>(pattern.groups) + 1;
-        captures.assign(groups, {nullptr, nullptr});
-        starts.assign(groups, nullptr);
-        counts.assign(pattern.counters, 0);
-        turns.assign(pattern.counters, nullptr);
+        if (captures.size() == groups && starts.size() == groups && counts.size() == pattern.counters)
+        {
+            for (size_t group = 0; group < groups; group++)
+            {
+                captures[group] = {nullptr, nullptr};
+                starts[group] = nullptr;
+            }
+
+            for (size_t counter = 0; counter < pattern.counters; counter++)
+            {
+                counts[counter] = 0;
+                turns[counter] = nullptr;
+            }
+        }
+        else
+        {
+            captures.assign(groups, {nullptr, nullptr});
+            starts.assign(groups, nullptr);
+            counts.assign(pattern.counters, 0);
+            turns.assign(pattern.counters, nullptr);
+        }
+
         auto found = false;
         for (auto start = begin + position;;)
         {
-            if (pattern.filtered)
+            if (pattern.filtered && pattern.startOnly)
+            {
+                // `^...`: here or nowhere - the text is not looked through for the first byte of a match that can
+                // only start where the search does
+                if (start == end || !pattern.first[static_cast<unsigned char>(*start)])
+                    break;
+            }
+            else if (pattern.filtered)
             {
                 if (pattern.single >= 0)
                 {
@@ -859,7 +886,8 @@ class Machine
                 }
             }
 
-            stack.clear();
+            if (!stack.empty())
+                stack.clear();
             if (run(0, start, 0))
             {
                 captures[0] = {start, finish};
