@@ -248,25 +248,45 @@ export namespace PrimeHelpers
 export namespace HashHelpers
 {
     export function hashCodeBinary(key: Opaque, size: index): int {
-        // each step wraps at 32 bits: a remainder by a number (`10 ** 9 + 7`) was a floating-point division, two for every
-        // four bytes, most of the time of a lookup in a Map or a Record
-        let hashValue: uint = 2166136261;
+        // Eight bytes a step, each step one multiplication that wraps at 64 bits, and one step for what is left: a
+        // step for every four bytes and one for every byte left took twice as long for a key of 30 characters, a third
+        // of a Map's lookup (TypeScriptCompiler#2564). (Before that a remainder by `10 ** 9 + 7` was a floating-point
+        // division, two for every four bytes.) The size is part of it: what is left is read with bytes read twice.
+        let hashValue: u64 = 0xCBF29CE484222325 ^ (<u64>size * 0x9E3779B97F4A7C15);
 
-        const value4BytesRef: Reference<i32> = key;
-        const count4 = size >> 2;
-        for (let offset = 0; offset < count4; offset ++) {
-            hashValue = (hashValue ^ <uint>Deref(value4BytesRef[offset])) * 16777619;
-            // (a product only carries upwards: the high bits of a double, where a small whole number has all of its own)
-            hashValue = hashValue ^ (hashValue >>> 15);
+        const words: Reference<u64> = key;
+        const count8 = size >> 3;
+        for (let offset = 0; offset < count8; offset++) {
+            hashValue = (hashValue ^ Deref(words[offset])) * 0x9E3779B97F4A7C15;
+            // (a product only carries upwards)
+            hashValue = hashValue ^ (hashValue >> 32);
         }
 
-        const start4 = count4 << 2;
-        const valueByteRef: Reference<byte> = key;
-        for (let offset = start4; offset < size; offset ++) {
-            hashValue = (hashValue ^ <uint>Deref(valueByteRef[offset])) * 16777619;
+        const at = count8 << 3;
+        const left = size - at;
+        if (left > 0) {
+            // (unsigned: a `byte` widens with its sign, and four of them are then not one word)
+            const bytes: Reference<u8> = key;
+            let last: u64;
+            if (left >= 4) {
+                // the first four and the last four, which may be some of the same
+                const end = size - 4;
+                const low: u32 = <u32>Deref(bytes[at]) | (<u32>Deref(bytes[at + 1]) << 8) | (<u32>Deref(bytes[at + 2]) << 16)
+                    | (<u32>Deref(bytes[at + 3]) << 24);
+                const high: u32 = <u32>Deref(bytes[end]) | (<u32>Deref(bytes[end + 1]) << 8) | (<u32>Deref(bytes[end + 2]) << 16)
+                    | (<u32>Deref(bytes[end + 3]) << 24);
+                last = <u64>low | (<u64>high << 32);
+            }
+            else {
+                // one to three: the first, the middle, the last
+                last = (<u64>Deref(bytes[at]) << 16) | (<u64>Deref(bytes[at + (left >> 1)]) << 8) | <u64>Deref(bytes[size - 1]);
+            }
+
+            hashValue = (hashValue ^ last) * 0x9E3779B97F4A7C15;
+            hashValue = hashValue ^ (hashValue >> 32);
         }
 
-        return <int>(hashValue ^ (hashValue >>> 13));
+        return <int>hashValue;
     }
 
     export function hashCodeString(key: string): int {
