@@ -5044,7 +5044,10 @@ class Set<V = any> {
 // isFrozen): then a write it no longer takes throws a TypeError, as JavaScript's strict mode does.
 @dictionary
 class ObjectDictionary<T = any> {
-    private index: Map<string, int>;
+    // where each key is among the keys, once there are more than a few of them: the key of a small object is found by
+    // looking through its keys, and no map is made for it - each object JSON.parse read had a map of its own, made
+    // and filled for its four keys (TypeScriptCompiler#2593)
+    private index: Map<string, int> | null;
     private _keys: string[];
     private _values: T[];
     // how far it is closed: 0 open, 1 no key added (preventExtensions), 2 nor deleted (seal), 3 nor any
@@ -5052,7 +5055,7 @@ class ObjectDictionary<T = any> {
     private _closed: int;
 
     constructor() {
-        this.index = new Map<string, int>();
+        this.index = null;
         this._keys = [];
         this._values = [];
         this._closed = 0;
@@ -5075,9 +5078,45 @@ class ObjectDictionary<T = any> {
         return this._keys.length;
     }
 
+    // where the key is among the keys, -1 when it is not one of them
+    private find(key: string): int {
+        if (this.index !== null) {
+            const i = this.index!.get(key);
+            return i === undefined ? -1 : i;
+        }
+
+        const count: int = this._keys.length;
+        for (let i: int = 0; i < count; i++) {
+            if (this._keys[i] == key) {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    // the keys from `from` on are where they are now: one was added, put in or taken out there. The map of them is
+    // made when there are more than are looked through one by one
+    private placed(from: int) {
+        const count: int = this._keys.length;
+        if (this.index === null) {
+            if (count <= 8) {
+                return;
+            }
+
+            this.index = new Map<string, int>();
+            from = 0;
+        }
+
+        for (let j: int = from; j < count; j++) {
+            // (a copy of the key: the keys' own stays theirs)
+            this.index!.set("" + this._keys[j], j);
+        }
+    }
+
     get(key: string): T | undefined {
-        const i = this.index.get(key);
-        if (i === undefined) {
+        const i = this.find(key);
+        if (i < 0) {
             return undefined;
         }
 
@@ -5099,13 +5138,13 @@ class ObjectDictionary<T = any> {
             return;
         }
 
-        const i = this.index.get(key);
-        if (i !== undefined && this._closed == 3) {
+        const i = this.find(key);
+        if (i >= 0 && this._closed == 3) {
             throw new TypeError("Cannot assign to read only property '" + key + "' of object");
         }
 
         // (given away once: under -mm=own a value that may be undefined could not be moved at each of three places)
-        this.place(i === undefined ? this.addKey(key) : i, i === undefined, value);
+        this.place(i < 0 ? this.addKey(key) : i, i < 0, value);
     }
 
     // a value where its key is: a new one put in, or in place of the one there
@@ -5120,8 +5159,8 @@ class ObjectDictionary<T = any> {
     }
 
     private setUndefined(key: string) {
-        const i = this.index.get(key);
-        if (i === undefined) {
+        const i = this.find(key);
+        if (i < 0) {
             const at = this.addKey(key);
             if (at < this._values.length) {
                 this._values.splice(at, 0, <T>undefined);
@@ -5161,18 +5200,15 @@ class ObjectDictionary<T = any> {
 
             if (at < this._keys.length) {
                 this._keys.splice(at, 0, "" + key);
-                for (let j = at; j < this._keys.length; j++) {
-                    this.index.set(this._keys[j], j);
-                }
-
+                this.placed(at);
                 return at;
             }
         }
 
         // a copy of the key: the caller's stays the caller's
         const last = this._keys.length;
-        this.index.set("" + key, last);
         this._keys.push("" + key);
+        this.placed(last);
         return last;
     }
 
@@ -5200,12 +5236,12 @@ class ObjectDictionary<T = any> {
     }
 
     has(key: string): boolean {
-        return this.index.has(key);
+        return this.find(key) >= 0;
     }
 
     delete(key: string): boolean {
-        const i = this.index.get(key);
-        if (i === undefined) {
+        const i = this.find(key);
+        if (i < 0) {
             return false;
         }
 
@@ -5213,11 +5249,14 @@ class ObjectDictionary<T = any> {
             throw new TypeError("Cannot delete property '" + key + "' of object");
         }
 
-        this.index.delete(key);
+        if (this.index !== null) {
+            this.index!.delete(key);
+        }
+
         this._keys.splice(i, 1);
         this._values.splice(i, 1);
-        for (let j = i; j < this._keys.length; j++) {
-            this.index.set(this._keys[j], j);
+        if (this.index !== null) {
+            this.placed(i);
         }
 
         return true;
