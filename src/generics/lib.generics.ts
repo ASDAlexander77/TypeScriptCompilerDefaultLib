@@ -3883,6 +3883,16 @@ namespace HashHelpers {
         return hashCodeBinary(valueRef, size);
     }
 
+    // The bucket of a hash code among `count`: the code's bits spread by a multiplication, then scaled to the count -
+    // two multiplications. A remainder was a division at every lookup, as long as the rest of one with a short key
+    // (TypeScriptCompiler#2564). Any count does, and codes that follow one another (whole numbers as keys) fall evenly.
+    // (generic, as everything of this file is: the file is compiled into each program too, and a plain function here
+    // would be defined twice, in the library and in the program)
+    function bucketOf<X = int>(hashCode: int, count: index): index {
+        const spread: uint = <uint>hashCode * 2654435769;
+        return <index>((<u64>spread * <u64>count) >> 32);
+    }
+
     function hashCode<K>(key: K): int {
         if (typeof (key) == "string") {
             return hashCodeString(<string>key);
@@ -4142,12 +4152,12 @@ class Map<K = any, V = any> {
     // bit set) gave a negative index, in front of the buckets
     private getBucket(hashCode: int): int {
         const buckets = this.buckets;
-        return buckets[<uint>hashCode % <uint>buckets.length];
+        return buckets[HashHelpers.bucketOf(hashCode, buckets.length)];
     }
 
     private setBucket(hashCode: int, value: int) {
         const buckets = this.buckets;
-        buckets[<uint>hashCode % <uint>buckets.length] = value;
+        buckets[HashHelpers.bucketOf(hashCode, buckets.length)] = value;
     }
 
     private newHashCodes(entries: MapEntry<K, V>[]) {
@@ -4721,12 +4731,12 @@ class Set<V = any> {
     // bit set) gave a negative index, in front of the buckets
     private getBucket(hashCode: int): int {
         const buckets = this.buckets;
-        return buckets[<uint>hashCode % <uint>buckets.length];
+        return buckets[HashHelpers.bucketOf(hashCode, buckets.length)];
     }
 
     private setBucket(hashCode: int, value: int) {
         const buckets = this.buckets;
-        buckets[<uint>hashCode % <uint>buckets.length] = value;
+        buckets[HashHelpers.bucketOf(hashCode, buckets.length)] = value;
     }
 
     private newHashCodes(entries: SetEntry<V>[]) {
