@@ -3420,6 +3420,45 @@ namespace JSON {
         }
     }
 
+    // where the object an interface value holds is written: writeHeld is given the object only
+    let heldOut: any = undefined;
+
+    function heldAnswer<T>(value: T): boolean {
+        return true;
+    }
+
+    // whether the type of the object the interface value holds is known here (`__read_held_object` throws a TypeError
+    // where it is not: nothing is written yet)
+    function heldIsKnown<T>(value: T): boolean {
+        try {
+            return __read_held_object<boolean>(value, heldAnswer);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function writeHeld<T, W = __JsonText>(value: T): void {
+        const out = <W>heldOut;
+        if (typeof value == "class") {
+            // (which writeKnown looks for among the objects it is inside of)
+            writeValue(out, value);
+        } else if (typeof value == "object") {
+            // one of the objects it is inside of again: a circular structure, as writeAny says of it
+            const self = <any>value;
+            for (const outer of classesSeen) {
+                if (outer === self) {
+                    throw new TypeError("Converting circular structure to JSON");
+                }
+            }
+
+            classesSeen.push(self);
+            writeValue(out, value);
+            classesSeen.pop();
+        } else {
+            writeValue(out, value);
+        }
+    }
+
     function writeKnown<T, W = __JsonText>(out: W, value: T): void {
         // (`value` by its own type: in the branch of a `typeof` it may have its kind only)
         const given: T = value;
@@ -3493,12 +3532,21 @@ namespace JSON {
                 }
             }
         } else if (typeof value == "interface") {
-            // the object it holds, its keys known at run time
             if (__MEMORY_MODEL__ == "own") {
                 // (which reads no `any` by key)
                 throw new TypeError("JSON.stringify of an interface value is not supported under -mm=own");
             } else {
-                writeAny(out, <any>value);
+                // the object it holds, written by that object's own type where the program knows it - it made the
+                // object a value of the interface: its fields are read as fields. Read by its keys at run time, as
+                // an `any` is, each key and each field was boxed, and an array of interface values was written ten
+                // times slower than one of the same objects by a type alias (TypeScriptCompiler#2593). An object
+                // made elsewhere (another module) is still read by its keys
+                if (heldIsKnown(given)) {
+                    heldOut = <any>out;
+                    __read_held_object<void>(given, writeHeld);
+                } else {
+                    writeAny(out, <any>value);
+                }
             }
         } else if (typeof value == "function") {
             out.none();
