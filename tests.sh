@@ -206,10 +206,11 @@ if [ -n "$MODEL" ]; then
     echo "Memory model: $MODEL"
 fi
 
-tests "release" "compile"
-tests "release" "jit"
-tests "debug" "compile"
-tests "debug" "jit"
+# TSLANG_TEST_CONFIG=release (or debug): that half alone, as the compiler's pull requests run it
+for config in ${TSLANG_TEST_CONFIG:-release debug}; do
+    tests "$config" "compile"
+    tests "$config" "jit"
+done
 
 if [ ${#failed_tests[@]} -gt 0 ]; then
     echo -e "\e[31mDone. ${#failed_tests[@]} test(s) failed:\e[0m"
