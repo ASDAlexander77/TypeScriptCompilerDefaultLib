@@ -402,7 +402,9 @@ static char *replace_with(const regex_engine::Program &pattern, bool everyMatch,
 {
     auto &machine = ready_machine();
     const auto length = std::strlen(s);
+    const auto replacementLength = std::strlen(replacement);
     std::string result;
+    result.reserve(length);
     size_t copied = 0;
     size_t position = 0;
     while (position <= length && machine.search(pattern, s, s + length, position))
@@ -410,7 +412,7 @@ static char *replace_with(const regex_engine::Program &pattern, bool everyMatch,
         const auto start = static_cast<size_t>(machine.captures[0].first - s);
         const auto end = static_cast<size_t>(machine.captures[0].second - s);
         result.append(s + copied, start - copied);
-        result += regex_parser::format(machine.captures, s, replacement);
+        regex_parser::format_to(result, machine.captures, s, replacement, replacementLength);
         copied = end;
         position = end;
         if (!everyMatch)

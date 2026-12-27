@@ -13,6 +13,7 @@
 #include <memory>
 #include <regex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -546,10 +547,19 @@ class Parser
 };
 
 // `$&`, `$1`, `` $` ``, `$'` and `$$` of a replacement
-inline std::string format(const std::vector<capture_t> &captures, const char *begin, const char *replacement)
+// `replacement` of `length` bytes with its `$` forms filled in from the match, added to `result` (a replace adds each
+// match's to the text it makes: no string is made for one)
+inline void format_to(std::string &result, const std::vector<capture_t> &captures, const char *begin, const char *replacement,
+                      size_t length)
 {
-    std::string result;
-    const std::string text(replacement);
+    const std::string_view text(replacement, length);
+    // (no `$` in it: as it is)
+    if (text.find('$') == std::string_view::npos)
+    {
+        result.append(replacement, length);
+        return;
+    }
+
     for (size_t i = 0; i < text.size(); i++)
     {
         const auto c = i + 1 < text.size() ? text[i + 1] : '\0';
@@ -608,7 +618,12 @@ inline std::string format(const std::vector<capture_t> &captures, const char *be
             result += '$';
         }
     }
+}
 
+inline std::string format(const std::vector<capture_t> &captures, const char *begin, const char *replacement)
+{
+    std::string result;
+    format_to(result, captures, begin, replacement, std::strlen(replacement));
     return result;
 }
 
