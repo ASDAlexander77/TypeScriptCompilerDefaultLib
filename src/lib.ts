@@ -2692,6 +2692,11 @@ namespace __String {
             return "";
         }
 
+        // the whole of it is itself: a text is never changed, so no copy is made (TypeScriptCompiler#2592)
+        if (indexStart == 0 && indexEnd == len) {
+            return this;
+        }
+
         const count = indexEnd - indexStart;
         const newString = "".clone().resize(count);
         boundedCopy(Ref(newString[0]), sizeof<char>() * count, Ref(this[indexStart]), sizeof<char>() * count);
@@ -2819,6 +2824,11 @@ namespace __String {
             [indexStart, indexEnd] = [indexEnd, indexStart];
         }
 
+        // the whole of it is itself: a text is never changed, so no copy is made (TypeScriptCompiler#2592)
+        if (indexStart == 0 && indexEnd == len) {
+            return this;
+        }
+
         const count = indexEnd - indexStart;
         const newString = "".clone().resize(count);
         boundedCopy(Ref(newString[0]), sizeof<char>() * count, Ref(this[indexStart]), sizeof<char>() * count);
@@ -2884,11 +2894,14 @@ namespace __String {
         return this;
     }    
 
-    // the first character that is not a space, or the length when every one is
+    // the first character that is not a space, or the length when every one is. A space is what the C library's
+    // isspace says of an ASCII character - a blank, or a tab, a line feed, a vertical tab, a form feed, a carriage
+    // return (9 to 13) - asked here, not by a call for each character (TypeScriptCompiler#2592)
     function trimmedStart(this: string): int {
         const len: int = this.length;
         for (let i: int = 0; i < len; i++) {
-            if (!isspace(this[i])) return i;
+            const c: int = <int>this[i];
+            if (!(c == 32 || (c >= 9 && c <= 13))) return i;
         }
 
         return len;
@@ -2898,12 +2911,14 @@ namespace __String {
     // exclusive, and the end used to be the last kept character, so it was dropped
     function trimmedEnd(this: string): int {
         for (let i: int = this.length - 1; i >= 0; i--) {
-            if (!isspace(this[i])) return i + 1;
+            const c: int = <int>this[i];
+            if (!(c == 32 || (c >= 9 && c <= 13))) return i + 1;
         }
 
         return 0;
     }
 
+    // (a text with no space at either end is itself: substring makes no copy of the whole)
     export function trim(this: string): string {
         const start = this.trimmedStart();
         return start == this.length ? "" : this.substring(start, this.trimmedEnd());
