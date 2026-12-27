@@ -3886,7 +3886,9 @@ namespace HashHelpers {
     // The bucket of a hash code among `count`: the code's bits spread by a multiplication, then scaled to the count -
     // two multiplications. A remainder was a division at every lookup, as long as the rest of one with a short key
     // (TypeScriptCompiler#2564). Any count does, and codes that follow one another (whole numbers as keys) fall evenly.
-    function bucketOf(hashCode: int, count: index): index {
+    // (generic, as everything of this file is: the file is compiled into each program too, and a plain function here
+    // would be defined twice, in the library and in the program)
+    function bucketOf<X = int>(hashCode: int, count: index): index {
         const spread: uint = <uint>hashCode * 2654435769;
         return <index>((<u64>spread * <u64>count) >> 32);
     }
