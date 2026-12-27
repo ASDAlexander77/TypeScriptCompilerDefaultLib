@@ -241,17 +241,19 @@ if ($LASTEXITCODE -ne 0) {
     $allFailedTests += "declarations: scripts\check_declarations.ps1"
 }
 
+# TSLANG_TEST_CONFIG=release (or debug): that half alone, as the compiler's pull requests run it
+$configs = if ($Env:TSLANG_TEST_CONFIG) { @($Env:TSLANG_TEST_CONFIG) } else { @("release", "debug") }
+$modes = @("compile", "jit")
 if ($Env:TSLANG_ARCH -eq "x86") {
-    # The JIT (jit.cpp) refuses x86 targets by design; only the two compile passes apply.
+    # The JIT (jit.cpp) refuses x86 targets by design; only the compile passes apply.
     Write-Host "jit is host-only; skipped for x86" -ForegroundColor Yellow
-    $allFailedTests += Tests "release" "compile" | ForEach-Object { "release/compile: $_" }
-    $allFailedTests += Tests "debug" "compile" | ForEach-Object { "debug/compile: $_" }
+    $modes = @("compile")
 }
-else {
-    $allFailedTests += Tests "release" "compile" | ForEach-Object { "release/compile: $_" }
-    $allFailedTests += Tests "release" "jit" | ForEach-Object { "release/jit: $_" }
-    $allFailedTests += Tests "debug" "compile" | ForEach-Object { "debug/compile: $_" }
-    $allFailedTests += Tests "debug" "jit" | ForEach-Object { "debug/jit: $_" }
+
+foreach ($config in $configs) {
+    foreach ($mode in $modes) {
+        $allFailedTests += Tests $config $mode | ForEach-Object { "$config/${mode}: $_" }
+    }
 }
 
 if ($allFailedTests.Count -gt 0) {
