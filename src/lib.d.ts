@@ -972,7 +972,7 @@ declare class Response {
 @final
 @owned
 declare class __JsonText {
-    private buffer: char[];
+    private buffer: string;
     private used: int;
     private room: int;
     private level: int;

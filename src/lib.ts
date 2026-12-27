@@ -4957,7 +4957,10 @@ function jsonHexDigit(digit: int): char {
 // JsonValue's. The commas, the lines and their indentation are its own.
 @final
 export class __JsonText {
-    private buffer: char[];
+    // a text, not an array: a character is stored at its place with no check of the index, and a method keeps the
+    // text and the place in locals while it writes (a store of a character may be a store to any field, so with the
+    // fields read for each one nothing stayed in a register: TypeScriptCompiler#2565)
+    private buffer: string;
     // how much of the buffer is written, and how much there is
     private used: int;
     private room: int;
@@ -4970,8 +4973,7 @@ export class __JsonText {
     private exact: boolean;
 
     public constructor(space: string, exact: boolean) {
-        this.buffer = [];
-        this.buffer.length = 120;
+        this.buffer = "".clone().resize(120);
         this.used = 0;
         this.room = 120;
         this.level = 0;
@@ -4996,16 +4998,52 @@ export class __JsonText {
             this.put(0x2C);
         }
 
-        this.line();
+        if (this.space.length > 0) {
+            this.line();
+        }
     }
 
     public key(name: string): void {
-        this.item();
-        this.quoted(name);
-        this.put(0x3A);
         if (this.space.length > 0) {
+            this.item();
+            this.quoted(name);
+            this.put(0x3A);
             this.put(0x20);
+            return;
         }
+
+        // on one line: the comma, the name in its quotes and the colon, written in one go
+        const length: int = name.length;
+        this.need(length + 4);
+        const buffer = this.buffer;
+        let at = this.used;
+        if (this.first) {
+            this.first = false;
+        } else {
+            buffer[at] = <char>0x2C;
+            at++;
+        }
+
+        buffer[at] = <char>0x22;
+        at++;
+        let i = 0;
+        for (; i < length; i++) {
+            const c = <int>name[i];
+            if (!(c >= 0x20 && c != 0x22 && c != 0x5C)) {
+                break;
+            }
+
+            buffer[at] = name[i];
+            at++;
+        }
+
+        this.used = at;
+        if (i < length) {
+            this.escaped(name, i);
+        }
+
+        this.put(0x22);
+        this.put(0x3A);
     }
 
     // an array, or an object
@@ -5063,10 +5101,35 @@ export class __JsonText {
     public quoted(text: string): void {
         const length: int = text.length;
         this.need(length + 2);
+        const buffer = this.buffer;
+        let at = this.used;
+        buffer[at] = <char>0x22;
+        at++;
+        // what needs no escape goes as it is, the bytes of a character past ASCII too: the text is UTF-8
+        let i = 0;
+        for (; i < length; i++) {
+            const c = <int>text[i];
+            if (!(c >= 0x20 && c != 0x22 && c != 0x5C)) {
+                break;
+            }
+
+            buffer[at] = text[i];
+            at++;
+        }
+
+        this.used = at;
+        if (i < length) {
+            this.escaped(text, i);
+        }
+
         this.put(0x22);
-        // what needs no escape is copied in one go; the bytes of a character past ASCII go as they are: the text is UTF-8
-        let start = 0;
-        for (let i = 0; i < length; i++) {
+    }
+
+    // the rest of a quoted text, from its first character that is written as an escape
+    private escaped(text: string, from: int): void {
+        const length: int = text.length;
+        let start = from;
+        for (let i = from; i < length; i++) {
             const c = <int>text[i];
             if (c >= 0x20 && c != 0x22 && c != 0x5C) {
                 continue;
@@ -5092,7 +5155,6 @@ export class __JsonText {
         }
 
         this.raw(text, start, length - start);
-        this.put(0x22);
     }
 
     // room for `count` more
@@ -5106,7 +5168,9 @@ export class __JsonText {
             room *= 2;
         }
 
-        this.buffer.length = room;
+        const bigger = "".clone().resize(room);
+        boundedCopy(Ref(bigger[0]), room, Ref(this.buffer[0]), this.used);
+        this.buffer = bigger;
         this.room = room;
     }
 
@@ -5158,14 +5222,16 @@ export class __JsonText {
         }
 
         this.need(digits);
-        for (let at = this.used + digits - 1; at >= this.used; at--) {
+        const buffer = this.buffer;
+        const used = this.used;
+        for (let at = used + digits - 1; at >= used; at--) {
             // (`/` and `%` would divide; the product's whole part is right for every value of nine digits)
             const tenth = <int>(rest * 0.1);
-            this.buffer[at] = <char>(0x30 + rest - tenth * 10);
+            buffer[at] = <char>(0x30 + rest - tenth * 10);
             rest = tenth;
         }
 
-        this.used += digits;
+        this.used = used + digits;
     }
 }
 
