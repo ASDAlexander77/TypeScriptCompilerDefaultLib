@@ -151,7 +151,8 @@ export function localtime_tm(time: long): tm {
     return tmDest; // return ms
 }
 
-@nodrops declare function Sleep(ms: u32): void;
+// (the Windows API is __stdcall: `_Sleep@4` in 32-bit x86, where `_Sleep` is not found and the DLL did not link)
+@nodrops @stdcall declare function Sleep(ms: u32): void;
 @dllname("sleep_ms")
 export function sleep_ms(ms: i32): void {
     Sleep(<u32>ms);
