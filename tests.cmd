@@ -1,1 +1,1 @@
-Powershell.exe -File tests.ps1 %*
+pwsh.exe -NoProfile -File tests.ps1 %*

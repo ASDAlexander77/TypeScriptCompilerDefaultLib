@@ -5,7 +5,14 @@
 # first line starts with "// not own" under -mm=own, and one whose first line starts with "// not rc"
 # under -mm=rc. One whose first line starts with "// linux only"
 # is skipped here, under every model, and runs in tests.sh.
-param([string]$Model = $Env:TSLANG_MM)
+#   .\tests.ps1 -Jobs 4      how many tests run at the same time (default: one per hardware thread, at
+#                            most 12); also $Env:TSLANG_TEST_JOBS. 1 runs them one after another.
+#Requires -Version 7.0
+param([string]$Model = $Env:TSLANG_MM, [int]$Jobs = $Env:TSLANG_TEST_JOBS)
+
+if ($Jobs -lt 1) {
+    $Jobs = [math]::Min([Environment]::ProcessorCount, 12)
+}
 
 # The library paths the environment gives when the script starts. One it does not give is worked
 # out again for each pass, release or debug: set once by the first pass, it made every later one
@@ -167,58 +174,73 @@ function Test-LinuxOnly([string]$path) {
     return (Get-Content $path -TotalCount 1) -match '^// linux only'
 }
 
+# Why a test does not run in this run of the script, or nothing when it does.
+function Get-SkipReason([string]$path) {
+    if ($Model -and $Model -ne "gc" -and (Test-GcOnly $path)) { return "gc only" }
+    if ($Model -eq "own" -and (Test-NotOwn $path)) { return "not own" }
+    if ($Model -eq "rc" -and (Test-NotRc $path)) { return "not rc" }
+    if (Test-LinuxOnly $path) { return "linux only" }
+}
+
 function Tests([string]$config, [string]$mode) {
-    Write-Host "Testing..."
+    Write-Host "Testing... $config, $mode, $Jobs at a time"
 
     $count = (Get-ChildItem ".\tests" -Filter *.ts | Measure-Object).Count
 
-    $index = 0
+    $done = 0
     $success = 0
     $skipped = 0
     $failedTests = @()
-    Get-ChildItem ".\tests" -Filter *.ts | Foreach-Object {
-        $index++
 
-        $testName = "$_ ".PadRight(40, '.')
-        Write-Host -NoNewline "$success/$count Test #$index : $testName  "
-
-        if ($Model -and $Model -ne "gc" -and (Test-GcOnly $_.FullName)) {
+    $toRun = @(foreach ($file in Get-ChildItem ".\tests" -Filter *.ts) {
+        $reason = Get-SkipReason $file.FullName
+        if ($reason) {
+            $done++
             $skipped++
-            Write-Host "Skipped   (gc only)" -ForegroundColor Yellow
-            return
+            Write-Host "$done/$count $("$($file.Name) ".PadRight(40, '.'))  " -NoNewline
+            Write-Host "Skipped   ($reason)" -ForegroundColor Yellow
+            continue
         }
 
-        if ($Model -eq "own" -and (Test-NotOwn $_.FullName)) {
-            $skipped++
-            Write-Host "Skipped   (not own)" -ForegroundColor Yellow
-            return
+        $file
+    })
+
+    # Each test has files of its own (tests\<name>.*), so those of one pass run side by side. The passes do
+    # not: release and debug write the same tests\<name>.exe and take different library paths from the
+    # environment, which the whole process shares, and fs.ts works in one folder, __fs_test.
+    # A runspace has none of this script's functions and variables, so they are handed over.
+    $testBody = ${function:Test}.ToString()
+    $toRun | ForEach-Object -ThrottleLimit $Jobs -Parallel {
+        ${function:Test} = $using:testBody
+        $Model = $using:Model
+        $GivenGcLibPath = $using:GivenGcLibPath
+        $GivenLlvmLibPath = $using:GivenLlvmLibPath
+        $GivenTslangLibPath = $using:GivenTslangLibPath
+
+        $name = $_.BaseName
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        # 6>&1: what Test says of a failure is printed with the test's own line, not between others'
+        $output = @(try { Test $using:config $using:mode $name 6>&1 } catch { "$_" })
+        [pscustomobject]@{
+            Name = $_.Name
+            Passed = $output.Count -gt 0 -and $output[-1] -is [bool] -and $output[-1]
+            Messages = @($output | Where-Object { $_ -isnot [bool] })
+            Seconds = $watch.Elapsed.TotalSeconds
         }
-
-        if ($Model -eq "rc" -and (Test-NotRc $_.FullName)) {
-            $skipped++
-            Write-Host "Skipped   (not rc)" -ForegroundColor Yellow
-            return
-        }
-
-        if (Test-LinuxOnly $_.FullName) {
-            $skipped++
-            Write-Host "Skipped   (linux only)" -ForegroundColor Yellow
-            return
-        }
-
-        $time = (Measure-Command { $result = Test $config $mode $_.Basename }).TotalSeconds
-        $time = [math]::Round($time, 2).ToString("0.00")
-
-        if ($result -eq $true) {
+    } | ForEach-Object {
+        $done++
+        Write-Host "$done/$count $("$($_.Name) ".PadRight(40, '.'))  " -NoNewline
+        if ($_.Passed) {
             $success++
-            Write-Host -NoNewline "Passed    " -ForegroundColor Green
+            Write-Host "Passed    " -ForegroundColor Green -NoNewline
         }
         else {
             $failedTests += $_.Name
-            Write-Host -NoNewline "Failed    " -ForegroundColor Red
+            Write-Host "Failed    " -ForegroundColor Red -NoNewline
         }
 
-        Write-Host "$time sec"
+        Write-Host "$($_.Seconds.ToString("0.00")) sec"
+        $_.Messages | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
     }
 
     Get-ChildItem -Path $SRC\tests -Include *.pdb, *.ilk, *.exe | Remove-Item
