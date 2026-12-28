@@ -69,8 +69,11 @@ type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
 type __JsonHasFields<T> = T extends { _jsonAsEmpty(): boolean } ? number : string;
 // `__fits<string, __JsonAsEmptyOrNot<T>>("")`: true of a union of one of those and of other types (TypeScriptCompiler#2266)
 type __JsonAsEmptyOrNot<T> = string extends __JsonAsEmpty<T> ? (number extends __JsonAsEmpty<T> ? string : number) : number;
-// `__fits<string, __KnownToJson<T>>("")`: true of a T that is neither such a union nor `any`
-type __KnownToJson<T> = string extends __JsonAsEmptyOrNot<T> ? number : __KnownType<T>;
+// `__fits<string, __UntypedObject<T>>("")`: true of a T that is `object`, or `object | null`: what it holds is known at run
+// time only, as an `any`'s (TypeScriptCompiler#2641)
+type __UntypedObject<T> = T extends { __noObjectHasThis(): any } ? string : number;
+// `__fits<string, __KnownToJson<T>>("")`: true of a T that is neither such a union, nor `any`, nor `object`
+type __KnownToJson<T> = string extends __JsonAsEmptyOrNot<T> ? number : (string extends __UntypedObject<T> ? number : __KnownType<T>);
 // `__fits<string, __TakesUndefined<T>>("")`: true of a T with undefined in it (TypeScriptCompiler#2276)
 type __TakesUndefined<T> = undefined extends T ? string : number;
 type __FunctionMark<T> = T extends (...args: any[]) => any ? string : number;
