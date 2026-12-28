@@ -36,7 +36,7 @@ function main() {
     const list: object[] = [new Point(), { a: 1 }];
     check("elements", JSON.stringify(list), '[{"x":1,"y":2},{"a":1}]');
     check("its toJSON", JSON.stringify({ d: new Dated() }), '{"d":"a date"}');
-    print("done.");
+    print("ALL DONE");
 }
 
 main();
