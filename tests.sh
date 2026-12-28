@@ -5,7 +5,18 @@
 # A test whose first line starts with "// gc only" is skipped under any other model, and one whose
 # first line starts with "// not own" under -mm=own, and one whose first line starts with "// not rc"
 # under -mm=rc.
+#   TSLANG_TEST_JOBS=4 ./tests.sh    how many tests run at the same time (default: one per hardware
+#                                    thread, at most 12). 1 runs them one after another.
 MODEL="${1:-$TSLANG_MM}"
+SRC="."
+
+JOBS="$TSLANG_TEST_JOBS"
+if ! [ "$JOBS" -ge 1 ] 2>/dev/null; then
+    JOBS=$(nproc)
+    if [ "$JOBS" -gt 12 ]; then
+        JOBS=12
+    fi
+fi
 
 # The library paths the environment gives when the script starts. One it does not give is worked
 # out again for each pass, release or debug: exported once by the first pass, it made every later
@@ -40,7 +51,6 @@ function test_script() {
         OPTIONS="$OPTIONS -mm=$MODEL"
     fi
 
-    SRC="."
     OUTPUT="."
 
     if [ -z "$TOOL_PATH" ]; then
@@ -146,57 +156,85 @@ function not_rc() {
     head -n 1 "$1" | grep -q '^// not rc'
 }
 
+# Why a test does not run in this run of the script, or nothing when it does.
+function skip_reason() {
+    if [ -n "$MODEL" ] && [ "$MODEL" != "gc" ] && gc_only "$1"; then
+        echo "gc only"
+    elif [ "$MODEL" = "own" ] && not_own "$1"; then
+        echo "not own"
+    elif [ "$MODEL" = "rc" ] && not_rc "$1"; then
+        echo "not rc"
+    fi
+}
+
+# Runs one test in a background shell. Its lines are printed at once, so that those of tests that run
+# at the same time do not mix; that it passed is left as a file, as a variable set here would be lost.
+function run_one() {
+    name="$(basename "$3")"
+    start=$(date +%s.%N)
+    messages=$(test_script "$1" "$2" "${name%.ts}")
+    result=$?
+    end=$(date +%s.%N)
+    runtime=$(awk -v a="$end" -v b="$start" 'BEGIN { printf "%.2f", a-b }' </dev/null)
+
+    if [ $result -eq 0 ]; then
+        touch "$4/$name.passed"
+        verdict="\e[32mPassed\e[0m"
+    else
+        verdict="\e[31mFailed\e[0m"
+    fi
+
+    printf "%-40s  $verdict    %s sec\n%s" "$name" "$runtime" "${messages:+$messages
+}"
+}
+
 function tests() {
     config="$1"
     mode="$2"
-    echo "Testing... $config, $mode"
+    echo "Testing... $config, $mode, $JOBS at a time"
 
     count=$(find ./tests -name "*.ts" | wc -l)
-    index=0
+    done_count=0
     success=0
     skipped=0
+    results=$(mktemp -d)
+    to_run=()
 
     for file in ./tests/*.ts; do
-        index=$((index + 1))
+        reason=$(skip_reason "$file")
+        if [ -n "$reason" ]; then
+            done_count=$((done_count + 1))
+            skipped=$((skipped + 1))
+            printf "%d/%d %-40s  \e[33mSkipped\e[0m   (%s)\n" "$done_count" "$count" "$(basename "$file")" "$reason"
+        else
+            to_run+=("$file")
+        fi
+    done
+
+    # Each test has files of its own (tests/<name>*), so those of one pass run side by side. The passes do
+    # not: release and debug write the same tests/<name>, and fs.ts works in one folder, __fs_test.
+    running=0
+    for file in "${to_run[@]}"; do
+        if [ $running -ge "$JOBS" ]; then
+            wait -n
+            running=$((running - 1))
+        fi
+
+        run_one "$config" "$mode" "$file" "$results" &
+        running=$((running + 1))
+    done
+    wait
+
+    # A test counts as passed only when it said so: one whose shell died has no .passed file.
+    for file in "${to_run[@]}"; do
         testName="$(basename "$file")"
-        printf "%d/%d Test #%d : %-40s  " "$success" "$count" "$index" "$testName"
-
-        if [ -n "$MODEL" ] && [ "$MODEL" != "gc" ] && gc_only "$file"; then
-            skipped=$((skipped + 1))
-            printf "\e[33mSkipped\e[0m   (gc only)\n"
-            continue
-        fi
-
-        if [ "$MODEL" = "own" ] && not_own "$file"; then
-            skipped=$((skipped + 1))
-            printf "\e[33mSkipped\e[0m   (not own)\n"
-            continue
-        fi
-
-        if [ "$MODEL" = "rc" ] && not_rc "$file"; then
-            skipped=$((skipped + 1))
-            printf "\e[33mSkipped\e[0m   (not rc)\n"
-            continue
-        fi
-
-        start=$(date +%s.%N)
-        test_script "$config" "$mode" "$(basename "$file" .ts)"
-        result=$?
-        end=$(date +%s.%N)
-
-        #runtime=$(printf "%.2f" $((end - start)))
-        runtime=$(awk -v a="$end" -v b="$start" 'BEGIN { printf "%s", a-b }' </dev/null)
-
-        if [ $result -eq 0 ]; then
+        if [ -f "$results/$testName.passed" ]; then
             success=$((success + 1))
-            printf "\e[32mPassed\e[0m    "
         else
             failed_tests+=("$config/$mode: $testName")
-            printf "\e[31mFailed\e[0m    "
         fi
-
-        echo "$runtime sec"
     done
+    rm -rf "$results"
 
     find "$SRC/tests" -not -name "*.ts" -not -name "*.stdin" -type f -delete
     echo "Finished $config, $mode : $success/$count passed, $skipped skipped"

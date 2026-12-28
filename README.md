@@ -149,6 +149,10 @@ $Env:TSLANG_ARCH="x86"; .\tests.ps1 # x86, release/compile and debug/compile onl
 ./tests.sh rc                      # Linux, under -mm=rc (or TSLANG_MM=rc)
 ```
 
+The tests of a pass run side by side, one per hardware thread and at most 12; `tests.ps1 -Jobs 4` or
+`TSLANG_TEST_JOBS=4` (both scripts) sets another number, and 1 runs them one after another. So a test must not
+share a file, a folder or a port with another test. `tests.ps1` needs PowerShell 7 (`pwsh`).
+
 The default memory model is `gc`. A test whose first line starts with `// gc only` is
 skipped under any other model, one starting `// not own` under `-mm=own`, one starting `// not rc`
 under `-mm=rc`, and one starting `// linux only` by `tests.ps1` (it runs in `tests.sh`). A test that should run under every
