@@ -1640,6 +1640,15 @@ class TypedArray<T> {
                 for (let i = 1; i < this.count; i++) result = func(result, this[i], i);
                 return result;
             }
+            else if (__fits<string, __MayBeNumeric<V>>("")) {
+                // (a number of another type, or that may be undefined: `reduce<number | undefined>(f)`)
+                let result = <V><any>this[0];
+                for (let i = 1; i < this.count; i++) result = func(result, this[i], i);
+                return result;
+            }
+
+            // the elements are numbers, which such a result can't start from: nothing was returned (#241)
+            throw new TypeError("Reduce to another type than the elements' needs an initial value");
         }
         else {
             let result = initial;
@@ -1660,6 +1669,15 @@ class TypedArray<T> {
                 for (let i = this.count - 2; i >= 0; i--) result = func(result, this[i], i);
                 return result;
             }
+            else if (__fits<string, __MayBeNumeric<V>>("")) {
+                // (a number of another type, or that may be undefined: `reduce<number | undefined>(f)`)
+                let result = <V><any>this[this.count - 1];
+                for (let i = this.count - 2; i >= 0; i--) result = func(result, this[i], i);
+                return result;
+            }
+
+            // the elements are numbers, which such a result can't start from: nothing was returned (#241)
+            throw new TypeError("Reduce to another type than the elements' needs an initial value");
         }
         else {
             let result = initial;
@@ -2103,6 +2121,15 @@ class ConvertingTypedArray<S> {
                 for (let i = 1; i < this.length; i++) result = func(result, this[i], i);
                 return result;
             }
+            else if (__fits<string, __MayBeNumeric<V>>("")) {
+                // (a number of another type, or that may be undefined: `reduce<number | undefined>(f)`)
+                let result = <V><any>this[0];
+                for (let i = 1; i < this.length; i++) result = func(result, this[i], i);
+                return result;
+            }
+
+            // the elements are numbers, which such a result can't start from: nothing was returned (#241)
+            throw new TypeError("Reduce to another type than the elements' needs an initial value");
         }
         else {
             let result = initial;
@@ -2122,6 +2149,15 @@ class ConvertingTypedArray<S> {
                 for (let i = this.length - 2; i >= 0; i--) result = func(result, this[i], i);
                 return result;
             }
+            else if (__fits<string, __MayBeNumeric<V>>("")) {
+                // (a number of another type, or that may be undefined: `reduce<number | undefined>(f)`)
+                let result = <V><any>this[this.length - 1];
+                for (let i = this.length - 2; i >= 0; i--) result = func(result, this[i], i);
+                return result;
+            }
+
+            // the elements are numbers, which such a result can't start from: nothing was returned (#241)
+            throw new TypeError("Reduce to another type than the elements' needs an initial value");
         }
         else {
             let result = initial;
