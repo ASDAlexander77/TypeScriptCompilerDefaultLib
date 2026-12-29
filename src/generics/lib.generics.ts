@@ -618,8 +618,8 @@ namespace __Array {
     // A merge sort of the elements' positions, then the elements exchanged into that order: about
     // n log n comparisons where a selection sort made n * n, and stable, as JavaScript's sort is.
     // The elements themselves only ever change places (an exchange, as in reverse).
-    function mergeSort<T>(a: T[], compare: (value1: T, value2: T) => number) {
-        const len: int = a.length;
+    // Of the first `len` elements.
+    function mergeSort<T>(a: T[], len: int, compare: (value1: T, value2: T) => number) {
         let order: int[] = [];
         order.length = len;
         let merged: int[] = [];
@@ -667,8 +667,13 @@ namespace __Array {
             for (let i = 0; i < len; i++) order[i] = merged[i];
         }
 
-        // order[i] is where the element that belongs at i is now: each cycle of positions is
-        // walked once, an exchange putting one element in its place
+        placeInOrder(a, order);
+    }
+
+    // order[i] is where the element that belongs at i is now: each cycle of positions is walked once, an exchange
+    // putting one element in its place
+    function placeInOrder<T>(a: T[], order: int[]) {
+        const len: int = order.length;
         for (let i = 0; i < len; i++) {
             let current = i;
             while (order[current] != i) {
@@ -682,15 +687,50 @@ namespace __Array {
         }
     }
 
+    // by the texts of the elements, each made once: made in the comparison, they were made again for every one of
+    // the n log n (#234)
+    function sortByText<T>(a: T[], len: int) {
+        const texts: string[] = [];
+        const order: int[] = [];
+        for (let i: int = 0; i < len; i++) {
+            texts.push("" + a[i]);
+            order.push(i);
+        }
+
+        mergeSort(order, len, (x: int, y: int) => texts[x] > texts[y] ? 1 : texts[x] < texts[y] ? -1 : 0);
+        placeInOrder(a, order);
+    }
+
+    // the undefined elements to the end, the others in the order they came: how many those are
+    function undefinedLast<T>(a: T[]): int {
+        const len: int = a.length;
+        let count: int = 0;
+        for (let i: int = 0; i < len; i++) {
+            if (a[i] === undefined) continue;
+            if (i != count) [a[count], a[i]] = [a[i], a[count]];
+            count++;
+        }
+
+        return count;
+    }
+
+    // a null sorts by its text, "null", which a read of it as a string does not have
+    function hasNull<T>(a: T[], len: int): boolean {
+        for (let i: int = 0; i < len; i++) if (a[i] === null) return true;
+        return false;
+    }
+
     function sort<T>(this: T[], callbackfn?: (value1: T, value2: T) => number): T[] {
         if (this.length <= 0) {
             return this;
         }
 
+        // (as in JavaScript: the comparison is not given them either, #236)
+        const len: int = undefinedLast(this);
         if (callbackfn) {
-            mergeSort(this, callbackfn);
-        } else {
-            mergeSort(this, (a: T, b: T) => {
+            mergeSort(this, len, callbackfn);
+        } else if (typeof this[0] == "function" || (typeof this[0] == "string" && !hasNull(this, len))) {
+            mergeSort(this, len, (a: T, b: T) => {
                 // functions have no text to order them by here: they keep their order (an `Array<() => void>`
                 // failed to compile, TypeScriptCompiler#1856)
                 if (typeof a == "function") {
@@ -702,6 +742,8 @@ namespace __Array {
                     return sa > sb ? 1 : sa < sb ? -1 : 0;
                 }
             });
+        } else {
+            sortByText(this, len);
         }
 
         return this;
@@ -4434,11 +4476,7 @@ class Map<K = any, V = any> {
                 }
 
                 entry.next = DELETED_ENTRY;
-                this.freeCount++;
-                while (this.first < this.count && this._entries[this.first].next < -1) {
-                    this.first++;
-                }
-
+                this.dropEntry(i);
                 return true;
             }
 
@@ -4454,6 +4492,38 @@ class Map<K = any, V = any> {
         }
 
         return false;
+    }
+
+    // The entry of a deleted key, off its chain, is a gap: it lets go of the key and the value (they were kept until the
+    // table was made again, #231), and keeps its number, which an iteration at it asks for. Its slot changes places
+    // with the last of the array, which is not used - one more where it is - and that one is cut off.
+    // Not under -mm=own: what a loop reads of an entry it only borrows, and the loop may have deleted it.
+    private dropEntry(i: int) {
+        this.freeCount++;
+        if (__MEMORY_MODEL__ != "own") {
+            const size = this._entries.length;
+            const last = this.count < size ? size - 1 : size;
+            const order = this._entries[i].order;
+            this._entries.length = last + 1;
+            [this._entries[i], this._entries[last]] = [this._entries[last], this._entries[i]];
+            this._entries.length = last;
+            this._entries.length = size;
+            this._entries[i].next = DELETED_ENTRY;
+            this._entries[i].order = order;
+        }
+
+        if (this.freeCount == this.count) {
+            // none is left, so no chain either: the next one goes in the first slot
+            this.count = 0;
+            this.freeCount = 0;
+            this.first = 0;
+            this.moves++;
+            return;
+        }
+
+        while (this.first < this.count && this._entries[this.first].next < -1) {
+            this.first++;
+        }
     }
 
     // The entries are read through `this` at each step, not kept in the state: under -mm=own the
@@ -4525,29 +4595,29 @@ class Map<K = any, V = any> {
 
 static class Map {
     // The items in groups, by the key `keySelector` gives each: the groups in the order their keys
-    // first come, the items in each in their own order. Each group is made whole before it goes into
-    // the map, a pass over the items for each, rather than pushed to through map.get(key).
+    // first come, the items in each in their own order. An item goes to its group by the group's number, which a map
+    // of the keys gives: a pass over the items for each group took a time that grew with items by groups, and lost
+    // the items of a key that equals no key, NaN (#232).
     // Not under -mm=own, where a Map's values are values, strings, `any` or Shared<T>, not arrays.
     public groupBy<K, T>(items: T[], keySelector: (item: T, index: number) => K): Map<K, T[]> {
         const keys: K[] = [];
+        const lists: T[][] = [];
+        const numbers = new Map<K, int>();
         for (let i = 0; i < items.length; i++) {
-            keys.push(keySelector(items[i], i));
+            const key = keySelector(items[i], i);
+            const number = numbers.get(key);
+            if (number === undefined) {
+                numbers.set(key, lists.length);
+                keys.push(key);
+                lists.push([items[i]]);
+            } else {
+                lists[number].push(items[i]);
+            }
         }
 
         const groups = new Map<K, T[]>();
         for (let i = 0; i < keys.length; i++) {
-            if (groups.has(keys[i])) {
-                continue;
-            }
-
-            const group: T[] = [];
-            for (let j = i; j < keys.length; j++) {
-                if (keys[j] == keys[i]) {
-                    group.push(items[j]);
-                }
-            }
-
-            groups.set(keys[i], group);
+            groups.set(keys[i], lists[i]);
         }
 
         return groups;
@@ -4969,11 +5039,7 @@ class Set<V = any> {
                 }
 
                 entry.next = DELETED_ENTRY;
-                this.freeCount++;
-                while (this.first < this.count && this._entries[this.first].next < -1) {
-                    this.first++;
-                }
-
+                this.dropEntry(i);
                 return true;
             }
 
@@ -4989,6 +5055,38 @@ class Set<V = any> {
         }
 
         return false;
+    }
+
+    // The entry of a deleted value, off its chain, is a gap: it lets go of it (they were kept until the
+    // table was made again, #231), and keeps its number, which an iteration at it asks for. Its slot changes places
+    // with the last of the array, which is not used - one more where it is - and that one is cut off.
+    // Not under -mm=own: what a loop reads of an entry it only borrows, and the loop may have deleted it.
+    private dropEntry(i: int) {
+        this.freeCount++;
+        if (__MEMORY_MODEL__ != "own") {
+            const size = this._entries.length;
+            const last = this.count < size ? size - 1 : size;
+            const order = this._entries[i].order;
+            this._entries.length = last + 1;
+            [this._entries[i], this._entries[last]] = [this._entries[last], this._entries[i]];
+            this._entries.length = last;
+            this._entries.length = size;
+            this._entries[i].next = DELETED_ENTRY;
+            this._entries[i].order = order;
+        }
+
+        if (this.freeCount == this.count) {
+            // none is left, so no chain either: the next one goes in the first slot
+            this.count = 0;
+            this.freeCount = 0;
+            this.first = 0;
+            this.moves++;
+            return;
+        }
+
+        while (this.first < this.count && this._entries[this.first].next < -1) {
+            this.first++;
+        }
     }
 
     // The entries are read through `this` at each step, not kept in the state: under -mm=own the
@@ -5051,8 +5149,19 @@ class ObjectDictionary<T = any> {
     // looking through its keys, and no map is made for it - each object JSON.parse read had a map of its own, made
     // and filled for its four keys (TypeScriptCompiler#2593)
     private index: Map<string, int> | null;
+    // With the map, a key deleted leaves a gap - a slot the map gives for no key - and an array index is added at the
+    // end: `settle` closes the gaps and puts the keys in their order when they are asked for. Taken out and put in
+    // where they belong each time, with all the slots after them numbered again, n keys took a time that grew with
+    // n * n (#230)
     private _keys: string[];
     private _values: T[];
+    private _gaps: int;
+    // the keys that are there are in their order: the array indexes first, ascending
+    private _ordered: boolean;
+    // the greatest array index there may be, and whether there may be another key: what an array index added at the
+    // end is in order after
+    private _greatest: number;
+    private _named: boolean;
     // how far it is closed: 0 open, 1 no key added (preventExtensions), 2 nor deleted (seal), 3 nor any
     // value written (freeze)
     private _closed: int;
@@ -5061,6 +5170,10 @@ class ObjectDictionary<T = any> {
         this.index = null;
         this._keys = [];
         this._values = [];
+        this._gaps = 0;
+        this._ordered = true;
+        this._greatest = -1;
+        this._named = false;
         this._closed = 0;
     }
 
@@ -5074,11 +5187,11 @@ class ObjectDictionary<T = any> {
     // how far it is closed, as JavaScript reports it: one that takes no key and has none is sealed and
     // frozen too
     closed(): int {
-        return this._closed > 0 && this._keys.length == 0 ? 3 : this._closed;
+        return this._closed > 0 && this.size == 0 ? 3 : this._closed;
     }
 
     get size() {
-        return this._keys.length;
+        return this._keys.length - this._gaps;
     }
 
     // where the key is among the keys, -1 when it is not one of them
@@ -5190,7 +5303,13 @@ class ObjectDictionary<T = any> {
         // an array index ("0", "85") goes among the others, in ascending order, before every other key, as in
         // JavaScript: `Object.fromEntries([[90, "a"], [85, "b"]])` is {"85":"b","90":"a"} (TypeScriptCompiler#1806)
         const n = this.arrayIndexOf(key);
-        if (n >= 0) {
+        if (n < 0) {
+            this._named = true;
+        } else if (!this._named && n > this._greatest) {
+            this._greatest = n;
+        } else if (this.index !== null) {
+            this._ordered = false;
+        } else {
             let at = 0;
             while (at < this._keys.length) {
                 const m = this.arrayIndexOf(this._keys[at]);
@@ -5199,6 +5318,10 @@ class ObjectDictionary<T = any> {
                 }
 
                 at++;
+            }
+
+            if (n > this._greatest) {
+                this._greatest = n;
             }
 
             if (at < this._keys.length) {
@@ -5252,21 +5375,144 @@ class ObjectDictionary<T = any> {
             throw new TypeError("Cannot delete property '" + key + "' of object");
         }
 
-        if (this.index !== null) {
-            this.index!.delete(key);
+        if (this.index === null) {
+            this._keys.splice(i, 1);
+            this._values.splice(i, 1);
+            return true;
         }
 
-        this._keys.splice(i, 1);
-        this._values.splice(i, 1);
-        if (this.index !== null) {
-            this.placed(i);
+        // (the value is let go: its slot changes places with one more at the end, which is cut off. The key given may be
+        // the one the slot holds)
+        this.index!.delete(key);
+        const last = this._keys.length - 1;
+        if (i < last) {
+            this._values.length = last + 2;
+            [this._values[i], this._values[last + 1]] = [this._values[last + 1], this._values[i]];
+            this._values.length = last + 1;
+            this._keys[i] = "";
+            this._gaps++;
+            if (this._gaps > 32 && this._gaps > this._keys.length / 2) {
+                this.settle();
+            }
+        } else {
+            this._values.length = last;
+            this._keys.length = last;
         }
 
         return true;
     }
 
+    // the slots of the keys in the order they are to be: the array indexes ascending, then the others as they were added
+    private ordered(): int[] {
+        const count: int = this._keys.length;
+        const slots: int[] = [];
+        const numbers: number[] = [];
+        for (let i: int = 0; i < count; i++) {
+            const n = this.arrayIndexOf(this._keys[i]);
+            numbers.push(n);
+            if (n >= 0 && this.index!.get(this._keys[i]) === i) {
+                slots.push(i);
+            }
+        }
+
+        if (!this._ordered) {
+            __sortSlots(slots, numbers);
+        }
+
+        for (let i: int = 0; i < count; i++) {
+            if (numbers[i] < 0 && this.index!.get(this._keys[i]) === i) {
+                slots.push(i);
+            }
+        }
+
+        return slots;
+    }
+
+    // the gaps closed, and the keys in their order. By exchanges, which move nothing out of the arrays (-mm=own)
+    private settle() {
+        if (this._gaps == 0 && this._ordered) {
+            return;
+        }
+
+        const count: int = this._keys.length;
+        const slots = this.ordered();
+        const left: int = slots.length;
+        this._greatest = -1;
+        this._named = false;
+        for (let i: int = 0; i < left && !this._named; i++) {
+            const n = this.arrayIndexOf(this._keys[slots[i]]);
+            if (n >= 0) {
+                this._greatest = n;
+            } else {
+                this._named = true;
+            }
+        }
+
+        // which slot holds what was at each, and the other way round
+        const where: int[] = [];
+        const what: int[] = [];
+        for (let i: int = 0; i < count; i++) {
+            where.push(i);
+            what.push(i);
+        }
+
+        for (let to: int = 0; to < left; to++) {
+            const from = where[slots[to]];
+            if (from != to) {
+                [this._keys[to], this._keys[from]] = [this._keys[from], this._keys[to]];
+                [this._values[to], this._values[from]] = [this._values[from], this._values[to]];
+                const moved = what[to];
+                what[from] = moved;
+                where[moved] = from;
+            }
+
+            // (one an exchange for another put here too)
+            if (slots[to] != to) {
+                this.index!.set("" + this._keys[to], to);
+            }
+        }
+
+        this._keys.length = left;
+        this._values.length = left;
+        this._gaps = 0;
+        this._ordered = true;
+    }
+
     keys(): string[] {
+        if (__MEMORY_MODEL__ != "own") {
+            this.settle();
+        } else if (this._gaps > 0 || !this._ordered) {
+            // (under -mm=own nothing is moved: a loop over the keys of one inside another borrows its values)
+            const keys: string[] = [];
+            for (const slot of this.ordered()) {
+                keys.push("" + this._keys[slot]);
+            }
+
+            return keys;
+        }
+
         return this._keys.slice(0);
+    }
+}
+
+// `slots` in the order of what `numbers` holds at each, no two the same: a heap sort, in place
+function __sortSlots<S = int>(slots: S[], numbers: number[]): void {
+    const count: int = slots.length;
+    for (let root: int = (count >> 1) - 1; root >= 0; root--) __siftSlot<S>(slots, numbers, root, count);
+    for (let end: int = count - 1; end > 0; end--) {
+        [slots[0], slots[end]] = [slots[end], slots[0]];
+        __siftSlot<S>(slots, numbers, 0, end);
+    }
+}
+
+function __siftSlot<S = int>(slots: S[], numbers: number[], from: int, end: int): void {
+    let root = from;
+    while (root * 2 + 1 < end) {
+        let child = root * 2 + 1;
+        if (child + 1 < end && numbers[slots[child]] < numbers[slots[child + 1]]) child++;
+        if (numbers[slots[root]] >= numbers[slots[child]]) return;
+        [slots[root], slots[child]] = [slots[child], slots[root]];
+        root = child;
     }
 }
 
