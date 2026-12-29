@@ -175,25 +175,54 @@ function pieceOf(text: string, start: int, end: int): string {
     return newString;
 }
 
-// the bytes of the text, which are its UTF-8, each as %XX but letters, digits and those in `kept`
-function uriEncode(text: string, kept: string): string {
-    const digits = "0123456789ABCDEF";
-    const parts: string[] = [];
-    const len: int = text.length;
-    let start: int = 0;
-    for (let i: int = 0; i < len; i++) {
-        const c = text[i];
-        if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || kept.includes(<string>c)) {
-            continue;
-        }
+// the characters the URI functions leave as they are, a bit for each ASCII code: the letters, the digits and `-_.!~*'()`;
+// and `;/?:@&=+$,#`, which encodeURI leaves too and decodeURI does not make of %XX
+const URI_PLAIN_LOW: u64 = 0x03FF678200000000;
+const URI_PLAIN_HIGH: u64 = 0x47FFFFFE87FFFFFE;
+const URI_RESERVED_LOW: u64 = 0xAC00985800000000;
+const URI_RESERVED_HIGH: u64 = 0x0000000000000001;
 
-        const code = text.charCodeAt(i) & 255;
-        parts.push(text.substring(start, i), "%", digits.charAt(code >> 4), digits.charAt(code & 15));
-        start = i + 1;
+// and those kept as they are, letters and digits among them, in: a name or value of a form's query, a piece of a URL's path, a URL's fragment, a URL's query
+const URI_FORM_LOW: u64 = 0x03FF640000000000;
+const URI_FORM_HIGH: u64 = 0x07FFFFFE87FFFFFE;
+const URI_PATH_LOW: u64 = 0x2FFF7FF200000000;
+const URI_PATH_HIGH: u64 = 0x57FFFFFEEFFFFFFF;
+const URI_FRAGMENT_LOW: u64 = 0xAFFFFFFA00000000;
+const URI_FRAGMENT_HIGH: u64 = 0x7FFFFFFEFFFFFFFF;
+const URI_QUERY_LOW: u64 = 0xAFFFFF7200000000;
+const URI_QUERY_HIGH: u64 = 0x7FFFFFFFFFFFFFFF;
+
+function hasCode(low: u64, high: u64, code: int): boolean {
+    return code < 64 ? ((low >> <u64>code) & 1) != 0 : code < 128 && ((high >> <u64>(code - 64)) & 1) != 0;
+}
+
+// the bytes of the text, which are its UTF-8, each as %XX but the characters whose bits are set (#235)
+function uriEncode(text: string, low: u64, high: u64): string {
+    const len: int = text.length;
+    let escaped: int = 0;
+    for (let i: int = 0; i < len; i++) {
+        if (!hasCode(low, high, <int>text[i] & 255)) escaped++;
     }
 
-    parts.push(text.substring(start));
-    return textOfParts(parts);
+    if (escaped == 0) return pieceOf(text, 0, len);
+
+    const digits = "0123456789ABCDEF";
+    const out = "".clone().resize(len + escaped * 2);
+    let at: int = 0;
+    for (let i: int = 0; i < len; i++) {
+        const code: int = <int>text[i] & 255;
+        if (hasCode(low, high, code)) {
+            out[at] = text[i];
+            at++;
+        } else {
+            out[at] = '%';
+            out[at + 1] = digits[code >> 4];
+            out[at + 2] = digits[code & 15];
+            at += 3;
+        }
+    }
+
+    return out;
 }
 
 function hexDigit(text: string, at: int): int {
@@ -211,15 +240,21 @@ function escapedByte(text: string, at: int): int {
     return high * 16 + low;
 }
 
-// each %XX as the byte it says, but one of a character in `kept`, which stays as it is written. What is not %XX, and
-// bytes that are no UTF-8, are a URIError
-function uriDecode(text: string, kept: string): string {
-    const parts: string[] = [];
+// each %XX as the byte it says, but one of a character whose bit is set, which stays as it is written. What is not %XX,
+// and bytes that are no UTF-8, are a URIError
+function uriDecode(text: string, low: u64, high: u64): string {
     const len: int = text.length;
-    let start: int = 0;
+    // (never longer than the text)
+    const out = pieceOf(text, 0, len);
     let i: int = 0;
+    while (i < len && text[i] != '%') i++;
+    if (i == len) return out;
+
+    let at: int = i;
     while (i < len) {
         if (text[i] != '%') {
+            out[at] = text[i];
+            at++;
             i++;
             continue;
         }
@@ -230,42 +265,45 @@ function uriDecode(text: string, kept: string): string {
         const count: int = first == 0 ? 0 : first < 0x80 ? 1 : first < 0xC2 ? 0 : first < 0xE0 ? 2 : first < 0xF0 ? 3 : first < 0xF5 ? 4 : 0;
         if (count == 0) throw new URIError("URI malformed");
 
-        const character = "".clone().resize(count);
-        character[0] = <char>first;
+        if (count == 1 && hasCode(low, high, first)) {
+            out[at] = '%';
+            out[at + 1] = text[i + 1];
+            out[at + 2] = text[i + 2];
+            at += 3;
+            i += 3;
+            continue;
+        }
+
+        out[at] = <char>first;
         for (let n: int = 1; n < count; n++) {
             const next = escapedByte(text, i + n * 3);
             const least = n > 1 ? 0x80 : first == 0xE0 ? 0xA0 : first == 0xF0 ? 0x90 : 0x80;
             const most = n > 1 ? 0xBF : first == 0xED ? 0x9F : first == 0xF4 ? 0x8F : 0xBF;
             if (next < least || next > most) throw new URIError("URI malformed");
-            character[n] = <char>next;
+            out[at + n] = <char>next;
         }
 
-        if (count > 1 || !kept.includes(character)) {
-            parts.push(text.substring(start, i), character);
-            start = i + count * 3;
-        }
-
+        at += count;
         i += count * 3;
     }
 
-    parts.push(text.substring(start));
-    return textOfParts(parts);
+    return pieceOf(out, 0, at);
 }
 
 export function encodeURIComponent(text: string): string {
-    return uriEncode(text, "-_.!~*'()");
+    return uriEncode(text, URI_PLAIN_LOW, URI_PLAIN_HIGH);
 }
 
 export function encodeURI(text: string): string {
-    return uriEncode(text, "-_.!~*'();/?:@&=+$,#");
+    return uriEncode(text, URI_PLAIN_LOW | URI_RESERVED_LOW, URI_PLAIN_HIGH | URI_RESERVED_HIGH);
 }
 
 export function decodeURIComponent(text: string): string {
-    return uriDecode(text, "");
+    return uriDecode(text, 0, 0);
 }
 
 export function decodeURI(text: string): string {
-    return uriDecode(text, ";/?:@&=+$,#");
+    return uriDecode(text, URI_RESERVED_LOW, URI_RESERVED_HIGH);
 }
 
 // btoa(data): base64 of the characters of the text, each a byte: one above U+00FF is an InvalidCharacterError, as in
@@ -2253,9 +2291,9 @@ namespace __String {
             return 0;
         }
 
-        // two texts of ASCII letters and digits alone, in the system's own locale: the bytes tell, with no text made and
+        // two texts of printable ASCII, in the system's own locale: the bytes tell, with no text made and
         // no locale set (#201)
-        if (options === undefined && locale.length == 0) {
+        if (options === undefined && ordersAsPlain(locale)) {
             const plain = plainCompare(this, compareString);
             if (plain != PLAIN_COMPARE_NONE) {
                 return plain;
@@ -2265,9 +2303,7 @@ namespace __String {
         const letters = accentFolded(this).toLowerCase();
         const otherLetters = accentFolded(compareString).toLowerCase();
         if (letters !== otherLetters) {
-            setlocale (LC_COLLATE, locale);
-            const result = strcoll(letters, otherLetters);
-            setlocale (LC_COLLATE, "");
+            const result = collate(letters, otherLetters, locale);
             return result < 0 ? -1 : result > 0 ? 1 : 0;
         }
 
@@ -2524,7 +2560,13 @@ namespace __String {
                     break;
 
                 parts.push(this.substring(from, found));
-                parts.push(f(pattern + "", `${found}`, this + ""));
+                // (the string itself, not a copy for each match, #233; under -mm=own a value has one owner)
+                if (__MEMORY_MODEL__ == "own") {
+                    parts.push(f(pattern + "", `${found}`, this + ""));
+                } else {
+                    parts.push(f(pattern, `${found}`, this));
+                }
+
                 from = found + pattern.length;
                 at = pattern == "" ? from + 1 : from;
                 if (!all)
@@ -2553,7 +2595,12 @@ namespace __String {
                     rest.push(result.get(i) ?? "");
 
                 rest.push(`${found}`);
-                rest.push(this + "");
+                // (the string itself, not a copy for each match, #233; under -mm=own a value has one owner)
+                if (__MEMORY_MODEL__ == "own") {
+                    rest.push(this + "");
+                } else {
+                    rest.push(this);
+                }
                 parts.push(this.substring(from, found));
                 from = found + matched.length;
                 parts.push(f(matched + "", ...rest));
@@ -2591,7 +2638,12 @@ namespace __String {
                 rest.push(result.get(i));
 
             rest.push(`${found}`);
-            rest.push(this + "");
+            // (the string itself, not a copy for each match, #233; under -mm=own a value has one owner)
+            if (__MEMORY_MODEL__ == "own") {
+                rest.push(this + "");
+            } else {
+                rest.push(this);
+            }
             parts.push(this.substring(from, found));
             from = found + matched.length;
             parts.push(f(matched + "", ...rest));
@@ -2836,23 +2888,13 @@ namespace __String {
     }
 
     export function toLocaleLowerCase(this: string, locale = ""): string {
-        if (!isAscii(this)) return caseMapped(this, false);
-        setlocale (LC_COLLATE, locale); 
-        const lower = this.clone();
-        const len = this.length;
-        for (let i = 0; i < len; i++) lower[i] = tolower(this[i]);
-        setlocale (LC_COLLATE, "");   
-        return lower;
+        // (no locale changes the letters another way here, and none is set for it, #237)
+        return this.toLowerCase();
     }
 
     export function toLocaleUpperCase(this: string, locale = ""): string {
-        if (!isAscii(this)) return caseMapped(this, true);
-        setlocale (LC_COLLATE, locale); 
-        const upper = this.clone();
-        const len = this.length;
-        for (let i = 0; i < len; i++) upper[i] = toupper(this[i]);
-        setlocale (LC_COLLATE, "");   
-        return upper;
+        // (no locale changes the letters another way here, and none is set for it, #237)
+        return this.toUpperCase();
     }
 
     // One pass over an ASCII text, which most are: each byte's case is changed as it is checked, with no call into the C
@@ -2966,6 +3008,39 @@ function textKind(text: string): int {
 // the C locale; Danish ("aa" after "z"), Czech ("ch" after "h") and others do not, so only the ones known to are taken.
 // Asked once: 0 not yet, 1 yes, 2 no. (wasm has no locale: its strcoll compares the bytes)
 let __collationKind: int = 0;
+// has the C library been given the system's locale for its collation?
+let __collationSet: boolean = false;
+// The two texts in the order of a locale, "" the system's. The system's is set once, not twice for each comparison
+// (#237): setting it took four fifths of a comparison's time. After another one the system's is set again.
+function collate(text: string, other: string, locale: string): int {
+    if (ordersAsPlain(locale)) {
+        const plain = plainCompare(text, other);
+        if (plain != PLAIN_COMPARE_NONE) {
+            return plain;
+        }
+    }
+
+    if (locale.length != 0) {
+        setlocale (LC_COLLATE, locale);
+        const result = strcoll(text, other);
+        setlocale (LC_COLLATE, "");
+        __collationSet = true;
+        return result;
+    }
+
+    if (!__collationSet) {
+        setlocale (LC_COLLATE, "");
+        __collationSet = true;
+    }
+
+    return strcoll(text, other);
+}
+
+// is the order of printable ASCII in this locale, "" the system's, the one of plainCompare?
+function ordersAsPlain(locale: string): boolean {
+    return locale.length == 0 ? collationIsPlain() : locale == "en" || locale.startsWith("en-") || locale.startsWith("en_");
+}
+
 function collationIsPlain(): boolean {
     if (__collationKind == 0) {
         const given = setlocale(LC_COLLATE, "");
@@ -2982,11 +3057,17 @@ function collationIsPlain(): boolean {
     return __collationKind == 1;
 }
 
-// localeCompare of two texts that are ASCII letters and digits alone, without making a text or setting the locale:
-// the letters first, case aside, a shorter text before a longer one that starts with it; then, for the same letters,
-// lower case before upper. PLAIN_COMPARE_NONE when a text has anything else in it (a space or a hyphen is not a
-// letter to a collation, which then goes by its own rules), or the system's locale has an order of its own
+// localeCompare of two texts of printable ASCII alone, without making a text or setting the locale: the letters first,
+// case aside, a shorter text before a longer one that starts with it; then, for the same letters, lower case before
+// upper. PLAIN_COMPARE_NONE when a text has anything else in it. Only in a locale that has no order of its own (ordersAsPlain)
 const PLAIN_COMPARE_NONE: int = 2;
+// The place of each byte in the order of JavaScript's collation: a space, punctuation and signs, digits, letters - each
+// a character of its own, where the C library's collation skips a hyphen at first (#240). `~`: not in it
+const PLAIN_ORDER = "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~!'+7A86*,-3;$#)4BCDEFGHIJK&%<=>(2LMNOPQRSTUVWXYZ[\\]^_`abcde.5/:\"9LMNOPQRSTUVWXYZ[\\]^_`abcde0?1@~";
+function plainOrder(byte: int): int {
+    return byte < 0x80 ? <int>PLAIN_ORDER[byte] : 0x7E;
+}
+
 function plainCompare(text: string, other: string): int {
     const len: int = text.length;
     const otherLen: int = other.length;
@@ -2997,9 +3078,9 @@ function plainCompare(text: string, other: string): int {
     for (let i: int = 0; i < common; i++) {
         const a: int = <int>text[i] & 0xFF;
         const b: int = <int>other[i] & 0xFF;
-        const la: int = a >= 65 && a <= 90 ? a + 32 : a;
-        const lb: int = b >= 65 && b <= 90 ? b + 32 : b;
-        if (!((la >= 97 && la <= 122) || (la >= 48 && la <= 57)) || !((lb >= 97 && lb <= 122) || (lb >= 48 && lb <= 57))) {
+        const la: int = plainOrder(a);
+        const lb: int = plainOrder(b);
+        if (la == 0x7E || lb == 0x7E) {
             return PLAIN_COMPARE_NONE;
         }
 
@@ -3014,16 +3095,13 @@ function plainCompare(text: string, other: string): int {
     }
 
     for (let i: int = common; i < len; i++) {
-        const a: int = <int>text[i] & 0xFF;
-        if (!((a >= 97 && a <= 122) || (a >= 65 && a <= 90) || (a >= 48 && a <= 57))) return PLAIN_COMPARE_NONE;
+        if (plainOrder(<int>text[i] & 0xFF) == 0x7E) return PLAIN_COMPARE_NONE;
     }
 
     for (let i: int = common; i < otherLen; i++) {
-        const b: int = <int>other[i] & 0xFF;
-        if (!((b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57))) return PLAIN_COMPARE_NONE;
+        if (plainOrder(<int>other[i] & 0xFF) == 0x7E) return PLAIN_COMPARE_NONE;
     }
 
-    if (!collationIsPlain()) return PLAIN_COMPARE_NONE;
     if (letters != 0) return letters;
     if (len != otherLen) return len < otherLen ? -1 : 1;
     return cases;
@@ -4434,14 +4512,14 @@ export class DataView {
 
 // URL and URLSearchParams (TypeScriptCompiler#2181). A query's name and value, as a form writes them: `+` is a space
 function formEncode(text: string): string {
-    return uriEncode(text, "-_.*").replaceAll("%20", "+");
+    return uriEncode(text, URI_FORM_LOW, URI_FORM_HIGH).replaceAll("%20", "+");
 }
 
 // (what is not %XX stays as it is: here that is no error)
 function formDecode(text: string): string {
     const spaced = text.replaceAll("+", " ");
     try {
-        return uriDecode(spaced, "");
+        return uriDecode(spaced, 0, 0);
     } catch (e) {
         return spaced;
     }
@@ -4639,7 +4717,7 @@ function resolvedPath(path: string): string {
         } else if (parts[i] == ".") {
             if (last) kept.push("");
         } else {
-            kept.push(uriEncode(parts[i], "-_.!~*'();:@&=+$,%[]|^"));
+            kept.push(uriEncode(parts[i], URI_PATH_LOW, URI_PATH_HIGH));
         }
     }
 
@@ -4705,14 +4783,14 @@ export class URL {
         const mark = rest.indexOf("#");
         if (mark >= 0) {
             const fragment = rest.substring(mark + 1);
-            this.hash = fragment == "" ? "" : "#" + uriEncode(fragment, "-_.!~*'();/?:@&=+$,#%[]|^{}\\");
+            this.hash = fragment == "" ? "" : "#" + uriEncode(fragment, URI_FRAGMENT_LOW, URI_FRAGMENT_HIGH);
             rest = rest.substring(0, mark);
         }
 
         const question = rest.indexOf("?");
         if (question >= 0) {
             const asks = rest.substring(question + 1);
-            this.query = asks == "" ? "" : "?" + uriEncode(asks, "-_.!~*();/?:@&=+$,%[]|^{}`\\");
+            this.query = asks == "" ? "" : "?" + uriEncode(asks, URI_QUERY_LOW, URI_QUERY_HIGH);
             rest = rest.substring(0, question);
         }
 

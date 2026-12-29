@@ -54,18 +54,28 @@ interface Generator<T = unknown, TReturn = any, TNext = any> {
 // Promise<T> is T: an async generator's next() gives the result itself
 interface AsyncIterator<T> {
     next: () => Promise<IteratorResult<T>>;
+    // a `for await` left early calls it, as a for...of does an Iterator's
+    return?: (value?: T) => Promise<IteratorResult<T>>;
+    // (-mm=own: as a Generator's, awaited)
+    __close?: () => Promise<void>;
 }
 
 interface AsyncIterable<T> {
     next: () => Promise<IteratorResult<T>>;
+    return?: (value?: T) => Promise<IteratorResult<T>>;
+    __close?: () => Promise<void>;
 }
 
 interface AsyncIterableIterator<T> {
     next: () => Promise<IteratorResult<T>>;
+    return?: (value?: T) => Promise<IteratorResult<T>>;
+    __close?: () => Promise<void>;
 }
 
 interface AsyncGenerator<T = unknown, TReturn = any, TNext = any> {
     next: () => Promise<IteratorResult<T>>;
+    return?: (value?: T) => Promise<IteratorResult<T>>;
+    __close?: () => Promise<void>;
 }
 
 // the types of a method decorator's descriptor: a program that names them compiles. There are no property descriptors at run
