@@ -693,7 +693,14 @@ namespace __Array {
         const texts: string[] = [];
         const order: int[] = [];
         for (let i: int = 0; i < len; i++) {
-            texts.push("" + a[i]);
+            const element = a[i];
+            // (functions have no text to order them by here: an `Array<() => void>` failed to compile)
+            if (typeof element == "function") {
+                texts.push("");
+            } else {
+                texts.push("" + element);
+            }
+
             order.push(i);
         }
 
