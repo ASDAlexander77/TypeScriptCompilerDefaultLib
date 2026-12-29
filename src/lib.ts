@@ -2291,9 +2291,9 @@ namespace __String {
             return 0;
         }
 
-        // two texts of ASCII letters and digits alone, in the system's own locale: the bytes tell, with no text made and
+        // two texts of printable ASCII, in the system's own locale: the bytes tell, with no text made and
         // no locale set (#201)
-        if (options === undefined && locale.length == 0) {
+        if (options === undefined && ordersAsPlain(locale)) {
             const plain = plainCompare(this, compareString);
             if (plain != PLAIN_COMPARE_NONE) {
                 return plain;
@@ -3013,6 +3013,13 @@ let __collationSet: boolean = false;
 // The two texts in the order of a locale, "" the system's. The system's is set once, not twice for each comparison
 // (#237): setting it took four fifths of a comparison's time. After another one the system's is set again.
 function collate(text: string, other: string, locale: string): int {
+    if (ordersAsPlain(locale)) {
+        const plain = plainCompare(text, other);
+        if (plain != PLAIN_COMPARE_NONE) {
+            return plain;
+        }
+    }
+
     if (locale.length != 0) {
         setlocale (LC_COLLATE, locale);
         const result = strcoll(text, other);
@@ -3027,6 +3034,11 @@ function collate(text: string, other: string, locale: string): int {
     }
 
     return strcoll(text, other);
+}
+
+// is the order of printable ASCII in this locale, "" the system's, the one of plainCompare?
+function ordersAsPlain(locale: string): boolean {
+    return locale.length == 0 ? collationIsPlain() : locale == "en" || locale.startsWith("en-") || locale.startsWith("en_");
 }
 
 function collationIsPlain(): boolean {
@@ -3045,11 +3057,17 @@ function collationIsPlain(): boolean {
     return __collationKind == 1;
 }
 
-// localeCompare of two texts that are ASCII letters and digits alone, without making a text or setting the locale:
-// the letters first, case aside, a shorter text before a longer one that starts with it; then, for the same letters,
-// lower case before upper. PLAIN_COMPARE_NONE when a text has anything else in it (a space or a hyphen is not a
-// letter to a collation, which then goes by its own rules), or the system's locale has an order of its own
+// localeCompare of two texts of printable ASCII alone, without making a text or setting the locale: the letters first,
+// case aside, a shorter text before a longer one that starts with it; then, for the same letters, lower case before
+// upper. PLAIN_COMPARE_NONE when a text has anything else in it. Only in a locale that has no order of its own (ordersAsPlain)
 const PLAIN_COMPARE_NONE: int = 2;
+// The place of each byte in the order of JavaScript's collation: a space, punctuation and signs, digits, letters - each
+// a character of its own, where the C library's collation skips a hyphen at first (#240). `~`: not in it
+const PLAIN_ORDER = "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~!'+7A86*,-3;$#)4BCDEFGHIJK&%<=>(2LMNOPQRSTUVWXYZ[\\]^_`abcde.5/:\"9LMNOPQRSTUVWXYZ[\\]^_`abcde0?1@~";
+function plainOrder(byte: int): int {
+    return byte < 0x80 ? <int>PLAIN_ORDER[byte] : 0x7E;
+}
+
 function plainCompare(text: string, other: string): int {
     const len: int = text.length;
     const otherLen: int = other.length;
@@ -3060,9 +3078,9 @@ function plainCompare(text: string, other: string): int {
     for (let i: int = 0; i < common; i++) {
         const a: int = <int>text[i] & 0xFF;
         const b: int = <int>other[i] & 0xFF;
-        const la: int = a >= 65 && a <= 90 ? a + 32 : a;
-        const lb: int = b >= 65 && b <= 90 ? b + 32 : b;
-        if (!((la >= 97 && la <= 122) || (la >= 48 && la <= 57)) || !((lb >= 97 && lb <= 122) || (lb >= 48 && lb <= 57))) {
+        const la: int = plainOrder(a);
+        const lb: int = plainOrder(b);
+        if (la == 0x7E || lb == 0x7E) {
             return PLAIN_COMPARE_NONE;
         }
 
@@ -3077,16 +3095,13 @@ function plainCompare(text: string, other: string): int {
     }
 
     for (let i: int = common; i < len; i++) {
-        const a: int = <int>text[i] & 0xFF;
-        if (!((a >= 97 && a <= 122) || (a >= 65 && a <= 90) || (a >= 48 && a <= 57))) return PLAIN_COMPARE_NONE;
+        if (plainOrder(<int>text[i] & 0xFF) == 0x7E) return PLAIN_COMPARE_NONE;
     }
 
     for (let i: int = common; i < otherLen; i++) {
-        const b: int = <int>other[i] & 0xFF;
-        if (!((b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57))) return PLAIN_COMPARE_NONE;
+        if (plainOrder(<int>other[i] & 0xFF) == 0x7E) return PLAIN_COMPARE_NONE;
     }
 
-    if (!collationIsPlain()) return PLAIN_COMPARE_NONE;
     if (letters != 0) return letters;
     if (len != otherLen) return len < otherLen ? -1 : 1;
     return cases;
