@@ -162,6 +162,20 @@ declare function GC_gcollect(): void;
 @nodrops declare function http_response_body_copy_to(r: Opaque, buffer: string, count: index): void;
 @nodrops declare function http_response_free(r: Opaque): void;
 
+// WebSocket (wrappers/websocket.h). connect always gives a handle, which tslang_ws_free takes back; it failed
+// when tslang_ws_error is not 0. receive: 1 a text, 2 a binary message, 0 closed, -1 an error. The texts:
+// 0 the message, 1 the protocol, 2 the close reason.
+@nodrops declare function tslang_ws_connect(url: string, headers: string): Opaque;
+@nodrops declare function tslang_ws_error(ws: Opaque): int;
+@nodrops declare function tslang_ws_status(ws: Opaque): int;
+@nodrops declare function tslang_ws_close_code(ws: Opaque): int;
+@nodrops declare function tslang_ws_text_length(ws: Opaque, which: int): int;
+@nodrops declare function tslang_ws_text_copy_to(ws: Opaque, which: int, buffer: Opaque, count: int): void;
+@nodrops declare function tslang_ws_send(ws: Opaque, bytes: Opaque, count: int, binary: int): int;
+@nodrops declare function tslang_ws_receive(ws: Opaque): int;
+@nodrops declare function tslang_ws_close(ws: Opaque, code: int, reason: string, reasonLength: int): void;
+@nodrops declare function tslang_ws_free(ws: Opaque): void;
+
 // process and fs (wrappers/os.cpp). A call leaves its text - a file's bytes, an argument, an entry,
 // or an error's message - in a per-thread buffer and gives its length, -1 for an error (or for
 // "not there": an unset variable, an argument past the last); tslang_os_result_copy_to copies it out.

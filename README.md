@@ -174,9 +174,13 @@ A test that reads standard input (`console.readLine`) gets it from `tests/<name>
 `tests.ps1` and `tests.sh` pipe into it. `.gitattributes` keeps those files byte for byte, so a
 `\r\n` in one stays part of the test. Under `tests.sh` a test without one reads an empty input.
 
+`tests/websocket.ts` talks to `scripts/websocket_test_server.py`, which both scripts start. That needs
+Python; without it the test is skipped.
+
 ## Docs
 
 - [fetch / Headers / Response](docs/fetch.md) — built-in HTTP client
+- [WebSocket](docs/websocket.md) — built-in WebSocket client
 - [process / fs](docs/process-fs.md) — the command line, the environment and the file system
 
 ## Implemented classes & functions
@@ -400,6 +404,8 @@ Generics (`src/generics/lib.generics.ts`):
   const text = new TextDecoder().decode(Stdio.readAll());
   Stdio.write(new TextEncoder().encode(text.toUpperCase()));
   ```
+- `WebSocket`: a client that blocks, `WebSocket.connect(url)`, `send`, `sendBytes`, `receive`, `close`. Windows and
+  Linux; no events. See [docs/websocket.md](docs/websocket.md).
 - `process`, as Node's, with functions where Node has properties: `argv()`, `getEnv(name)` (or
   `undefined`), `setEnv`, `unsetEnv`, `env()` (`[name, value]` pairs), `cwd()`, `chdir`, `pid()`, `platform()`,
   `exit(code)`. See [docs/process-fs.md](docs/process-fs.md).

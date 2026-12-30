@@ -5,6 +5,8 @@
 # A test whose first line starts with "// gc only" is skipped under any other model, and one whose
 # first line starts with "// not own" under -mm=own, and one whose first line starts with "// not rc"
 # under -mm=rc.
+# One whose first line starts with "// websocket server" talks to scripts/websocket_test_server.py, which
+# this starts; without python3 it is skipped.
 #   TSLANG_TEST_JOBS=4 ./tests.sh    how many tests run at the same time (default: one per hardware
 #                                    thread, at most 12). 1 runs them one after another.
 MODEL="${1:-$TSLANG_MM}"
@@ -156,6 +158,33 @@ function not_rc() {
     head -n 1 "$1" | grep -q '^// not rc'
 }
 
+# A test that needs scripts/websocket_test_server.py says so on its first line ("// websocket server: ...").
+function needs_websocket_server() {
+    head -n 1 "$1" | grep -q '^// websocket server'
+}
+
+# Starts that server; where it listens goes to the tests as TSLANG_TEST_WEBSOCKET, empty when it did not start
+# (no python3). It is stopped when this script ends.
+function start_websocket_server() {
+    export TSLANG_TEST_WEBSOCKET=""
+    command -v python3 > /dev/null || return
+    port_dir=$(mktemp -d)
+    python3 "$SRC/scripts/websocket_test_server.py" "$port_dir/port" &
+    server=$!
+    # not a job of this shell: `wait` in tests() is for the tests
+    disown "$server"
+    trap 'kill "$server" 2> /dev/null' EXIT
+    for _ in $(seq 100); do
+        if [ -f "$port_dir/port" ]; then
+            TSLANG_TEST_WEBSOCKET="ws://127.0.0.1:$(cat "$port_dir/port")"
+            break
+        fi
+        kill -0 "$server" 2> /dev/null || break
+        sleep 0.1
+    done
+    rm -rf "$port_dir"
+}
+
 # Why a test does not run in this run of the script, or nothing when it does.
 function skip_reason() {
     if [ -n "$MODEL" ] && [ "$MODEL" != "gc" ] && gc_only "$1"; then
@@ -164,6 +193,8 @@ function skip_reason() {
         echo "not own"
     elif [ "$MODEL" = "rc" ] && not_rc "$1"; then
         echo "not rc"
+    elif [ -z "$TSLANG_TEST_WEBSOCKET" ] && needs_websocket_server "$1"; then
+        echo "no websocket server: needs python3"
     fi
 }
 
@@ -243,6 +274,8 @@ function tests() {
 if [ -n "$MODEL" ]; then
     echo "Memory model: $MODEL"
 fi
+
+start_websocket_server
 
 # TSLANG_TEST_CONFIG=release (or debug): that half alone, as the compiler's pull requests run it
 for config in ${TSLANG_TEST_CONFIG:-release debug}; do
