@@ -57,6 +57,20 @@ const image = fetch("http://example.com/image", { method: "PUT", timeout: 5000 }
 fs.writeFileSync("b.png", image.bytes());
 ```
 
+## Several at once
+
+`fetch` blocks the thread it is called on, and no other. `Thread.spawn` gives each request a thread of its own, and
+`join` waits for its `Response`:
+
+```ts
+const a = Thread.spawn(() => fetch("http://example.com/a", { timeout: 5000 }));
+const b = Thread.spawn(() => fetch("http://example.com/b", { timeout: 5000 }));
+console.log(a.join().status, b.join().status);
+```
+
+What a `fetch` throws, `join` throws, as an `Error` with the same message. Join every thread that is started. Each is a
+thread of the system's, so this is for a handful of requests, not for thousands. `tests/fetch_threads.ts` does this.
+
 ## Behaviour
 
 - `text()` ends at the body's first 0, as every string here does. `bytes()` has all of it.
@@ -71,11 +85,10 @@ fs.writeFileSync("b.png", image.bytes());
 
 ## Design notes
 
-- **Synchronous, not `async`.** `fetch` is a plain function, not `async function
-  fetch(): Response`. The compiler's async lowering currently fails
-  (`failed to legalize operation 'async.runtime.load'`) when an `async function`
-  returns a class-typed value, so `await fetch(...)` isn't usable yet. Revisit once
-  that compiler limitation is fixed.
+- **Synchronous, not `async`.** An `async function` that gives a class compiles, which it once did not, but
+  calls of `async` functions do not overlap: each runs to its end before the next begins, with `Promise.all` too. Three
+  that sleep for 500 ms take 1.5 s (v0.0-pre-alpha173). An `async` `fetch` would block just the same; threads do not, see
+  above.
 - **`Headers` stores entries as two parallel arrays** (`names`/`values`), not a `Map`.
   A `Map<string, string>` field triggered an unrelated linker issue (duplicate
   `Headers..size` COMDAT symbols) when a program using `Headers` was compiled and
