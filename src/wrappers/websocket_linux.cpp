@@ -443,6 +443,7 @@ extern "C" TSLANG_EXPORT WebSocketState *tslang_ws_connect(const char *url, cons
         ws->limit(timeout);
         lib->easy_setopt(ws->curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout));
         lib->easy_setopt(ws->curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeout));
+        lib->easy_setopt(ws->curl, QUICK_EXIT, 1L);
     }
 
     CURLcode result = lib->easy_perform(ws->curl);
