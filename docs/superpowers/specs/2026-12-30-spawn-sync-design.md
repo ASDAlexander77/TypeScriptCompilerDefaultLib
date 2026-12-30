@@ -45,4 +45,6 @@ class SpawnSyncResult { status: int; signal: string; timedOut: boolean;
 - The call ends when the program has ended and its stdout and stderr are closed, as in Node: a program it left running
   with them keeps the call waiting, until the timeout.
 - `input` and bytes together, an unknown `stdio`, a name in `env` that is empty or has an `=`: a `TypeError`.
+- Linux: a process that ignores `SIGCHLD` stops doing so, or no status could be had. The collector's signals are not
+  blocked around `fork`, which waits for a collection under way.
 - A signal: `status` -1 and `signal` its name. 2 GB or more of output: `EFBIG`, and the program is killed.

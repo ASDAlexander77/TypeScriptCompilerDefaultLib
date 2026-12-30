@@ -151,10 +151,16 @@ function testPath() {
     const path: [string, string][] = [["PATH", `${process.cwd()}/${dir}/tslang_here:${process.cwd()}/${dir}:/usr/bin:/bin`]];
     // a local of its own: own does not move `path` into a literal that is an argument
     const options: SpawnSyncOptions = { env: path };
-    const message = errorOf(() => { child_process.spawnSync("tslang_here", [], options); });
+    let message = "";
+    try {
+        child_process.spawnSync("tslang_here", [], options);
+    } catch (e: Error) {
+        message = e.message;
+    }
+
     child_process.spawnSync("chmod", ["+x", dir + "/tslang_here"]);
     const text = child_process.spawnSync("tslang_here", ["a b"], options).stdout();
-    const relative = child_process.spawnSync("./tslang_here", ["c"], { cwd: dir }).stdout();
+    const relative = child_process.spawnSync("./tslang_here", ["c"], { cwd: `./${dir}` }).stdout();
     fs.rmSync(dir, { recursive: true, force: true });
     assert(message.startsWith("EACCES"), "a file that may not be run");
     assert(text == "ran a b\n", "a script from the PATH");

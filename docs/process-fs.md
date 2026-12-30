@@ -154,6 +154,8 @@ child_process.spawnSync("make", [], options);
 - `SYSTEMROOT` is added to `env` on Windows when it is not there, as Node does: many programs do not start without it.
 - Without input the program's stdin is empty; with `stdio: "inherit"` it is this program's. `inherit` captures nothing.
   Under the JIT on Windows text from `print()` may come after the program's, as with `exit`.
+- On Linux a process that ignores `SIGCHLD` stops doing so with its first `spawnSync`: it would not learn how a program
+  ended.
 - Several threads may run programs at once. Output of 2 GB or more is an `EFBIG` error. WebAssembly has no other programs:
   `ENOSYS`.
 

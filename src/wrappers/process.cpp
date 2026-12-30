@@ -349,6 +349,8 @@ static bool is_file(const std::wstring &path)
 static std::wstring extension(const std::wstring &path)
 {
     auto name = path.substr(path.find_last_of(L"\\/") + 1);
+    // full_path leaves them in a path that starts with "\\?\"
+    name.erase(name.find_last_not_of(L". ") + 1);
     auto dot = name.rfind(L'.');
     return dot == std::wstring::npos ? std::wstring() : name.substr(dot);
 }
@@ -365,7 +367,7 @@ static std::wstring find_in(const std::wstring &directory, const std::wstring &n
     // full_path takes away the dots and spaces at the end, which Windows does not see either: "x.bat." is x.bat
     auto path = path_from(directory, name);
     // a stream of a file, "x.bat::$DATA"
-    if (path.find(L':', 2) != std::wstring::npos)
+    if (path.find(L':', path.find_last_of(L'\\') + 1) != std::wstring::npos)
         return std::wstring();
 
     if (!extension(path).empty() && is_file(path))
@@ -836,6 +838,36 @@ struct NoPipeSignal
     }
 };
 
+// The signals that may come to the process as a whole. Not all signals: the collector stops the threads by signals of its
+// own (SIGPWR and SIGXCPU), and fork waits for a collection under way, which would wait for this thread for ever. Those
+// go to one thread, so a new process has none.
+static sigset_t process_signals()
+{
+    sigset_t set;
+    sigemptyset(&set);
+    for (int signal : {SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGALRM, SIGVTALRM, SIGPROF, SIGUSR1, SIGUSR2, SIGCHLD, SIGCONT, SIGTSTP,
+                       SIGTTIN, SIGTTOU, SIGWINCH, SIGIO, SIGURG})
+        sigaddset(&set, signal);
+    return set;
+}
+
+// A process that ignores SIGCHLD, as it does when what started it did, never learns how a program of its own ended.
+static void hear_of_children()
+{
+    struct sigaction action;
+    if (sigaction(SIGCHLD, nullptr, &action) != 0)
+        return;
+
+    bool ignored = (action.sa_flags & SA_SIGINFO) == 0 && action.sa_handler == SIG_IGN;
+    if (!ignored && (action.sa_flags & SA_NOCLDWAIT) == 0)
+        return;
+
+    if (ignored)
+        action.sa_handler = SIG_DFL;
+    action.sa_flags &= ~SA_NOCLDWAIT;
+    sigaction(SIGCHLD, &action, nullptr);
+}
+
 // what the program could not do, by way of a pipe that a program that starts closes
 struct StartError
 {
@@ -950,9 +982,9 @@ int Child::run()
         return fail(last_error(), "spawn", command);
 
     const int streams[3] = {in.read.fd, out.write.fd, err.write.fd};
-    sigset_t all, mask;
-    sigfillset(&all);
-    pthread_sigmask(SIG_SETMASK, &all, &mask);
+    hear_of_children();
+    sigset_t blocked = process_signals(), mask;
+    pthread_sigmask(SIG_BLOCK, &blocked, &mask);
     auto pid = fork();
     if (pid == 0)
         start(streams, directory.empty() ? nullptr : directory.c_str(), programs, argv.data(),
@@ -1000,7 +1032,10 @@ int Child::run()
             if (timedOut || tooMuch())
                 break;
             if (more)
+            {
+                pause = 1;
                 continue;
+            }
 
             if (out.read.fd < 0 && err.read.fd < 0)
             {
@@ -1008,9 +1043,13 @@ int Child::run()
                 // turns with a deadline too, as waitpid has none.
                 bool turns = limited || in.write.fd >= 0;
                 ended = wait(turns ? WNOHANG : 0);
+                if (ended < 0)
+                    error = last_error();
                 if (ended != 0)
                     break;
-                poll(nullptr, 0, std::min(pause, limited ? left() : pause));
+                // poll passes over a descriptor of -1
+                pollfd room = {in.write.fd, POLLOUT, 0};
+                poll(&room, 1, std::min(pause, limited ? left() : pause));
                 pause = std::min(pause * 2, 20);
                 continue;
             }
@@ -1031,8 +1070,6 @@ int Child::run()
         }
     }
 
-    if (ended < 0)
-        error = last_error();
     if (ended == 0)
     {
         kill(pid, SIGKILL);
@@ -1102,7 +1139,12 @@ extern "C" TSLANG_EXPORT int tslang_child_run(Child *child, const char *input, i
     // what this program has written comes before what the other one writes
     if (child->inherit)
         std::fflush(nullptr);
-    return child->run();
+
+    // The collector looks for `input` on the stack, and not in a Child: this keeps it there until run is done.
+    const char *volatile kept = input;
+    auto result = child->run();
+    (void)kept;
+    return result;
 }
 
 extern "C" TSLANG_EXPORT int tslang_child_status(Child *child)

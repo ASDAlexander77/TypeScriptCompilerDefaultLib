@@ -16,13 +16,13 @@ named pipes on Windows, `fork`/`execve` and `poll` elsewhere. `lib.generics.ts` 
 
 ## Tasks
 
-- [ ] **1. Tests:** `tests/spawn_sync.ts`, `tests/spawn_sync_timeout.ts`, `tests/spawn_sync_threads.ts`, with
+- [x] **1. Tests:** `tests/spawn_sync.ts`, `tests/spawn_sync_timeout.ts`, `tests/spawn_sync_threads.ts`, with
   `scripts/spawn_test_child.py` as the program they run.
-- [ ] **2. Shared text:** `widen`, `narrow` and the error words of `os.cpp` move to `src/wrappers/os_text.h`; `fs` and
+- [x] **2. Shared text:** `widen`, `narrow` and the error words of `os.cpp` move to `src/wrappers/os_text.h`; `fs` and
   `process` tests stay green.
-- [ ] **3. Native:** `process.cpp`, its declarations in `lib.native.d.ts`, every build script.
-- [ ] **4. Library:** `SpawnSyncOptions`, `SpawnSyncResult`, `child_process.spawnSync`.
-- [ ] **5. Docs:** `docs/process-fs.md`, `README.md`.
+- [x] **3. Native:** `process.cpp`, its declarations in `lib.native.d.ts`, every build script.
+- [x] **4. Library:** `SpawnSyncOptions`, `SpawnSyncResult`, `child_process.spawnSync`.
+- [x] **5. Docs:** `docs/process-fs.md`, `README.md`.
 
 ## Review focus, each with a test
 
