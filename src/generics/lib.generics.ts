@@ -3532,6 +3532,12 @@ function fetch<T = u8>(url: string, init?: { method?: string, headers?: [string,
         throw new Error(`fetch failed with error ${code}`);
     }
 
+    // an array's length is an int, and text() needs one byte more
+    if (http_response_body_length(r) > 2147483646) {
+        http_response_free(r);
+        throw new Error("fetch failed: the body is 2 GB or more");
+    }
+
     const status = http_response_status(r);
 
     const headersLength = <int>http_response_headers_length(r);

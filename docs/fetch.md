@@ -63,6 +63,8 @@ fs.writeFileSync("b.png", image.bytes());
 - `timeout` is for all of it: connecting, redirects, the last byte of the body. Running out of it is an `Error`
   (`fetch timed out`), and less than 1 a `RangeError`. Without one the platform's own limits hold.
 - A body that ends before its `Content-Length`, or before the last chunk, is an `Error`: the connection was lost.
+- A body of 2 GB or more is an `Error`.
+- On Linux a `timeout` does not end a name lookup that hangs when libcurl is older than 7.87.
 - A line break in the method or in a header is a `TypeError`, and nothing is sent.
 - `bytes` is an argument of its own and not `init`'s `body`: `string | Uint8Array` in the type of an object does not
   work in the library with today's compiler (TypeScriptCompiler#2812). Giving both is a `TypeError`.

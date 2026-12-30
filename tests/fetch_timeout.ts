@@ -32,6 +32,8 @@ function main() {
     assert(timesOut("idle?4", 300), "no answer");
     // each byte comes in time, all of them do not
     assert(timesOut("trickle", 700), "a slow body");
+    // a body that never lets the client wait
+    assert(timesOut("flood", 300), "a fast body without an end");
     // 0.4 seconds to the redirect, 0.4 more after it
     assert(timesOut("slow-redirect", 600), "redirects count too");
 

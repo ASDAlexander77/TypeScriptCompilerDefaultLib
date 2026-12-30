@@ -34,7 +34,7 @@ function main() {
 
     assert(late == 100, "each runs out of time");
     // the last of them end on WinHTTP's threads
-    sleep(500);
+    for (let i = 0; i < 100 && handles() - beforeLate >= 50; i++) sleep(100);
     assert(handles() - beforeLate < 50, "a fetch that timed out leaves handles behind");
 
     console.log("ALL DONE");

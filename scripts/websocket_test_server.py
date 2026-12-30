@@ -124,6 +124,8 @@ class Connection:
             size = ""
         elif path == "/http/trickle":
             size, answer = "Content-Length: 30\r\n", b""
+        elif path == "/http/flood":
+            size, answer = "", b""
         head = f"HTTP/1.1 {status}\r\n{more}{size}Connection: {keeps}\r\n\r\n".encode()
         self.sock.sendall(head if method == "HEAD" else head + answer)
         if path == "/http/stale":
@@ -132,6 +134,11 @@ class Connection:
             for _ in range(30):
                 time.sleep(0.1)
                 self.sock.sendall(b".")
+        elif path == "/http/flood":
+            # as fast as the client takes it, for 4 seconds or until the client is gone
+            end = time.monotonic() + 4
+            while time.monotonic() < end:
+                self.sock.sendall(bytes(65536))
 
     def serve(self):
         request = self.reader.readline().decode("latin-1")

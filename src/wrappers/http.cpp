@@ -98,7 +98,10 @@ struct HttpExchange
         if (deadline != 0)
         {
             ULONGLONG now = GetTickCount64();
-            left = now >= deadline ? 0 : static_cast<DWORD>(deadline - now);
+            // even when the step has ended already: a body that keeps coming would never be late
+            if (now >= deadline)
+                return ERROR_WINHTTP_TIMEOUT;
+            left = static_cast<DWORD>(deadline - now);
         }
 
         return WaitForSingleObject(done, left) == WAIT_OBJECT_0 ? error : ERROR_WINHTTP_TIMEOUT;
