@@ -1063,6 +1063,51 @@ function __millisecondsOf(time: time_t): i32 {
     return rest < 0 ? rest + 1000 : rest;
 }
 
+// The calendar in UTC, by arithmetic: a getter took all of gmtime's fields for the one it gives (#247)
+// (a `/` of two integers keeps its fraction: cut by the cast)
+function __daysOf(time: time_t): long {
+    const days = <long>(time / 86400000);
+    return days * 86400000 > time ? days - 1 : days;
+}
+
+function __millisecondOfDay(time: time_t): i32 {
+    return <i32>(time - __daysOf(time) * 86400000);
+}
+
+// the year, the month from 0 and the day of a time in UTC
+function __utcDateOf(time: time_t): [year: i32, month: i32, day: i32] {
+    // (no day of a Date is more than 2^27 from 1970; days from the 1st of March of the year -307200, a whole number of
+    // 400 years: none is below zero)
+    const days = <i32>__daysOf(time) + 719468 + 112202496;
+    const era = <i32>(days / 146097);
+    const dayOfEra = days - era * 146097;
+    const yearOfEra = <i32>((dayOfEra - <i32>(dayOfEra / 1460) + <i32>(dayOfEra / 36524) - <i32>(dayOfEra / 146096)) / 365);
+    const dayOfYear = dayOfEra - (365 * yearOfEra + <i32>(yearOfEra / 4) - <i32>(yearOfEra / 100));
+    const fromMarch = <i32>((5 * dayOfYear + 2) / 153);
+    const month = fromMarch < 10 ? fromMarch + 2 : fromMarch - 10;
+    return [yearOfEra + era * 400 - 307200 + (month < 2 ? 1 : 0), month, dayOfYear - <i32>((153 * fromMarch + 2) / 5) + 1];
+}
+
+// A year as JavaScript writes it: four digits, or a sign and six (strftime ended the program, for a year before 0 or
+// after 9999). `signed`: toISOString's; the other texts have four digits and no `+`
+function __yearText(year: i32, signed: boolean): string {
+    if (year < 0) return convertInteger(50, signed ? "-%06d" : "-%04d", -year);
+    return convertInteger(50, year > 9999 && signed ? "+%06d" : "%04d", year);
+}
+
+function __isoTextOf(time: time_t): string {
+    const [year, month, day] = __utcDateOf(time);
+    const ms = __millisecondOfDay(time);
+    return __yearText(year, true) + convertInteger(50, "-%02d", month + 1) + convertInteger(50, "-%02d", day)
+        + convertInteger(50, "T%02d", <i32>(ms / 3600000)) + convertInteger(50, ":%02d", <i32>(ms / 60000) % 60)
+        + convertInteger(50, ":%02d", <i32>(ms / 1000) % 60) + convertInteger(50, ".%03dZ", ms % 1000);
+}
+
+// a year given to Date's constructor or Date.UTC, from 1900: one of two digits is 19xx
+function __yearFrom1900(year: i32): i32 {
+    return year >= 0 && year <= 99 ? year : year - 1900;
+}
+
 @final
 export class Date {
     private timestamp: time_t;
@@ -1079,7 +1124,7 @@ export class Date {
         else if (typeof valueOrYear == "number")
         {
             if (monthIndex != undefined) {
-                this.timestamp = maketime(<i32>valueOrYear - 1900, monthIndex, day, hours, minutes, seconds, milliseconds); 
+                this.timestamp = maketime(__yearFrom1900(<i32>valueOrYear), monthIndex, day, hours, minutes, seconds, milliseconds); 
             } else {
                 this.timestamp = __timeOf(valueOrYear);
             }
@@ -1100,15 +1145,12 @@ export class Date {
 
     static parse(dateString: string): number {
 
-        const result = parse_date(dateString);
-        if (result == -1)
-            return NaN;
-
-        return result;        
+        // (a text that is no date gives a time outside the range of dates; -1 is the last millisecond of 1969)
+        return __numberOfTime(timeOfText(dateString));
     }    
 
     static UTC(year: i32, monthIndex = 0, day = 1, hours = 0, minutes = 0, seconds = 0, milliseconds = 0): time_t {
-        return makegmtime(year >= 1900 ? year - 1900 : year, monthIndex, day, hours, minutes, seconds, milliseconds);
+        return makegmtime(__yearFrom1900(year), monthIndex, day, hours, minutes, seconds, milliseconds);
     }
 
     getDate(): i32 {
@@ -1152,19 +1194,20 @@ export class Date {
     }
     
     getUTCDate(): i32 {
-        return gmtime_tm(this.timestamp).tm_mday;
+        return __utcDateOf(this.timestamp).day;
     }
 
     getUTCDay(): i32 {
-        return gmtime_tm(this.timestamp).tm_wday;
+        const weekday = <i32>((__daysOf(this.timestamp) + 4) % 7);
+        return weekday < 0 ? weekday + 7 : weekday;
     }    
 
     getUTCFullYear(): i32 {
-        return gmtime_tm(this.timestamp).tm_year + 1900;
+        return __utcDateOf(this.timestamp).year;
     }
 
     getUTCHours(): i32 {
-        return gmtime_tm(this.timestamp).tm_hour;
+        return <i32>(__millisecondOfDay(this.timestamp) / 3600000);
     }    
 
     getUTCMilliseconds(): i32 {
@@ -1172,15 +1215,15 @@ export class Date {
     }
 
     getUTCMinutes(): i32 {
-        return gmtime_tm(this.timestamp).tm_min;
+        return <i32>(__millisecondOfDay(this.timestamp) / 60000) % 60;
     }     
 
     getUTCMonth(): i32 {
-        return gmtime_tm(this.timestamp).tm_mon;
+        return __utcDateOf(this.timestamp).month;
     }     
 
     getUTCSeconds(): i32 {
-        return gmtime_tm(this.timestamp).tm_sec;
+        return <i32>(__millisecondOfDay(this.timestamp) / 1000) % 60;
     }      
     
     getYear(): i32 {
@@ -1198,13 +1241,13 @@ export class Date {
         return this.getTime();
     }    
 
-    setFullYear(year: i32): number {
+    setFullYear(year: i32, month?: i32, mday?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
             return NaN;
         }
 
         let lt = localtime_tm(this.timestamp);
-        this.timestamp = maketime(year - 1900, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        this.timestamp = maketime(year - 1900, month == undefined ? lt.tm_mon : month, mday == undefined ? lt.tm_mday : mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
         return this.getTime();
     }    
 
@@ -1239,13 +1282,13 @@ export class Date {
         return this.getTime();
     }        
 
-    setMonth(month: i32): number {
+    setMonth(month: i32, mday?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
             return NaN;
         }
 
         let lt = localtime_tm(this.timestamp);
-        this.timestamp = maketime(lt.tm_year, month, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        this.timestamp = maketime(lt.tm_year, month, mday == undefined ? lt.tm_mday : mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
         return this.getTime();
     }        
 
@@ -1275,13 +1318,13 @@ export class Date {
         return this.getTime();
     }    
 
-    setUTCFullYear(year: i32): number {
+    setUTCFullYear(year: i32, month?: i32, mday?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
             return NaN;
         }
 
         let lt = gmtime_tm(this.timestamp);
-        this.timestamp = makegmtime(year - 1900, lt.tm_mon, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        this.timestamp = makegmtime(year - 1900, month == undefined ? lt.tm_mon : month, mday == undefined ? lt.tm_mday : mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
         return this.getTime();
     }    
 
@@ -1316,13 +1359,13 @@ export class Date {
         return this.getTime();
     }        
 
-    setUTCMonth(month: i32): number {
+    setUTCMonth(month: i32, mday?: i32): number {
         if (__isInvalidTime(this.timestamp)) {
             return NaN;
         }
 
         let lt = gmtime_tm(this.timestamp);
-        this.timestamp = makegmtime(lt.tm_year, month, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
+        this.timestamp = makegmtime(lt.tm_year, month, mday == undefined ? lt.tm_mday : mday, lt.tm_hour, lt.tm_min, lt.tm_sec, __millisecondsOf(this.timestamp)); 
         return this.getTime();
     }        
 
@@ -1352,7 +1395,7 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        return time_format(100, "%a %b %d %Y", this.timestamp, false);
+        return time_format(100, "%a %b %d ", this.timestamp, false) + __yearText(this.getFullYear(), false);
     }
 
     toISOString() {
@@ -1360,8 +1403,7 @@ export class Date {
             throw new RangeError("Invalid time value");
         }
 
-        const ms = convertInteger(50, ".%03dZ", __millisecondsOf(this.timestamp));
-        return time_format(100, "%FT%T", this.timestamp, true) + ms;
+        return __isoTextOf(this.timestamp);
     }
 
     toJSON() {
@@ -1369,8 +1411,7 @@ export class Date {
             return null!;
         }
 
-        const ms = convertInteger(50, ".%03dZ", __millisecondsOf(this.timestamp));
-        return time_format(100, "%FT%T", this.timestamp, true) + ms;
+        return __isoTextOf(this.timestamp);
     }
 
     toLocaleDateString(locale = "", options?: __DateFormat) {
@@ -1402,7 +1443,7 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        return time_format(100, "%a %b %d %Y ", this.timestamp, false) + this.toTimeString();
+        return this.toDateString() + " " + this.toTimeString();
     }
 
     toTimeString() {
@@ -1422,7 +1463,8 @@ export class Date {
             return "Invalid Date" + "";
         }
 
-        return time_format(100, "%a, %d %b %Y %H:%M:%S GMT", this.timestamp, true);
+        return time_format(100, "%a, %d %b ", this.timestamp, true) + __yearText(__utcDateOf(this.timestamp).year, false)
+            + time_format(100, " %H:%M:%S GMT", this.timestamp, true);
     }
 
     valueOf() {

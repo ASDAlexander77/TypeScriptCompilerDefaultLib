@@ -1159,6 +1159,12 @@ type TypedArrayTotal<T> = T extends s64 ? T : T extends u64 ? T : number;
 // stored back (map's result, fill) is a T.
 type TypedArrayRead<T> = T extends f32 ? number : T;
 
+// an element given to a typed array's `from`: a text is the number it says (its address was taken for one, #248)
+function __elementNumber<U>(value: U): U extends string ? number : U {
+    if (typeof value == "string") return Number(value);
+    else return value;
+}
+
 // A window of `count` elements, from `first` on, of an array that other TypedArrays may share, as
 // in JavaScript: subarray() gives a second window onto the same elements, so a write through one is
 // seen through the other. The elements are held through a Shared handle, so under -mm=own each window
@@ -1257,7 +1263,7 @@ class TypedArray<T> {
     public static from<U>(source: U[], map?: (value: U, index: int) => number): TypedArray<T> {
         const result = new TypedArray<T>(source.length);
         for (let i = 0; i < source.length; i++) {
-            result.set(i, map ? <T>map(source[i], i) : <T>source[i]);
+            result.set(i, map ? <T>map(source[i], i) : <T>__elementNumber(source[i]));
         }
 
         return result;
@@ -1862,7 +1868,7 @@ class ConvertingTypedArray<S> {
     public static from<U>(source: U[], map?: (value: U, index: int) => number): ConvertingTypedArray<S> {
         const result = new ConvertingTypedArray<S>(source.length);
         for (let i = 0; i < source.length; i++) {
-            result.set(i, map ? map(source[i], i) : <number>source[i]);
+            result.set(i, map ? map(source[i], i) : <number>__elementNumber(source[i]));
         }
 
         return result;

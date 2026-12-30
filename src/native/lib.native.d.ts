@@ -109,7 +109,6 @@ declare function GC_unregister_disappearing_link(link: Reference<Opaque>): int;
 declare function GC_gcollect(): void;
 
 // datetime
-@nodrops declare function parse_date(dateStr: string): time_t;
 
 // regex
 @nodrops declare function regexp_test(expr: string, flags: string, s: string, position: index, length: index, kind: int): int;

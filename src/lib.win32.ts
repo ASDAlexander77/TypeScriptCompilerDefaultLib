@@ -109,6 +109,13 @@ function __calendarOf(seconds: long): tm {
         <i32>weekday, <i32>(days - __daysBefore(year, 0, 1)), 0];
 }
 
+@nodrops declare function parse_date(text: string): long;
+// Date.parse: outside the range of dates for a text that is none
+@dllname("timeOfText")
+export function timeOfText(text: string): long {
+    return parse_date(text);
+}
+
 @dllname("makegmtime")
 export function makegmtime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64 {
     const days: long = __daysBefore(<long>year + 1900, month, day);
