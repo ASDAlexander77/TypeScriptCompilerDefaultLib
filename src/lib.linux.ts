@@ -71,16 +71,18 @@ type tm = [tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32, tm
 type c_tm = [tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32, tm_year: i32, tm_wday: i32, tm_yday: i32, tm_isdst: i32, tm_gmtoff: index, tm_zone: index];
 
 @nodrops declare function timegm(tv: Reference<c_tm>): long;
+@nodrops declare function parse_date(text: string): long;
+// Date.parse: outside the range of dates for a text that is none
+@dllname("timeOfText")
+export function timeOfText(text: string): long {
+    return parse_date(text);
+}
+
 @dllname("makegmtime")
 export function makegmtime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64 {
     let tm1: c_tm = [seconds, minutes, hour, day, month, year, 0, 0, 0, 0, 0];
+    // (-1 is the last second of 1969: no calendar is an error here)
     const sec = timegm(Ref(tm1));
-    if (sec == -1)
-    {
-        // error
-        return sec;
-    }
-
     return sec * 1000 + milliseconds; // return ms
 }
 
@@ -89,9 +91,10 @@ export function makegmtime(year: i32, month: i32, day: i32, hour: i32, minutes: 
 export function maketime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64 {
     // tm_isdst -1: a local time is in daylight saving time or not as the date says (0 would read
     // a summer date as standard time, an hour off)
-    let tm1: c_tm = [seconds, minutes, hour, day, month, year, 0, 0, -1, 0, 0];
+    let tm1: c_tm = [seconds, minutes, hour, day, month, year, -1, 0, -1, 0, 0];
     const sec = mktime(Ref(tm1));
-    if (sec == -1)
+    // (-1 is the last second of 1969 too: it is an error where the day of the week was not written)
+    if (sec == -1 && tm1.tm_wday == -1)
     {
         // error
         return sec;

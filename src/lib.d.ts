@@ -214,7 +214,7 @@ declare class Date {
 
     setDate(mday: i32): number;
 
-    setFullYear(year: i32): number;
+    setFullYear(year: i32, month?: i32, mday?: i32): number;
 
     setHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32): number;
 
@@ -222,7 +222,7 @@ declare class Date {
 
     setMinutes(minutes: i32, seconds?: i32, ms?: i32): number;
 
-    setMonth(month: i32): number;
+    setMonth(month: i32, mday?: i32): number;
 
     setSeconds(seconds: i32, ms?: i32): number;
 
@@ -230,7 +230,7 @@ declare class Date {
 
     setUTCDate(mday: i32): number;
 
-    setUTCFullYear(year: i32): number;
+    setUTCFullYear(year: i32, month?: i32, mday?: i32): number;
 
     setUTCHours(hours: i32, minutes?: i32, seconds?: i32, ms?: i32): number;
 
@@ -238,7 +238,7 @@ declare class Date {
 
     setUTCMinutes(minutes: i32, seconds?: i32, ms?: i32): number;
 
-    setUTCMonth(month: i32): number;
+    setUTCMonth(month: i32, mday?: i32): number;
 
     setUTCSeconds(seconds: i32, ms?: i32): number;
 
