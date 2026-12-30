@@ -5,6 +5,7 @@
 # A test whose first line starts with "// gc only" is skipped under any other model, and one whose
 # first line starts with "// not own" under -mm=own, and one whose first line starts with "// not rc"
 # under -mm=rc.
+# One whose first line starts with "// windows only" is skipped here, and runs in tests.ps1.
 # One whose first line starts with "// websocket server" talks to scripts/websocket_test_server.py, which
 # this starts; without python3 it is skipped.
 #   TSLANG_TEST_JOBS=4 ./tests.sh    how many tests run at the same time (default: one per hardware
@@ -158,6 +159,11 @@ function not_rc() {
     head -n 1 "$1" | grep -q '^// not rc'
 }
 
+# A test that calls what only Windows provides says so on its first line ("// windows only: ...").
+function windows_only() {
+    head -n 1 "$1" | grep -q '^// windows only'
+}
+
 # A test that needs scripts/websocket_test_server.py says so on its first line ("// websocket server: ...").
 function needs_websocket_server() {
     head -n 1 "$1" | grep -q '^// websocket server'
@@ -193,6 +199,8 @@ function skip_reason() {
         echo "not own"
     elif [ "$MODEL" = "rc" ] && not_rc "$1"; then
         echo "not rc"
+    elif windows_only "$1"; then
+        echo "windows only"
     elif [ -z "$TSLANG_TEST_WEBSOCKET" ] && needs_websocket_server "$1"; then
         echo "no websocket server: needs python3"
     fi
