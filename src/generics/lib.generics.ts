@@ -3394,6 +3394,223 @@ class TextDecoder<T = u8> {
     }
 }
 
+interface WebSocketInit {
+    // the subprotocols the program speaks, the one it likes best first; the server picks one or none
+    protocols?: string[];
+    // more headers for the handshake, as fetch takes them: Authorization, Cookie, ...
+    headers?: [string, string][];
+}
+
+// A message WebSocket.receive gives: text or bytes, as its sender sent it.
+class WebSocketMessage<T = u8> {
+    constructor(public isBinary: boolean, private data: u8[]) {}
+
+    // The message as a string, UTF-8. A string ends at its first 0, so a 0 byte ends the text there.
+    text(): string {
+        const count = this.data.length;
+        const buffer: u8[] = [];
+        buffer.length = count + 1;
+        buffer[count] = 0;
+        if (count > 0) {
+            memcpy(<Opaque>Ref(buffer[0]), <Opaque>Ref(this.data[0]), count);
+        }
+
+        // a copy: buffer goes with this method
+        return <string><Opaque>Ref(buffer[0]) + "";
+    }
+
+    bytes(): Uint8Array {
+        const count = this.data.length;
+        const copy: u8[] = [];
+        copy.length = count;
+        if (count > 0) {
+            memcpy(<Opaque>Ref(copy[0]), <Opaque>Ref(this.data[0]), count);
+        }
+
+        return new Uint8Array(copy);
+    }
+}
+
+// one of the texts of a tslang_ws_* handle (wrappers/websocket.h), as a string of its own
+function __ws_text<T = int>(handle: Opaque, which: T): string {
+    const length = tslang_ws_text_length(handle, which);
+    const buffer: u8[] = [];
+    buffer.length = length + 1;
+    buffer[length] = 0;
+    if (length > 0) {
+        tslang_ws_text_copy_to(handle, which, <Opaque>Ref(buffer[0]), length);
+    }
+
+    return <string><Opaque>Ref(buffer[0]) + "";
+}
+
+// a line of the handshake; one with a line break in it would be two
+function __ws_header<T = int>(name: string, value: string): string {
+    const line = name + ": " + value;
+    if (line.includes("\r") || line.includes("\n")) {
+        throw new TypeError("A header has a line break in it");
+    }
+
+    return line + "\r\n";
+}
+
+// A WebSocket client that blocks, as fetch does: connect returns once the server has agreed, and receive
+// waits for the next message. No events, so not JavaScript's WebSocket; `new WebSocket` is left for one.
+// Close it, or declare it with `using`. For one thread at a time. See docs/websocket.md.
+class WebSocket<T = u8> {
+    // null once the connection is gone
+    private handle: Opaque | null = null;
+    private lost = false;
+    // the subprotocol the server picked, "" for none
+    protocol: string = "";
+    // How the connection ended, 0 and "" while it is open: the code and the reason of the server's close
+    // frame, 1005 for a frame without a code, 1006 for a connection that ended without a frame.
+    closeCode: int = 0;
+    closeReason: string = "";
+
+    // for WebSocket.connect
+    constructor(handle: Opaque) {
+        this.handle = handle;
+        this.protocol = __ws_text(handle, 1);
+    }
+
+    // An Error when there is no connection or the server does not agree to a WebSocket.
+    static connect(url: string, init?: WebSocketInit): WebSocket {
+        const scheme = url.substring(0, 6).toLowerCase();
+        if (!scheme.startsWith("ws://") && scheme != "wss://") {
+            throw new SyntaxError(`'${url}' is not a WebSocket URL: ws:// or wss://`);
+        }
+
+        let headers = "";
+        if (init != undefined) {
+            if (init.headers != undefined) {
+                for (const [name, value] of init.headers) {
+                    headers += __ws_header(name, value);
+                }
+            }
+
+            if (init.protocols != undefined && init.protocols.length > 0) {
+                headers += __ws_header("Sec-WebSocket-Protocol", init.protocols.join(", "));
+            }
+        }
+
+        const handle = tslang_ws_connect(url, headers);
+        const code = tslang_ws_error(handle);
+        if (code != 0) {
+            const status = tslang_ws_status(handle);
+            tslang_ws_free(handle);
+            if (status != 0 && status != 101) {
+                throw new Error(`WebSocket connect failed: the server answered ${status}`);
+            }
+
+            // the platform's own code, as fetch gives it
+            throw new Error(`WebSocket connect failed with error ${code}`);
+        }
+
+        return new WebSocket(handle);
+    }
+
+    get isOpen(): boolean {
+        return this.handle != null;
+    }
+
+    // sends a text message
+    send(text: string): void {
+        this.sendMessage(<Opaque>text, text.length, 0);
+    }
+
+    // sends a binary message
+    sendBytes(bytes: Uint8Array): void {
+        if (bytes.length == 0) {
+            const empty = "";
+            this.sendMessage(<Opaque>empty, 0, 1);
+            return;
+        }
+
+        this.sendMessage(<Opaque>bytes.__elementRef(0), bytes.length, 1);
+    }
+
+    // Waits for the next message. null once the connection is closed, by either side; an Error when it was
+    // lost instead.
+    receive(): WebSocketMessage | null {
+        const handle = this.handle;
+        if (handle == null) {
+            if (this.lost) {
+                throw new Error("The WebSocket connection was lost");
+            }
+
+            return null;
+        }
+
+        const kind = tslang_ws_receive(handle);
+        if (kind < 0) {
+            const code = tslang_ws_error(handle);
+            this.lost = true;
+            this.release(handle);
+            throw new Error(`WebSocket receive failed with error ${code}`);
+        }
+
+        if (kind == 0) {
+            this.release(handle);
+            return null;
+        }
+
+        const count = tslang_ws_text_length(handle, 0);
+        const data: u8[] = [];
+        data.length = count;
+        if (count > 0) {
+            tslang_ws_text_copy_to(handle, 0, <Opaque>Ref(data[0]), count);
+        }
+
+        return new WebSocketMessage(kind == 2, data);
+    }
+
+    // Tells the server, and waits for its answer, 10 seconds at most; messages still on their way are
+    // dropped. `code` is 1000 or 3000 to 4999, `reason` 123 bytes at most. Closing again does nothing.
+    close(code = 1000, reason = ""): void {
+        if (code != 1000 && (code < 3000 || code > 4999)) {
+            throw new RangeError(`The close code must be 1000 or 3000 to 4999, not ${code}`);
+        }
+
+        if (reason.length > 123) {
+            throw new RangeError("The close reason must be 123 bytes at most");
+        }
+
+        const handle = this.handle;
+        if (handle == null) {
+            return;
+        }
+
+        tslang_ws_close(handle, code, reason, reason.length);
+        this.release(handle);
+    }
+
+    [Symbol.dispose]() {
+        this.close();
+    }
+
+    private sendMessage(bytes: Opaque, count: int, binary: int): void {
+        const handle = this.handle;
+        if (handle == null) {
+            throw new Error("The WebSocket is not open");
+        }
+
+        if (tslang_ws_send(handle, bytes, count, binary) != 0) {
+            const code = tslang_ws_error(handle);
+            this.lost = true;
+            this.release(handle);
+            throw new Error(`WebSocket send failed with error ${code}`);
+        }
+    }
+
+    private release(handle: Opaque): void {
+        this.closeCode = tslang_ws_close_code(handle);
+        this.closeReason = __ws_text(handle, 2);
+        this.handle = null;
+        tslang_ws_free(handle);
+    }
+}
+
 // The compiler takes `Promise<T>` as T: an async function returns its value, and `await` gives the
 // value back once the expression has run. So a promise here is the value itself, already settled,
 // and these are the functions over such values. A rejected promise is a thrown exception. There is

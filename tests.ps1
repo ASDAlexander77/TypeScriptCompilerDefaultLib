@@ -5,6 +5,8 @@
 # first line starts with "// not own" under -mm=own, and one whose first line starts with "// not rc"
 # under -mm=rc. One whose first line starts with "// linux only"
 # is skipped here, under every model, and runs in tests.sh.
+# One whose first line starts with "// websocket server" talks to scripts\websocket_test_server.py, which
+# this starts; without Python it is skipped.
 #   .\tests.ps1 -Jobs 4      how many tests run at the same time (default: one per hardware thread, at
 #                            most 12); also $Env:TSLANG_TEST_JOBS. 1 runs them one after another.
 #Requires -Version 7.0
@@ -174,12 +176,42 @@ function Test-LinuxOnly([string]$path) {
     return (Get-Content $path -TotalCount 1) -match '^// linux only'
 }
 
+# A test that needs scripts\websocket_test_server.py says so on its first line ("// websocket server: ...").
+function Test-WebSocketServer([string]$path) {
+    return (Get-Content $path -TotalCount 1) -match '^// websocket server'
+}
+
+# Starts that server and gives its process, or nothing when it did not start (no Python). Where it listens goes
+# to the tests as $Env:TSLANG_TEST_WEBSOCKET.
+function Start-WebSocketServer {
+    $Env:TSLANG_TEST_WEBSOCKET = $null
+    $python = Get-Command python, python3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $python) { return }
+
+    $portFile = Join-Path ([System.IO.Path]::GetTempPath()) ("tslang-websocket-" + [System.Guid]::NewGuid().ToString("N"))
+    $server = Start-Process -FilePath $python.Source -PassThru -NoNewWindow `
+        -ArgumentList "`"$PSScriptRoot\scripts\websocket_test_server.py`"", "`"$portFile`""
+    for ($i = 0; $i -lt 100 -and -not $server.HasExited -and -not (Test-Path $portFile); $i++) {
+        Start-Sleep -Milliseconds 100
+    }
+
+    if (-not (Test-Path $portFile)) {
+        if (-not $server.HasExited) { $server.Kill($true) }
+        return
+    }
+
+    $Env:TSLANG_TEST_WEBSOCKET = "ws://127.0.0.1:$((Get-Content -Raw $portFile).Trim())"
+    Remove-Item $portFile
+    return $server
+}
+
 # Why a test does not run in this run of the script, or nothing when it does.
 function Get-SkipReason([string]$path) {
     if ($Model -and $Model -ne "gc" -and (Test-GcOnly $path)) { return "gc only" }
     if ($Model -eq "own" -and (Test-NotOwn $path)) { return "not own" }
     if ($Model -eq "rc" -and (Test-NotRc $path)) { return "not rc" }
     if (Test-LinuxOnly $path) { return "linux only" }
+    if (-not $Env:TSLANG_TEST_WEBSOCKET -and (Test-WebSocketServer $path)) { return "no websocket server: needs Python" }
 }
 
 function Tests([string]$config, [string]$mode) {
@@ -272,10 +304,17 @@ if ($Env:TSLANG_ARCH -eq "x86") {
     $modes = @("compile")
 }
 
-foreach ($config in $configs) {
-    foreach ($mode in $modes) {
-        $allFailedTests += Tests $config $mode | ForEach-Object { "$config/${mode}: $_" }
+$webSocketServer = Start-WebSocketServer
+try {
+    foreach ($config in $configs) {
+        foreach ($mode in $modes) {
+            $allFailedTests += Tests $config $mode | ForEach-Object { "$config/${mode}: $_" }
+        }
     }
+}
+finally {
+    # the whole tree: `python` may be a launcher that starts the real one
+    if ($webSocketServer -and -not $webSocketServer.HasExited) { $webSocketServer.Kill($true) }
 }
 
 if ($allFailedTests.Count -gt 0) {

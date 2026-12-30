@@ -1,6 +1,7 @@
 #include <cstddef>
 
 #include "tslang_export.h"
+#include "websocket.h"
 
 // The http_* functions lib.ts calls (see http_linux.cpp), for a target with no HTTP client
 // (Android, where libcurl is not part of the platform). Every request fails, as one does in
@@ -52,4 +53,32 @@ extern "C" TSLANG_EXPORT void http_response_body_copy_to(HttpResponse *, char *,
 extern "C" TSLANG_EXPORT void http_response_free(HttpResponse *r)
 {
     delete r;
+}
+
+// The same for the tslang_ws_* functions (see websocket_linux.cpp): WebSocket.connect throws, so the others
+// are never called.
+extern "C" TSLANG_EXPORT WebSocketState *tslang_ws_connect(const char *, const char *)
+{
+    auto *ws = new WebSocketState();
+    ws->error = -1;
+    return ws;
+}
+
+extern "C" TSLANG_EXPORT int tslang_ws_send(WebSocketState *, const void *, int, int)
+{
+    return WS_FAILED;
+}
+
+extern "C" TSLANG_EXPORT int tslang_ws_receive(WebSocketState *)
+{
+    return WS_FAILED;
+}
+
+extern "C" TSLANG_EXPORT void tslang_ws_close(WebSocketState *, int, const char *, int)
+{
+}
+
+extern "C" TSLANG_EXPORT void tslang_ws_free(WebSocketState *ws)
+{
+    delete ws;
 }
