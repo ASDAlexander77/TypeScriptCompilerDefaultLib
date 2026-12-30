@@ -400,6 +400,13 @@ static int test_with(const regex_engine::Program &pattern, const char *s, size_t
     return machine.search(pattern, s, s + length, position) ? static_cast<int>(machine.captures[0].second - (s + position)) : -1;
 }
 
+// what the thread's last search gave back (regexp_free), for its next: each exec makes one and gives it back
+static std::unique_ptr<RegexMatch> &kept_match()
+{
+    thread_local std::unique_ptr<RegexMatch> kept;
+    return kept;
+}
+
 static RegexMatch *exec_with(const regex_engine::Program &pattern, const char *s, size_t position, RegexMatch *cm, size_t length)
 {
     if (position > length)
@@ -411,7 +418,7 @@ static RegexMatch *exec_with(const regex_engine::Program &pattern, const char *s
 
     // the results it makes here are the caller's only when it returns them
     if (cm == nullptr)
-        cm = new RegexMatch();
+        cm = kept_match() ? kept_match().release() : new RegexMatch();
     cm->begin = s + position;
     cm->captures = machine.captures;
     return cm;
@@ -548,11 +555,14 @@ extern "C" TSLANG_EXPORT char *regexp_program_replace(const regex_engine::Progra
 
 extern "C" TSLANG_EXPORT void regexp_free(RegexMatch *cm)
 {
-    if (cm != nullptr)
-    {
+    if (cm == nullptr)
+        return;
+
+    auto &kept = kept_match();
+    if (kept)
         delete cm;
-        cm = nullptr;
-    }
+    else
+        kept.reset(cm);
 }
 
 extern "C" TSLANG_EXPORT void regexp_free_string(char *c)

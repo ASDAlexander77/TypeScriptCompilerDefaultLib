@@ -271,11 +271,13 @@ declare class Date {
 @owned
 declare class MatchIndicesResults
 {
-    private match: Opaque;
+    private from: index;
 
-    private lastIndex: index;
+    private to: index;
 
-    constructor(match: Opaque, lastIndex?: index);
+    private groupsAt: int[];
+
+    constructor(from: index, to: index, groupsAt: int[]);
 
     [index: number]: [index, index];
 
@@ -288,7 +290,11 @@ declare class MatchIndicesResults
 @owned
 declare class MatchResults
 {
-    private match: Opaque;
+    private from: index;
+
+    private to: index;
+
+    private groupsAt: int[];
 
     private hasIndices: boolean;
 
@@ -313,6 +319,8 @@ declare class MatchResults
     get start(): index;
 
     get indices(): MatchIndicesResults/* | undefined*/;    
+
+    toJSON(): (string | undefined)[];
 
     get groups(): { [key: string]: string | undefined } | undefined;
 
@@ -343,6 +351,8 @@ declare class RegExpMatchArray
 
     toString(): string;
 
+    toJSON(): (string | undefined)[];
+
     get groups(): { [key: string]: string | undefined } | undefined;
 }
 
@@ -362,8 +372,6 @@ declare class RegExp {
     unicodeSets: boolean;
 
     lastIndex: index;
-
-    private match: Opaque | null;
 
     private program: Opaque | null;
 
