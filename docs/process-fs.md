@@ -1,7 +1,8 @@
-# process / fs
+# process / fs / child_process
 
-The command line, the environment, the working directory and the file system, synchronously. Both
-are namespaces in `src/generics/lib.generics.ts` over the C++ wrapper `src/wrappers/os.cpp`.
+The command line, the environment, the working directory, the file system and other programs, synchronously.
+They are namespaces in `src/generics/lib.generics.ts` over the C++ wrappers `src/wrappers/os.cpp` and
+`src/wrappers/process.cpp`.
 
 ## process
 
@@ -87,8 +88,74 @@ try {
 ```
 
 The code is one of `ENOENT`, `EEXIST`, `EACCES`, `EPERM`, `ENOTDIR`, `EISDIR`, `ENOTEMPTY`, `EBUSY`,
-`EINVAL`, `ENAMETOOLONG`, `EXDEV`, `EFBIG`, `ENOSPC`, `EROFS`, `EMFILE`, or `EIO` for any other; what
+`EINVAL`, `ENAMETOOLONG`, `EXDEV`, `EFBIG`, `ENOSPC`, `EROFS`, `EMFILE`, `E2BIG`, `ENOEXEC`, `ENOSYS`, `ENOMEM`,
+`EAGAIN`, `ECHILD`, or `EIO` for any other; what
 it means is the C runtime's wording, so its letter case differs between platforms.
+
+## child_process
+
+`spawnSync` runs a program, waits for its end, and gives its status and output:
+
+```ts
+interface SpawnSyncOptions {
+    cwd?: string;             // the directory it runs in
+    env?: [string, string][]; // all of its environment, as process.env() gives it
+    input?: string;           // text for its stdin; bytes are the last argument
+    timeout?: number;         // milliseconds
+    stdio?: string;           // "pipe", or "inherit": it has this program's stdin, stdout and stderr
+}
+
+namespace child_process {
+    function spawnSync(command: string, args?: string[], options?: SpawnSyncOptions, input?: Uint8Array): SpawnSyncResult;
+}
+
+class SpawnSyncResult {
+    status: int;       // what it ended with; -1 when it was killed
+    signal: string;    // then the signal, "SIGSEGV"; "" on Windows
+    timedOut: boolean;
+    stdout(): string;
+    stderr(): string;
+    stdoutBytes(): Uint8Array;
+    stderrBytes(): Uint8Array;
+}
+```
+
+```ts
+const r = child_process.spawnSync("git", ["log", "-1"], { timeout: 5000 });
+if (r.status != 0) {
+    console.error(r.stderr());
+}
+console.log(r.stdout());
+
+// bytes in, bytes out
+const zipped = child_process.spawnSync("gzip", ["-c"], undefined, fs.readFileSync("a.txt"));
+fs.writeFileSync("a.gz", zipped.stdoutBytes());
+
+// one variable more
+const env = process.env();
+const more: [string, string] = ["LANG", "C"];
+env.push(more);
+const options: SpawnSyncOptions = { env: env };
+child_process.spawnSync("make", [], options);
+```
+
+- There is no shell: the program gets each argument as it is, with its spaces and quotes, and `*` or `|` mean nothing.
+  For those run `sh -c` or `cmd /c`, and never with text from outside in the command.
+- What keeps the program from starting is an `Error`, `ENOENT: no such file or directory, spawn 'x'`. A status that is not
+  0 is none: look at `status`.
+- With `timeout` the program is killed once the time is up: `timedOut` is true, `status` is -1, and the output so far is
+  there. What the program itself started may go on.
+- Without one the call ends when the program has ended and its stdout and stderr are closed, as in Node. A program it
+  leaves running with them, `sh -c "server &"`, keeps the call waiting.
+- A name without a `/` is looked up in the `PATH` of `env`, or this program's when `env` has none. A path is relative to
+  `cwd`. On Windows `.com` and `.exe` may be left out, and the current directory is not searched.
+- On Windows a `.cmd` or `.bat` file, as `npm` is, is refused: `cmd` runs it and reads its arguments by rules of its own, so
+  an argument could run another command. `spawnSync("cmd", ["/c", "npm", "ci"])` runs it.
+- `SYSTEMROOT` is added to `env` on Windows when it is not there, as Node does: many programs do not start without it.
+- Without input the program's stdin is empty; with `stdio: "inherit"` it is this program's. `inherit` captures nothing.
+  Under the JIT on Windows text from `print()` may come after the program's, as with `exit`.
+- Several threads may run programs at once. Output of 2 GB or more is an `EFBIG` error. WebAssembly has no other programs:
+  `ENOSYS`.
 
 ## Example
 

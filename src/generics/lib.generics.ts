@@ -3210,6 +3210,193 @@ namespace fs {
     }
 }
 
+interface SpawnSyncOptions {
+    // the directory the program runs in; without it this program's
+    cwd?: string;
+    // All of the program's environment, [name, value] as process.env() gives it; without it this program's. Of a name
+    // given twice the last counts.
+    env?: [string, string][];
+    // text for its stdin; bytes are spawnSync's last argument
+    input?: string;
+    // how long it may take, in milliseconds; then it is killed
+    timeout?: number;
+    // "inherit": it has this program's stdin, stdout and stderr, and nothing is captured. "pipe" is the default.
+    stdio?: string;
+}
+
+// one of the outputs of a tslang_child_* handle: 0 stdout, 1 stderr
+function __child_bytes<T = int>(child: Opaque, which: T): u8[] {
+    const length = tslang_child_length(child, which);
+    const bytes: u8[] = [];
+    bytes.length = length;
+    if (length > 0) {
+        tslang_child_copy_to(child, which, <Opaque>Ref(bytes[0]), length);
+    }
+
+    return bytes;
+}
+
+// one of the texts of a tslang_child_* handle, as a string of its own
+function __child_text<T = int>(child: Opaque, which: T): string {
+    const length = tslang_child_length(child, which);
+    const buffer: u8[] = [];
+    buffer.length = length + 1;
+    buffer[length] = 0;
+    if (length > 0) {
+        tslang_child_copy_to(child, which, <Opaque>Ref(buffer[0]), length);
+    }
+
+    return <string><Opaque>Ref(buffer[0]) + "";
+}
+
+// What child_process.spawnSync gives.
+class SpawnSyncResult<T = u8> {
+    // `status` is what the program ended with, or -1 when it was killed: `signal` is then the signal's name ("" on
+    // Windows), and `timedOut` tells whether that was for its time.
+    constructor(public status: int, public signal: string, public timedOut: boolean, private out: u8[], private err: u8[]) {}
+
+    // The output as a string, UTF-8. A string ends at its first 0, so a 0 byte ends the text there: stdoutBytes() for
+    // output that is not text.
+    stdout(): string {
+        const count = this.out.length;
+        const buffer: u8[] = [];
+        buffer.length = count + 1;
+        buffer[count] = 0;
+        if (count > 0) {
+            memcpy(<Opaque>Ref(buffer[0]), <Opaque>Ref(this.out[0]), count);
+        }
+
+        // a copy: buffer goes with this method
+        return <string><Opaque>Ref(buffer[0]) + "";
+    }
+
+    stderr(): string {
+        const count = this.err.length;
+        const buffer: u8[] = [];
+        buffer.length = count + 1;
+        buffer[count] = 0;
+        if (count > 0) {
+            memcpy(<Opaque>Ref(buffer[0]), <Opaque>Ref(this.err[0]), count);
+        }
+
+        return <string><Opaque>Ref(buffer[0]) + "";
+    }
+
+    // a copy of the output's bytes
+    stdoutBytes(): Uint8Array {
+        const count = this.out.length;
+        const copy: u8[] = [];
+        copy.length = count;
+        if (count > 0) {
+            memcpy(<Opaque>Ref(copy[0]), <Opaque>Ref(this.out[0]), count);
+        }
+
+        return new Uint8Array(copy);
+    }
+
+    stderrBytes(): Uint8Array {
+        const count = this.err.length;
+        const copy: u8[] = [];
+        copy.length = count;
+        if (count > 0) {
+            memcpy(<Opaque>Ref(copy[0]), <Opaque>Ref(this.err[0]), count);
+        }
+
+        return new Uint8Array(copy);
+    }
+}
+
+// Other programs, by Node's name. See docs/process-fs.md.
+namespace child_process {
+    // Runs the program and waits for its end. No shell: it gets each argument as it is. An Error when it does not start,
+    // and none for a status that is not 0. `input` is what its stdin gives it when that is not text (not one of the
+    // options for the reason fetch's bytes are not, TypeScriptCompiler#2812).
+    function spawnSync<T = u8>(command: string, args: string[] = [], options?: SpawnSyncOptions, input?: Uint8Array): SpawnSyncResult {
+        let timeout = 0;
+        let inherit = 0;
+        let text = "";
+        let hasText = false;
+        // everything is checked before there is a handle to free
+        if (options != undefined) {
+            if (options.input != undefined) {
+                if (input != undefined) {
+                    throw new TypeError("The program has two inputs: the options' and the bytes");
+                }
+
+                text = options.input;
+                hasText = true;
+            }
+
+            if (options.timeout != undefined) {
+                // !(>=), as NaN is neither
+                if (!(options.timeout >= 1)) {
+                    throw new RangeError("The timeout must be 1 millisecond or more");
+                }
+
+                timeout = __native_int(options.timeout);
+            }
+
+            if (options.stdio != undefined) {
+                if (options.stdio == "inherit") {
+                    inherit = 1;
+                } else if (options.stdio != "pipe") {
+                    throw new TypeError(`stdio is "pipe" or "inherit", not "${options.stdio}"`);
+                }
+            }
+
+            if (options.env != undefined) {
+                for (const [name, value] of options.env) {
+                    if (name.length == 0 || name.includes("=")) {
+                        throw new TypeError(`"${name}" is not the name of a variable`);
+                    }
+                }
+            }
+        }
+
+        const child = tslang_child_new(command);
+        for (const arg of args) {
+            tslang_child_add(child, 0, arg);
+        }
+
+        if (options != undefined) {
+            if (options.cwd != undefined) {
+                tslang_child_add(child, 2, options.cwd);
+            }
+
+            if (options.env != undefined) {
+                tslang_child_add(child, 3, "");
+                for (const [name, value] of options.env) {
+                    tslang_child_add(child, 1, name + "=" + value);
+                }
+            }
+        }
+
+        // an empty input is one too: under "inherit" the program then does not read this one's stdin
+        let started = 0;
+        if (input != undefined && input.length > 0) {
+            started = tslang_child_run(child, <Opaque>input.__elementRef(0), input.length, timeout, inherit);
+        } else if (hasText || input != undefined) {
+            started = tslang_child_run(child, <Opaque>text, text.length, timeout, inherit);
+        } else {
+            started = tslang_child_run(child, <Opaque>text, -1, timeout, inherit);
+        }
+
+        if (started != 0) {
+            const message = __child_text(child, 3);
+            tslang_child_free(child);
+            throw new Error(message);
+        }
+
+        const status = tslang_child_status(child);
+        const timedOut = tslang_child_timed_out(child) != 0;
+        const signal = __child_text(child, 2);
+        const out = __child_bytes(child, 0);
+        const err = __child_bytes(child, 1);
+        tslang_child_free(child);
+        return new SpawnSyncResult(status, signal, timedOut, out, err);
+    }
+}
+
 // Strings are UTF-8 already, so encoding is a copy of their bytes. UTF-8 only, as in JavaScript.
 // Generic, as every class here is: a plain one would be built into the library and into every
 // program, and a debug link then finds it twice. `new TextEncoder()` takes the default.

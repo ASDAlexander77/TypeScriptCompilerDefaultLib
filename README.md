@@ -426,6 +426,9 @@ Generics (`src/generics/lib.generics.ts`):
   }
   fs.writeTextFileSync(name + ".upper", fs.readTextFileSync(name).toUpperCase());
   ```
+- `child_process.spawnSync(command, args, { cwd, env, input, timeout, stdio }, bytes)`, as Node's: runs a program without a
+  shell and waits for it. The result has `status`, `signal`, `timedOut`, `stdout()`, `stderr()`, `stdoutBytes()` and
+  `stderrBytes()`; a program that does not start is an `Error`. See [docs/process-fs.md](docs/process-fs.md).
 
 Errors (`src/core/core.d.ts`):
 
