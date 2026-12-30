@@ -84,6 +84,8 @@ class Connection:
         code = struct.unpack(">H", payload[:2])[0] if len(payload) >= 2 else 1005
         last_close = f"{code} {payload[2:].decode()}"
         self.sock.sendall(frame(CLOSE, payload))
+        # the server ends the connection first (7.1.1)
+        self.sock.shutdown(socket.SHUT_WR)
         # nothing may follow a close frame (RFC 6455, 5.5.1)
         self.read_frame()
         last_close = "a frame after the close frame"
@@ -98,6 +100,10 @@ class Connection:
 
         if path == "/refuse":
             self.sock.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            return
+
+        if path == "/no-answer":
+            self.exactly(1)
             return
 
         key = headers["sec-websocket-key"]
@@ -135,8 +141,28 @@ class Connection:
             send(frame(TEXT, headers.get("x-test", "no header").encode()))
         elif path.startswith("/path"):
             send(frame(TEXT, path.encode()))
-        elif path == "/last-close":
+        elif path.startswith("/last-close"):
+            # "?1009": once that code is in, from a client that did not wait for the server's close frame
+            give_up = time.monotonic() + 20
+            while not last_close.startswith(path.partition("?")[2]) and time.monotonic() < give_up:
+                time.sleep(0.02)
             send(frame(TEXT, last_close.encode()))
+        elif path == "/slow":
+            # a message in two frames, the second in pieces: in its header, in its payload
+            second = frame(0, b"y" * 200)
+            for piece in (frame(TEXT, b"x", fin=False), second[:3], second[3:100], second[100:]):
+                send(piece)
+                time.sleep(0.5)
+        elif path == "/big":
+            send(frame(TEXT, b"x" * 1000))
+            send(frame(TEXT, b"x" * 1001))
+        elif path == "/big-fragments":
+            for i in range(3):
+                send(frame(BINARY if i == 0 else 0, b"x" * 400, fin=i == 2))
+        elif path == "/count":
+            for i in range(5):
+                send(frame(TEXT, str(i).encode()))
+            send(close_frame(1000))
         elif path.startswith("/idle"):
             time.sleep(float(path.partition("?")[2] or "1"))
             send(frame(TEXT, b"at last"))

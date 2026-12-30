@@ -17,6 +17,10 @@ struct WebSocketState
     int status = 0;
     // 1006, the connection was lost, until a close frame says otherwise
     int closeCode = 1006;
+    // a WebSocketFailure: what `error` cannot say the same way on every platform
+    int failure = 0;
+    // a longer message is not taken; a length is an int in lib.generics.ts
+    size_t maxMessage = 0;
     std::string texts[3];
 };
 
@@ -34,12 +38,28 @@ enum WebSocketReceived
     WS_FAILED = -1,
     WS_CLOSED = 0,
     WS_TEXT = 1,
-    WS_BINARY = 2
+    WS_BINARY = 2,
+    // the time is up, and the connection as it was
+    WS_NOT_YET = 3
+};
+
+enum WebSocketFailure
+{
+    WS_OTHER = 0,
+    // connect ran out of time
+    WS_TIMED_OUT = 1,
+    // a message longer than maxMessage
+    WS_TOO_BIG = 2
 };
 
 extern "C" TSLANG_EXPORT int tslang_ws_error(WebSocketState *ws)
 {
     return ws->error;
+}
+
+extern "C" TSLANG_EXPORT int tslang_ws_failure(WebSocketState *ws)
+{
+    return ws->failure;
 }
 
 extern "C" TSLANG_EXPORT int tslang_ws_status(WebSocketState *ws)

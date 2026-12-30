@@ -404,8 +404,8 @@ Generics (`src/generics/lib.generics.ts`):
   const text = new TextDecoder().decode(Stdio.readAll());
   Stdio.write(new TextEncoder().encode(text.toUpperCase()));
   ```
-- `WebSocket`: a client that blocks, `WebSocket.connect(url)`, `send`, `sendBytes`, `receive`, `close`. Windows and
-  Linux; no events. See [docs/websocket.md](docs/websocket.md).
+- `WebSocket`: a client that blocks, `WebSocket.connect(url)`, `send`, `sendBytes`, `receive`, `close`, and
+  `for (const message of ws)`. Windows and Linux; no events. See [docs/websocket.md](docs/websocket.md).
 - `process`, as Node's, with functions where Node has properties: `argv()`, `getEnv(name)` (or
   `undefined`), `setEnv`, `unsetEnv`, `env()` (`[name, value]` pairs), `cwd()`, `chdir`, `pid()`, `platform()`,
   `exit(code)`. See [docs/process-fs.md](docs/process-fs.md).

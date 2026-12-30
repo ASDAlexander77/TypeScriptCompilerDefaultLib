@@ -2,7 +2,6 @@
 #include <strings.h>
 
 #include <chrono>
-#include <climits>
 #include <cstdint>
 #include <cstring>
 #include <random>
@@ -36,7 +35,15 @@ struct WebSocketClient : WebSocketState
     // what has arrived and is not read yet: input[used..]
     std::string input;
     size_t used = 0;
-    // when reading gives up; never, unless `limited`
+    // what tslang_ws_receive has of a message, for the call after one that ran out of time: its opcode, once its
+    // first frame has begun, and the frame that is being read
+    uint8_t kind = OP_CONTINUATION;
+    bool inFrame = false;
+    bool lastFrame = false;
+    uint8_t opcode = OP_CONTINUATION;
+    uint64_t frameLeft = 0;
+    std::string controlPayload;
+    // when reading and writing give up; never, unless `limited`
     bool limited = false;
     // the close frame is sent: once only, and nothing after it
     bool closing = false;
@@ -54,22 +61,36 @@ struct WebSocketClient : WebSocketState
     int fail(int code)
     {
         error = code;
+        if (code == CURLE_OPERATION_TIMEDOUT)
+            failure = WS_TIMED_OUT;
         disconnect();
         return WS_FAILED;
     }
 
-    void limit(int seconds)
+    void limit(int milliseconds)
     {
         limited = true;
-        deadline = Clock::now() + std::chrono::seconds(seconds);
+        deadline = Clock::now() + std::chrono::milliseconds(milliseconds);
     }
 
-    // A second at a time: TLS may wait for the other direction than the one asked for, and a deadline passes
-    // with nothing on the socket.
+    bool timeIsUp() const
+    {
+        return limited && Clock::now() >= deadline;
+    }
+
+    // Until the deadline, but a second at most: TLS may wait for the other direction than the one asked for.
     void wait(short events)
     {
+        int milliseconds = 1000;
+        if (limited)
+        {
+            // rounded up, or the last millisecond would be spent asking again and again
+            auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count() + 1;
+            milliseconds = left < 0 ? 0 : left < 1000 ? static_cast<int>(left) : 1000;
+        }
+
         pollfd descriptor{socket, events, 0};
-        poll(&descriptor, 1, 1000);
+        poll(&descriptor, 1, milliseconds);
     }
 
     // CURLE_OK once all is sent
@@ -81,7 +102,7 @@ struct WebSocketClient : WebSocketState
             CURLcode result = lib->easy_send(curl, data, count, &sent);
             if (result == CURLE_AGAIN)
             {
-                if (limited && Clock::now() >= deadline)
+                if (timeIsUp())
                     return CURLE_OPERATION_TIMEDOUT;
                 wait(POLLOUT);
                 continue;
@@ -109,14 +130,13 @@ struct WebSocketClient : WebSocketState
         char buffer[16 * 1024];
         while (true)
         {
-            // also when the server keeps sending
-            if (limited && Clock::now() >= deadline)
-                return CURLE_OPERATION_TIMEDOUT;
-
             size_t count = 0;
             CURLcode result = lib->easy_recv(curl, buffer, sizeof(buffer), &count);
             if (result == CURLE_AGAIN)
             {
+                // after asking: what is there already is given even when there is no time to wait
+                if (timeIsUp())
+                    return CURLE_OPERATION_TIMEDOUT;
                 wait(POLLIN);
                 continue;
             }
@@ -189,11 +209,17 @@ struct WebSocketClient : WebSocketState
         return sendFrame(OP_CLOSE, payload.data(), payload.size());
     }
 
-    // the server broke the protocol: says so, and the connection is gone
+    // The server sent what is not taken: tells it so, and the connection is gone. Not at once: closed with input
+    // unread, the connection is reset, maybe before the server has read why.
     int violation(int code)
     {
         if (!closing)
+        {
+            limit(2 * 1000);
             sendClose(code, "", 0);
+            while (!timeIsUp() && read() == CURLE_OK)
+                used = input.size();
+        }
         return fail(CURLE_WEIRD_SERVER_REPLY);
     }
 
@@ -367,10 +393,13 @@ static CURLcode handshake(WebSocketClient *ws, const std::string &host, const st
     return CURLE_OK;
 }
 
-// `url` is ws: or wss: (lib.generics.ts has checked); `headers` are whole lines, each with its CRLF
-extern "C" TSLANG_EXPORT WebSocketState *tslang_ws_connect(const char *url, const char *headers)
+// `url` is ws: or wss: (lib.generics.ts has checked); `headers` are whole lines, each with its CRLF.
+// `timeout` is for all of it, in milliseconds; 0 is none, and libcurl's own timeouts are left.
+extern "C" TSLANG_EXPORT WebSocketState *tslang_ws_connect(const char *url, const char *headers, int timeout,
+                                                           int maxMessage)
 {
     auto *ws = new WebSocketClient();
+    ws->maxMessage = static_cast<size_t>(maxMessage);
     ws->lib = loadCurl();
     ws->curl = ws->lib != nullptr ? ws->lib->easy_init() : nullptr;
     if (ws->curl == nullptr)
@@ -409,12 +438,20 @@ extern "C" TSLANG_EXPORT WebSocketState *tslang_ws_connect(const char *url, cons
     lib->easy_setopt(ws->curl, CURLOPT_HTTPPROXYTUNNEL, 1L);
     // or TLS agrees on HTTP/2, where this handshake does not exist
     lib->easy_setopt(ws->curl, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
+    if (timeout > 0)
+    {
+        ws->limit(timeout);
+        lib->easy_setopt(ws->curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout));
+        lib->easy_setopt(ws->curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeout));
+    }
+
     CURLcode result = lib->easy_perform(ws->curl);
     if (result == CURLE_OK)
         result = lib->easy_getinfo(ws->curl, CURLINFO_ACTIVESOCKET, &ws->socket);
     if (result == CURLE_OK)
     {
-        ws->limit(30);
+        if (timeout <= 0)
+            ws->limit(30 * 1000);
         result = handshake(ws, host, path, headers);
         ws->limited = false;
     }
@@ -433,111 +470,155 @@ extern "C" TSLANG_EXPORT int tslang_ws_send(WebSocketState *state, const void *b
     return result == CURLE_OK ? 0 : ws->fail(result);
 }
 
-// a WebSocketReceived; the message is then texts[WS_MESSAGE]
-extern "C" TSLANG_EXPORT int tslang_ws_receive(WebSocketState *state)
+// The beginning of a frame, into ws->inFrame and what follows it: CURLE_OK, or why there is none. Nothing is
+// taken from the input before all of it is there. A frame that breaks the protocol gives CURLE_WEIRD_SERVER_REPLY.
+static CURLcode readHeader(WebSocketClient *ws)
 {
-    auto *ws = static_cast<WebSocketClient *>(state);
-    std::string &message = ws->texts[WS_MESSAGE];
-    message.clear();
+    CURLcode result = ws->need(2);
+    if (result != CURLE_OK)
+        return result;
 
-    // the message's opcode, once its first frame is here
-    uint8_t kind = OP_CONTINUATION;
+    auto first = static_cast<uint8_t>(ws->input[ws->used]);
+    auto second = static_cast<uint8_t>(ws->input[ws->used + 1]);
+    bool last = (first & 0x80) != 0;
+    uint8_t opcode = first & 0x0F;
+    bool control = opcode >= OP_CLOSE;
+    uint64_t length = second & 0x7F;
+
+    // no extension was agreed on, a server does not mask, and a control frame is short and whole
+    if ((first & 0x70) != 0 || (second & 0x80) != 0 || (control && (!last || length > 125)) || opcode > OP_PONG ||
+        (opcode > OP_BINARY && !control) || (!control && (opcode == OP_CONTINUATION) != (ws->kind != OP_CONTINUATION)))
+        return CURLE_WEIRD_SERVER_REPLY;
+
+    size_t more = length == 126 ? 2 : length == 127 ? 8 : 0;
+    if (more > 0)
+    {
+        result = ws->need(2 + more);
+        if (result != CURLE_OK)
+            return result;
+        length = 0;
+        for (size_t i = 0; i < more; i++)
+            length = length << 8 | static_cast<uint8_t>(ws->input[ws->used + 2 + i]);
+    }
+
+    ws->used += 2 + more;
+    ws->inFrame = true;
+    ws->lastFrame = last;
+    ws->opcode = opcode;
+    ws->frameLeft = length;
+    ws->controlPayload.clear();
+    if (!control && opcode != OP_CONTINUATION)
+    {
+        ws->kind = opcode;
+        ws->texts[WS_MESSAGE].clear();
+    }
+
+    return CURLE_OK;
+}
+
+// A WebSocketReceived, until the deadline of ws->limit when there is one.
+static int receive(WebSocketClient *ws)
+{
+    std::string &message = ws->texts[WS_MESSAGE];
     while (true)
     {
-        CURLcode result = ws->need(2);
-        if (result != CURLE_OK)
-            return ws->fail(result);
-
-        auto first = static_cast<uint8_t>(ws->input[ws->used]);
-        auto second = static_cast<uint8_t>(ws->input[ws->used + 1]);
-        ws->used += 2;
-        bool last = (first & 0x80) != 0;
-        uint8_t opcode = first & 0x0F;
-        bool control = opcode >= OP_CLOSE;
-        uint64_t length = second & 0x7F;
-
-        // no extension was agreed on, a server does not mask, and a control frame is short and whole
-        if ((first & 0x70) != 0 || (second & 0x80) != 0 || (control && (!last || length > 125)) || opcode > OP_PONG ||
-            (opcode > OP_BINARY && !control) || (!control && (opcode == OP_CONTINUATION) != (kind != OP_CONTINUATION)))
-            return ws->violation(1002);
-
-        if (length >= 126)
+        if (!ws->inFrame)
         {
-            size_t bytes = length == 126 ? 2 : 8;
-            result = ws->need(bytes);
+            CURLcode result = readHeader(ws);
+            if (result == CURLE_OPERATION_TIMEDOUT)
+                return WS_NOT_YET;
+            if (result == CURLE_WEIRD_SERVER_REPLY)
+                return ws->violation(1002);
             if (result != CURLE_OK)
                 return ws->fail(result);
-            length = 0;
-            for (size_t i = 0; i < bytes; i++)
-                length = length << 8 | static_cast<uint8_t>(ws->input[ws->used + i]);
-            ws->used += bytes;
         }
 
-        // a length is an int in lib.generics.ts
-        if (length > INT_MAX || message.size() + length > INT_MAX)
+        bool control = ws->opcode >= OP_CLOSE;
+        // before any of it is taken: the frame says how long it is
+        if (!control && ws->frameLeft > ws->maxMessage - message.size())
+        {
+            ws->failure = WS_TOO_BIG;
             return ws->violation(1009);
+        }
 
         // as it arrives: the length is only what the server says
-        std::string controlPayload;
-        std::string &payload = control ? controlPayload : message;
-        while (length > 0)
+        std::string &payload = control ? ws->controlPayload : message;
+        while (ws->frameLeft > 0)
         {
-            result = ws->need(1);
+            CURLcode result = ws->need(1);
+            if (result == CURLE_OPERATION_TIMEDOUT)
+                return WS_NOT_YET;
             if (result != CURLE_OK)
                 return ws->fail(result);
             size_t here = ws->input.size() - ws->used;
-            if (here > length)
-                here = static_cast<size_t>(length);
+            if (here > ws->frameLeft)
+                here = static_cast<size_t>(ws->frameLeft);
             payload.append(ws->input, ws->used, here);
             ws->used += here;
-            length -= here;
+            ws->frameLeft -= here;
         }
 
-        if (opcode == OP_PING)
+        ws->inFrame = false;
+        if (ws->opcode == OP_PING && !ws->closing)
         {
-            if (ws->closing)
-                continue;
-            result = ws->sendFrame(OP_PONG, payload.data(), payload.size());
+            // whole or not at all: the time that is left is for waiting, not for this
+            bool limited = ws->limited;
+            ws->limited = false;
+            CURLcode result = ws->sendFrame(OP_PONG, payload.data(), payload.size());
+            ws->limited = limited;
             if (result != CURLE_OK)
                 return ws->fail(result);
         }
-        else if (opcode == OP_CLOSE)
+        else if (ws->opcode == OP_CLOSE)
         {
             ws->readClose(payload);
             // answers with the same code, but does not wait long for a server that no longer reads
             if (!ws->closing)
             {
-                ws->limit(10);
+                ws->limit(10 * 1000);
                 ws->sendClose(ws->closeCode, "", 0);
             }
             ws->disconnect();
             return WS_CLOSED;
         }
-        else if (!control)
+        else if (!control && ws->lastFrame)
         {
-            if (opcode != OP_CONTINUATION)
-                kind = opcode;
-            if (last)
-            {
-                if (kind == OP_TEXT && !isUtf8(message))
-                    return ws->violation(1007);
-                return kind == OP_TEXT ? WS_TEXT : WS_BINARY;
-            }
+            uint8_t kind = ws->kind;
+            ws->kind = OP_CONTINUATION;
+            if (kind == OP_TEXT && !isUtf8(message))
+                return ws->violation(1007);
+            return kind == OP_TEXT ? WS_TEXT : WS_BINARY;
         }
+
+        // also when frames keep coming that end no message
+        if (ws->timeIsUp() && ws->used == ws->input.size())
+            return WS_NOT_YET;
     }
 }
 
-// Sends the close frame and waits for the server's, dropping the messages before it: 10 seconds at most, as
-// WinHTTP. The connection is gone afterwards, whatever the server did.
+// A WebSocketReceived; the message is then texts[WS_MESSAGE]. `timeout` is in milliseconds, -1 for none; what
+// has come of a message when it is up is kept for the next call.
+extern "C" TSLANG_EXPORT int tslang_ws_receive(WebSocketState *state, int timeout)
+{
+    auto *ws = static_cast<WebSocketClient *>(state);
+    if (timeout >= 0)
+        ws->limit(timeout);
+    int received = receive(ws);
+    ws->limited = false;
+    return received;
+}
+
+// Sends the close frame and waits for the server's, dropping the messages before it: 10 seconds at most. The
+// connection is gone afterwards, whatever the server did.
 extern "C" TSLANG_EXPORT void tslang_ws_close(WebSocketState *state, int code, const char *reason, int reasonLength)
 {
     auto *ws = static_cast<WebSocketClient *>(state);
-    ws->limit(10);
+    ws->limit(10 * 1000);
     if (ws->sendClose(code, reason, static_cast<size_t>(reasonLength)) == CURLE_OK)
     {
-        while (tslang_ws_receive(ws) > WS_CLOSED)
-        {
-        }
+        int received = WS_TEXT;
+        while ((received == WS_TEXT || received == WS_BINARY) && !ws->timeIsUp())
+            received = receive(ws);
     }
 
     ws->disconnect();

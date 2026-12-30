@@ -196,11 +196,127 @@ function disposed() {
     last.close();
 }
 
+function timeouts() {
+    const ws = WebSocket.connect(url("/idle?4"), { timeout: 20000 });
+    let start = Date.now();
+    assert(ws.receive(200) == null, "nothing yet");
+    const waited = Date.now() - start;
+    assert(waited >= 150 && waited < 3500, "waited as long as asked");
+    assert(ws.isOpen, "timed out, not closed");
+    assert(ws.closeCode == 0, "no close code");
+    assert(ws.receive(0) == null, "does not wait");
+    // sending is not held up by the receive that timed out
+    ws.send("meanwhile");
+    assert(text(ws) == "at last", "the message after the timeouts");
+    const echoed = ws.receive(20000);
+    assert(echoed != null && echoed.text() == "meanwhile", "in time");
+    assert(ws.receive(50) == null && ws.isOpen, "nothing more");
+    // with a receive that timed out behind it
+    ws.close();
+    assert(ws.closeCode == 1000, "closed");
+
+    // what has come of a message is kept from one timeout to the next
+    const slow = WebSocket.connect(url("/slow"));
+    let tries = 0;
+    let whole = "";
+    while (whole == "") {
+        const message = slow.receive(100);
+        assert(slow.isOpen, "still open");
+        if (message != null) whole = message.text();
+        tries++;
+    }
+    assert(tries > 1, "timed out inside the message");
+    assert(whole == "x" + "y".repeat(200), "the whole message");
+    slow.close();
+
+    start = Date.now();
+    let failure = "";
+    try {
+        WebSocket.connect(url("/no-answer"), { timeout: 300 });
+    } catch (e: Error) {
+        failure = e.message;
+    }
+    assert(failure.includes("timed out"), "connect timed out");
+    assert(Date.now() - start < 5000, "connect gave up in time");
+
+    const closed = WebSocket.connect(url("/server-close"));
+    assert(text(closed) == "bye", "bye");
+    assert(closed.receive(20000) == null, "closed");
+    assert(!closed.isOpen, "closed, not timed out");
+}
+
+function sizeLimit() {
+    const ws = WebSocket.connect(url("/big"), { maxMessageSize: 1000 });
+    assert(text(ws).length == 1000, "as long as allowed");
+    let failure = "";
+    try {
+        ws.receive();
+    } catch (e: Error) {
+        failure = e.message;
+    }
+    assert(failure.includes("maxMessageSize"), "too long");
+    assert(!ws.isOpen, "the connection is gone");
+
+    const last = WebSocket.connect(url("/last-close?1009"));
+    assert(text(last).startsWith("1009"), "the server was told why");
+    last.close();
+
+    const pieces = WebSocket.connect(url("/big-fragments"), { maxMessageSize: 1000 });
+    failure = "";
+    try {
+        pieces.receive();
+    } catch (e: Error) {
+        failure = e.message;
+    }
+    assert(failure.includes("maxMessageSize"), "too long together");
+}
+
+function iteration() {
+    const ws = WebSocket.connect(url("/count"));
+    let all = "";
+    for (const message of ws) all += message.text();
+    assert(all == "01234", "every message, to the close");
+    assert(!ws.isOpen && ws.closeCode == 1000, "closed");
+    for (const message of ws) assert(false, "none after the close");
+
+    const echo = WebSocket.connect(url("/echo"));
+    echo.send("a");
+    echo.send("b");
+    for (const message of echo) {
+        assert(message.text() == "a", "the first");
+        break;
+    }
+    assert(echo.isOpen, "leaving the loop leaves it open");
+    assert(text(echo) == "b", "the second");
+    echo.close();
+}
+
+function badOptions() {
+    let failed = 0;
+    for (const timeout of [0, -1, NaN]) {
+        try {
+            WebSocket.connect(url("/echo"), { timeout: timeout });
+        } catch (e: Error) {
+            failed++;
+        }
+    }
+    try {
+        WebSocket.connect(url("/echo"), { maxMessageSize: 0 });
+    } catch (e: Error) {
+        failed++;
+    }
+    assert(failed == 4, "a timeout or a size of nothing");
+}
+
 function main() {
     echo();
     handshake();
     serverSide();
     closeArguments();
     disposed();
+    timeouts();
+    sizeLimit();
+    iteration();
+    badOptions();
     console.log("ALL DONE");
 }
