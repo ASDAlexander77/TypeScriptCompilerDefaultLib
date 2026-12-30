@@ -1,25 +1,26 @@
 #include <windows.h>
 #include <winhttp.h>
+#include <atomic>
 #include <mutex>
 #include <string>
-#include <vector>
 
 #include "tslang_export.h"
 
 #pragma comment(lib, "winhttp.lib")
 
-// Opaque handle wrapping a completed HTTP exchange: request/response headers,
-// status, and body, all read into memory up-front so the TypeScript side can
-// query them through simple length/copy accessors (same shape as regex.cpp).
+// A completed HTTP exchange: status, headers and body, all read into memory, which lib.generics.ts takes through
+// length and copy functions.
 struct HttpResponse
 {
     bool success = false;
-    DWORD errorCode = 0;
+    int errorCode = 0;
     int statusCode = 0;
-    std::string statusText;
     std::string headers;   // raw header block, CRLF separated
     std::string body;
 };
+
+// lib.generics.ts makes "fetch timed out" of it
+static const int TIMED_OUT = -2;
 
 static std::wstring widen(const char *s)
 {
@@ -45,6 +46,96 @@ static std::string narrow(const wchar_t *s, DWORD lenChars)
     return result;
 }
 
+// A request under way. It blocks, but WinHTTP works asynchronously below it, as in websocket.cpp: WinHTTP's own
+// timeouts are for each step, and a server that sends a byte now and then keeps within them for ever. Here each step
+// is waited for until the one deadline.
+struct HttpExchange
+{
+    HINTERNET connection = nullptr;
+    HINTERNET request = nullptr;
+
+    // one step at a time is under way; WinHTTP's thread ends it
+    HANDLE done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    DWORD error = 0;
+    DWORD bytesRead = 0;
+
+    // WinHTTP uses these while a step is under way, past the deadline too: they are not the program's
+    std::wstring headers;
+    std::string body;
+    char buffer[64 * 1024];
+
+    // http_request's, and the request handle's until WinHTTP says that it is closing
+    std::atomic<int> references{1};
+
+    HttpExchange() = default;
+    HttpExchange(const HttpExchange &) = delete;
+    HttpExchange &operator=(const HttpExchange &) = delete;
+
+    ~HttpExchange()
+    {
+        CloseHandle(done);
+    }
+
+    void release()
+    {
+        if (--references == 0)
+            delete this;
+    }
+
+    void finish(DWORD code)
+    {
+        error = code;
+        SetEvent(done);
+    }
+
+    // The end of the step that `started`, by `deadline` (of GetTickCount64, 0 for none): 0, or the error.
+    DWORD wait(BOOL started, ULONGLONG deadline)
+    {
+        if (!started)
+            return GetLastError();
+
+        DWORD left = INFINITE;
+        if (deadline != 0)
+        {
+            ULONGLONG now = GetTickCount64();
+            // even when the step has ended already: a body that keeps coming would never be late
+            if (now >= deadline)
+                return ERROR_WINHTTP_TIMEOUT;
+            left = static_cast<DWORD>(deadline - now);
+        }
+
+        return WaitForSingleObject(done, left) == WAIT_OBJECT_0 ? error : ERROR_WINHTTP_TIMEOUT;
+    }
+};
+
+static void CALLBACK onStatus(HINTERNET, DWORD_PTR context, DWORD status, LPVOID information, DWORD length)
+{
+    auto *exchange = reinterpret_cast<HttpExchange *>(context);
+    // the connection has no context
+    if (exchange == nullptr)
+        return;
+
+    switch (status)
+    {
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+        exchange->finish(NO_ERROR);
+        break;
+    case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+        exchange->bytesRead = length;
+        exchange->finish(NO_ERROR);
+        break;
+    case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+        exchange->finish(static_cast<WINHTTP_ASYNC_RESULT *>(information)->dwError);
+        break;
+    case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+        exchange->release();
+        break;
+    default:
+        break;
+    }
+}
+
 // One for the process, never closed: a session that has sent a request leaves a handle behind in WinHTTP when it
 // is closed, and with one per request a program that kept fetching ran up handles without end. Null, and
 // GetLastError, when there is none.
@@ -53,131 +144,168 @@ static HINTERNET openSession()
     static std::mutex lock;
     static HINTERNET session = nullptr;
     std::lock_guard<std::mutex> guard(lock);
-    if (session == nullptr)
-        session = WinHttpOpen(L"tslang-fetch/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
-                              WINHTTP_NO_PROXY_BYPASS, 0);
+    if (session != nullptr)
+        return session;
+
+    HINTERNET opened = WinHttpOpen(L"tslang-fetch/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+                                   WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+    if (opened == nullptr)
+        return nullptr;
+
+    if (WinHttpSetStatusCallback(opened, onStatus, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES,
+                                 0) == WINHTTP_INVALID_STATUS_CALLBACK)
+    {
+        DWORD error = GetLastError();
+        WinHttpCloseHandle(opened);
+        SetLastError(error);
+        return nullptr;
+    }
+
+    session = opened;
     return session;
 }
 
-extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const char *url, const char *headers, const char *body, size_t bodyLength)
+// Whether the body that has come is shorter than the answer's Content-Length: when the connection is lost, WinHTTP
+// ends the body as if that were all of it.
+static bool cutOff(HINTERNET request, const char *method, int status, size_t received)
 {
-    auto *response = new HttpResponse();
+    // these tell the length of a body that does not come
+    if (_stricmp(method, "HEAD") == 0 || status == HTTP_STATUS_NO_CONTENT || status == HTTP_STATUS_NOT_MODIFIED)
+        return false;
 
-    URL_COMPONENTS urlComp{};
-    urlComp.dwStructSize = sizeof(urlComp);
-    wchar_t hostName[256]{};
-    wchar_t urlPath[2048]{};
-    wchar_t extraInfo[2048]{};
-    urlComp.lpszHostName = hostName;
-    urlComp.dwHostNameLength = _countof(hostName);
-    urlComp.lpszUrlPath = urlPath;
-    urlComp.dwUrlPathLength = _countof(urlPath);
-    urlComp.lpszExtraInfo = extraInfo;
-    urlComp.dwExtraInfoLength = _countof(extraInfo);
+    // in chunks: a length beside them does not count
+    DWORD size = 0;
+    if (WinHttpQueryHeaders(request, WINHTTP_QUERY_TRANSFER_ENCODING, WINHTTP_HEADER_NAME_BY_INDEX,
+                            WINHTTP_NO_OUTPUT_BUFFER, &size, WINHTTP_NO_HEADER_INDEX) ||
+        GetLastError() == ERROR_INSUFFICIENT_BUFFER)
+        return false;
 
-    std::wstring wUrl = widen(url);
-    if (!WinHttpCrackUrl(wUrl.c_str(), (DWORD)wUrl.size(), 0, &urlComp))
-    {
-        response->errorCode = GetLastError();
-        return response;
-    }
+    ULONGLONG length = 0;
+    size = sizeof(length);
+    return WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER64,
+                               WINHTTP_HEADER_NAME_BY_INDEX, &length, &size, WINHTTP_NO_HEADER_INDEX) &&
+           received < length;
+}
 
-    bool isHttps = urlComp.nScheme == INTERNET_SCHEME_HTTPS;
+// 0, or the error
+static DWORD exchangeAll(HttpExchange *exchange, HttpResponse *response, const char *method, const char *url, int timeout)
+{
+    ULONGLONG deadline = timeout > 0 ? GetTickCount64() + static_cast<ULONGLONG>(timeout) : 0;
 
-    HINTERNET hSession = openSession();
-    if (hSession == nullptr)
-    {
-        response->errorCode = GetLastError();
-        return response;
-    }
+    std::wstring address = widen(url);
+    URL_COMPONENTS parts{};
+    parts.dwStructSize = sizeof(parts);
+    // not copied out, but pointed at in `address`
+    parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = static_cast<DWORD>(-1);
+    if (!WinHttpCrackUrl(address.c_str(), static_cast<DWORD>(address.size()), 0, &parts))
+        return GetLastError();
 
-    HINTERNET hConnect = WinHttpConnect(hSession, urlComp.lpszHostName, urlComp.nPort, 0);
-    if (hConnect == nullptr)
-    {
-        response->errorCode = GetLastError();
-        return response;
-    }
+    std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
+    std::wstring path = std::wstring(parts.lpszUrlPath, parts.dwUrlPathLength) +
+                        std::wstring(parts.lpszExtraInfo, parts.dwExtraInfoLength);
+    // the part after a # is the program's, not the server's
+    path = path.substr(0, path.find(L'#'));
+    if (path.empty() || path[0] != L'/')
+        path.insert(0, 1, L'/');
 
-    std::wstring path = std::wstring(urlComp.lpszUrlPath, urlComp.dwUrlPathLength) +
-                         std::wstring(urlComp.lpszExtraInfo, urlComp.dwExtraInfoLength);
-    if (path.empty())
-        path = L"/";
+    HINTERNET session = openSession();
+    if (session == nullptr)
+        return GetLastError();
+    exchange->connection = WinHttpConnect(session, host.c_str(), parts.nPort, 0);
+    if (exchange->connection == nullptr)
+        return GetLastError();
+    exchange->request = WinHttpOpenRequest(exchange->connection, widen(method).c_str(), path.c_str(), nullptr,
+                                           WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                           parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0);
+    if (exchange->request == nullptr)
+        return GetLastError();
 
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, widen(method).c_str(), path.c_str(),
-                                             nullptr, WINHTTP_NO_REFERER,
-                                             WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                             isHttps ? WINHTTP_FLAG_SECURE : 0);
-    if (hRequest == nullptr)
-    {
-        response->errorCode = GetLastError();
-        WinHttpCloseHandle(hConnect);
-        return response;
-    }
+    // from here on the request calls back
+    HINTERNET request = exchange->request;
+    auto context = reinterpret_cast<DWORD_PTR>(exchange);
+    if (!WinHttpSetOption(request, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)))
+        return GetLastError();
+    exchange->references++;
 
     // The session would give the cookies of one fetch to the next. The program's own Cookie header is still sent.
     // And WinHTTP keeps connections for the whole process: a request on one the server has closed meanwhile fails
     // with 12030, and to send it again is not safe, as the server may have got it. It has to be off for every
     // request: one without keep-alive still takes a connection that another left.
     DWORD disabled = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_KEEP_ALIVE;
-    BOOL sent = WinHttpSetOption(hRequest, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled));
+    if (!WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)))
+        return GetLastError();
 
-    std::wstring wHeaders = widen(headers);
-    sent = sent && WinHttpSendRequest(hRequest,
-                                    wHeaders.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : wHeaders.c_str(),
-                                    wHeaders.empty() ? 0 : (DWORD)-1L,
-                                    (LPVOID)(body != nullptr && bodyLength > 0 ? body : WINHTTP_NO_REQUEST_DATA),
-                                    (DWORD)bodyLength,
-                                    (DWORD)bodyLength, 0);
-
-    if (sent)
-        sent = WinHttpReceiveResponse(hRequest, nullptr);
-
-    if (!sent)
+    if (timeout > 0)
     {
-        response->errorCode = GetLastError();
-        WinHttpCloseHandle(hRequest);
-        WinHttpCloseHandle(hConnect);
-        return response;
+        // WinHTTP's own are 30 to 90 seconds, which may be less than the program gives
+        DWORD step = static_cast<DWORD>(timeout);
+        if (!WinHttpSetTimeouts(request, timeout, timeout, timeout, timeout) ||
+            !WinHttpSetOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &step, sizeof(step)))
+            return GetLastError();
     }
 
-    DWORD statusCode = 0;
-    DWORD statusCodeSize = sizeof(statusCode);
-    WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_FLAG_NUMBER | WINHTTP_QUERY_STATUS_CODE,
-                        WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusCodeSize, WINHTTP_NO_HEADER_INDEX);
-    response->statusCode = (int)statusCode;
+    const std::wstring &headers = exchange->headers;
+    DWORD size = static_cast<DWORD>(exchange->body.size());
+    DWORD error = exchange->wait(
+        WinHttpSendRequest(request, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
+                           headers.empty() ? 0 : static_cast<DWORD>(-1),
+                           size > 0 ? &exchange->body[0] : WINHTTP_NO_REQUEST_DATA, size, size, context),
+        deadline);
+    if (error == NO_ERROR)
+        error = exchange->wait(WinHttpReceiveResponse(request, nullptr), deadline);
+    if (error != NO_ERROR)
+        return error;
 
-    DWORD headerBufferSize = 0;
-    WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX,
-                        WINHTTP_NO_OUTPUT_BUFFER, &headerBufferSize, WINHTTP_NO_HEADER_INDEX);
-    if (headerBufferSize > 0)
+    DWORD status = 0;
+    size = sizeof(status);
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_FLAG_NUMBER | WINHTTP_QUERY_STATUS_CODE, WINHTTP_HEADER_NAME_BY_INDEX,
+                        &status, &size, WINHTTP_NO_HEADER_INDEX);
+    response->statusCode = static_cast<int>(status);
+
+    size = 0;
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, WINHTTP_NO_OUTPUT_BUFFER,
+                        &size, WINHTTP_NO_HEADER_INDEX);
+    if (size > 0)
     {
-        std::wstring headerBuffer(headerBufferSize / sizeof(wchar_t), L'\0');
-        if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX,
-                                &headerBuffer[0], &headerBufferSize, WINHTTP_NO_HEADER_INDEX))
-        {
-            response->headers = narrow(headerBuffer.c_str(), headerBufferSize / sizeof(wchar_t));
-        }
+        std::wstring raw(size / sizeof(wchar_t), L'\0');
+        if (WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, &raw[0], &size,
+                                WINHTTP_NO_HEADER_INDEX))
+            response->headers = narrow(raw.c_str(), size / sizeof(wchar_t));
     }
 
-    DWORD bytesAvailable = 0;
+    // a read of no bytes is the end of the body
     do
     {
-        bytesAvailable = 0;
-        if (!WinHttpQueryDataAvailable(hRequest, &bytesAvailable) || bytesAvailable == 0)
-            break;
+        error = exchange->wait(WinHttpReadData(request, exchange->buffer, sizeof(exchange->buffer), nullptr), deadline);
+        if (error != NO_ERROR)
+            return error;
 
-        std::vector<char> chunk(bytesAvailable);
-        DWORD bytesRead = 0;
-        if (!WinHttpReadData(hRequest, chunk.data(), bytesAvailable, &bytesRead))
-            break;
+        response->body.append(exchange->buffer, exchange->bytesRead);
+    } while (exchange->bytesRead > 0);
 
-        response->body.append(chunk.data(), bytesRead);
-    } while (bytesAvailable > 0);
+    return cutOff(request, method, response->statusCode, response->body.size()) ? ERROR_WINHTTP_CONNECTION_ERROR
+                                                                              : NO_ERROR;
+}
 
-    response->success = true;
+// `timeout` is for all of it, in milliseconds; 0 is none, and WinHTTP's own timeouts are left.
+extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const char *url, const char *headers,
+                                                    const void *body, size_t bodyLength, int timeout)
+{
+    auto *response = new HttpResponse();
+    auto *exchange = new HttpExchange();
+    exchange->headers = widen(headers);
+    exchange->body.assign(static_cast<const char *>(body), bodyLength);
 
-    WinHttpCloseHandle(hRequest);
-    WinHttpCloseHandle(hConnect);
+    DWORD error = exchangeAll(exchange, response, method, url, timeout);
+    response->success = error == NO_ERROR;
+    response->errorCode = error == ERROR_WINHTTP_TIMEOUT ? TIMED_OUT : static_cast<int>(error);
+
+    // a step still under way ends with it
+    if (exchange->request != nullptr)
+        WinHttpCloseHandle(exchange->request);
+    if (exchange->connection != nullptr)
+        WinHttpCloseHandle(exchange->connection);
+    exchange->release();
 
     return response;
 }
@@ -189,7 +317,7 @@ extern "C" TSLANG_EXPORT bool http_response_success(HttpResponse *r)
 
 extern "C" TSLANG_EXPORT int http_response_error_code(HttpResponse *r)
 {
-    return (int)r->errorCode;
+    return r->errorCode;
 }
 
 extern "C" TSLANG_EXPORT int http_response_status(HttpResponse *r)
@@ -212,9 +340,9 @@ extern "C" TSLANG_EXPORT size_t http_response_body_length(HttpResponse *r)
     return r->body.size();
 }
 
-extern "C" TSLANG_EXPORT void http_response_body_copy_to(HttpResponse *r, char *buffer, size_t count)
+extern "C" TSLANG_EXPORT void http_response_body_copy_to(HttpResponse *r, void *buffer, size_t count)
 {
-    r->body.copy(buffer, count);
+    r->body.copy(static_cast<char *>(buffer), count);
 }
 
 extern "C" TSLANG_EXPORT void http_response_free(HttpResponse *r)

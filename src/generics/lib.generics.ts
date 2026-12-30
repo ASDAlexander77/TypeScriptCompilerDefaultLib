@@ -3400,6 +3400,166 @@ class TextDecoder<T = u8> {
     }
 }
 
+// a line of a request's headers; one with a line break in it would be two
+function __header_line<T = int>(name: string, value: string): string {
+    const line = name + ": " + value;
+    if (line.includes("\r") || line.includes("\n")) {
+        throw new TypeError("A header has a line break in it");
+    }
+
+    return line + "\r\n";
+}
+
+// a number of milliseconds or bytes as the int the native side takes, the largest for more
+function __native_int<T = int>(value: number): int {
+    return value >= 2147483647 ? 2147483647 : <int>value;
+}
+
+// What fetch gives. Generic, as WebSocket is: in lib.ts a class with a Uint8Array is built into the library and
+// into the program, and a debug link finds it twice.
+class Response<T = u8> {
+    private data: u8[];
+
+    @keeps("headers")
+    constructor(public status: int, public headers: Headers, body: string | Uint8Array) {
+        const data: u8[] = [];
+        if (typeof body == "string") {
+            data.length = body.length;
+            if (body.length > 0) {
+                memcpy(<Opaque>Ref(data[0]), <Opaque>body, body.length);
+            }
+        } else if (body instanceof Uint8Array) {
+            data.length = body.length;
+            if (body.length > 0) {
+                memcpy(<Opaque>Ref(data[0]), <Opaque>body.__elementRef(0), body.length);
+            }
+        }
+
+        this.data = data;
+    }
+
+    get ok(): boolean {
+        return this.status >= 200 && this.status < 300;
+    }
+
+    // The body as a string, UTF-8. A string ends at its first 0, so a 0 byte ends the text there: bytes() for a
+    // body that is not text.
+    text(): string {
+        const count = this.data.length;
+        const buffer: u8[] = [];
+        buffer.length = count + 1;
+        buffer[count] = 0;
+        if (count > 0) {
+            memcpy(<Opaque>Ref(buffer[0]), <Opaque>Ref(this.data[0]), count);
+        }
+
+        // a copy: buffer goes with this method
+        return <string><Opaque>Ref(buffer[0]) + "";
+    }
+
+    // a copy of the body's bytes
+    bytes(): Uint8Array {
+        const count = this.data.length;
+        const copy: u8[] = [];
+        copy.length = count;
+        if (count > 0) {
+            memcpy(<Opaque>Ref(copy[0]), <Opaque>Ref(this.data[0]), count);
+        }
+
+        return new Uint8Array(copy);
+    }
+
+    json(): JsonValue {
+        return JsonValue.parse(this.text());
+    }
+}
+
+// Sends the request and waits for all of the answer. Not `async`: see docs/fetch.md. An Error when there is no
+// answer, or only a part of one.
+// `timeout` is how long all of it may take, redirects and the body too, in milliseconds; without it the platform's own
+// limits hold. `bytes` is a body that is not text. It is not init's `body`: a Uint8Array in the type of an object here
+// is taken before its class is made, and then no program can give one (TypeScriptCompiler#2812); `any` there is refused
+// under own.
+function fetch<T = u8>(url: string, init?: { method?: string, headers?: [string, string][], body?: string, timeout?: number }, bytes?: Uint8Array): Response {
+    let method = "GET";
+    let headers = "";
+    let timeout = 0;
+    let text = "";
+    if (init != undefined) {
+        if (init.body != undefined) {
+            if (bytes != undefined) {
+                throw new TypeError("The request has two bodies: init's and the bytes");
+            }
+
+            text = init.body;
+        }
+
+        if (init.method != undefined) {
+            method = init.method;
+            if (method.includes("\r") || method.includes("\n")) {
+                throw new TypeError("The method has a line break in it");
+            }
+        }
+
+        if (init.headers != undefined) {
+            for (const [name, value] of init.headers) {
+                headers += __header_line(name, value);
+            }
+        }
+
+        if (init.timeout != undefined) {
+            // !(>=), as NaN is neither
+            if (!(init.timeout >= 1)) {
+                throw new RangeError("The timeout must be 1 millisecond or more");
+            }
+
+            timeout = __native_int(init.timeout);
+        }
+    }
+
+    const r = bytes != undefined && bytes.length > 0
+        ? http_request(method, url, headers, <Opaque>bytes.__elementRef(0), bytes.length, timeout)
+        : http_request(method, url, headers, <Opaque>text, text.length, timeout);
+    if (!http_response_success(r)) {
+        const code = http_response_error_code(r);
+        http_response_free(r);
+        if (code == -2) {
+            throw new Error("fetch timed out");
+        }
+
+        // the platform's own code: a WinHTTP error on Windows, a CURLcode on Linux, -1 where there
+        // is no HTTP client (Android) - see docs/fetch.md
+        throw new Error(`fetch failed with error ${code}`);
+    }
+
+    // an array's length is an int, and text() needs one byte more
+    if (http_response_body_length(r) > 2147483646) {
+        http_response_free(r);
+        throw new Error("fetch failed: the body is 2 GB or more");
+    }
+
+    const status = http_response_status(r);
+
+    const headersLength = <int>http_response_headers_length(r);
+    const rawHeaders: u8[] = [];
+    rawHeaders.length = headersLength + 1;
+    rawHeaders[headersLength] = 0;
+    if (headersLength > 0) {
+        http_response_headers_copy_to(r, <string><Opaque>Ref(rawHeaders[0]), headersLength);
+    }
+
+    const length = <int>http_response_body_length(r);
+    const received: u8[] = [];
+    received.length = length;
+    if (length > 0) {
+        http_response_body_copy_to(r, <Opaque>Ref(received[0]), length);
+    }
+
+    http_response_free(r);
+
+    return new Response(status, Headers.parse(<string><Opaque>Ref(rawHeaders[0])), new Uint8Array(received));
+}
+
 interface WebSocketInit {
     // the subprotocols the program speaks, the one it likes best first; the server picks one or none
     protocols?: string[];
@@ -3455,21 +3615,6 @@ function __ws_text<T = int>(handle: Opaque, which: T): string {
     return <string><Opaque>Ref(buffer[0]) + "";
 }
 
-// a line of the handshake; one with a line break in it would be two
-function __ws_header<T = int>(name: string, value: string): string {
-    const line = name + ": " + value;
-    if (line.includes("\r") || line.includes("\n")) {
-        throw new TypeError("A header has a line break in it");
-    }
-
-    return line + "\r\n";
-}
-
-// a number of milliseconds or bytes as the int the native side takes, the largest for more
-function __ws_int<T = int>(value: number): int {
-    return value >= 2147483647 ? 2147483647 : <int>value;
-}
-
 // A WebSocket client that blocks, as fetch does: connect returns once the server has agreed, and receive
 // waits for the next message. No events, so not JavaScript's WebSocket; `new WebSocket` is left for one.
 // Close it, or declare it with `using`. For one thread at a time. See docs/websocket.md.
@@ -3509,7 +3654,7 @@ class WebSocket<T = u8> {
                     throw new RangeError("The timeout must be 1 millisecond or more");
                 }
 
-                timeout = __ws_int(init.timeout);
+                timeout = __native_int(init.timeout);
             }
 
             if (init.maxMessageSize != undefined) {
@@ -3517,17 +3662,17 @@ class WebSocket<T = u8> {
                     throw new RangeError("maxMessageSize must be 1 byte or more");
                 }
 
-                maxMessage = __ws_int(init.maxMessageSize);
+                maxMessage = __native_int(init.maxMessageSize);
             }
 
             if (init.headers != undefined) {
                 for (const [name, value] of init.headers) {
-                    headers += __ws_header(name, value);
+                    headers += __header_line(name, value);
                 }
             }
 
             if (init.protocols != undefined && init.protocols.length > 0) {
-                headers += __ws_header("Sec-WebSocket-Protocol", init.protocols.join(", "));
+                headers += __header_line("Sec-WebSocket-Protocol", init.protocols.join(", "));
             }
         }
 
@@ -3578,7 +3723,7 @@ class WebSocket<T = u8> {
     receive(timeout?: number): WebSocketMessage | null {
         let wait = -1;
         if (timeout != undefined) {
-            wait = timeout > 0 ? __ws_int(timeout) : 0;
+            wait = timeout > 0 ? __native_int(timeout) : 0;
         }
 
         return this.waitMessage(wait) ? this.takeMessage() : null;

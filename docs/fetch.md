@@ -9,8 +9,9 @@ web-standard `fetch()` API.
 function fetch(url: string, init?: {
     method?: string,
     headers?: [string, string][],
-    body?: string
-}): Response;
+    body?: string,
+    timeout?: number          // milliseconds, for the whole request
+}, bytes?: Uint8Array): Response;   // bytes: a body that is not text
 
 class Headers {
     constructor(init?: [string, string][]);
@@ -25,11 +26,14 @@ class Headers {
 }
 
 class Response {
+    constructor(status: int, headers: Headers, body: string | Uint8Array);
+
     status: int;
     headers: Headers;
 
     get ok(): boolean;      // true for 2xx status codes
     text(): string;
+    bytes(): Uint8Array;     // a copy of the whole body
     json(): JsonValue;       // the body as JSON; a SyntaxError if it is not
 }
 ```
@@ -47,7 +51,23 @@ const posted = fetch("http://example.com/api", {
     headers: [["Content-Type", "application/json"]],
     body: '{"hello":"world"}'
 });
+
+// bytes, both ways, and 5 seconds at most
+const image = fetch("http://example.com/image", { method: "PUT", timeout: 5000 }, fs.readFileSync("a.png"));
+fs.writeFileSync("b.png", image.bytes());
 ```
+
+## Behaviour
+
+- `text()` ends at the body's first 0, as every string here does. `bytes()` has all of it.
+- `timeout` is for all of it: connecting, redirects, the last byte of the body. Running out of it is an `Error`
+  (`fetch timed out`), and less than 1 a `RangeError`. Without one the platform's own limits hold.
+- A body that ends before its `Content-Length`, or before the last chunk, is an `Error`: the connection was lost.
+- A body of 2 GB or more is an `Error`.
+- On Linux a `timeout` does not end a name lookup that hangs when libcurl is older than 7.87.
+- A line break in the method or in a header is a `TypeError`, and nothing is sent.
+- `bytes` is an argument of its own and not `init`'s `body`: `string | Uint8Array` in the type of an object does not
+  work in the library with today's compiler (TypeScriptCompiler#2812). Giving both is a `TypeError`.
 
 ## Design notes
 
@@ -74,7 +94,9 @@ const posted = fetch("http://example.com/api", {
 Native networking lives in `src/wrappers/`:
 
 - **Windows** (`http.cpp`): uses WinHTTP, with one session for the process: a session for each request left
-  a handle behind each time. Strings are converted UTF-8 ↔ UTF-16 at the
+  a handle behind each time. It works asynchronously below a call that blocks, as `websocket.cpp` does: WinHTTP's
+  own timeouts are for each step, and a server that sends a byte now and then never runs out of them. WinHTTP
+  takes a connection that is lost for the end of the body, so the length is compared here. Strings are converted UTF-8 ↔ UTF-16 at the
   WinHTTP boundary only; everywhere else in the runtime, strings are narrow/UTF-8
   (see `lib.win32.ts`'s CRT bindings for the established convention).
 - **Linux** (`http_linux.cpp`): uses libcurl, loaded with `dlopen` (`libcurl.so.4`) on the first
@@ -83,7 +105,8 @@ Native networking lives in `src/wrappers/`:
 - **Android** (`http_stub.cpp`): libcurl is not part of the platform, so every request
   fails and `fetch()` throws.
 
-A request that fails throws `fetch failed with error <code>`, the code being the
+A request that runs out of time has the error code -2 on every platform. Any other that fails throws `fetch failed
+with error <code>`, the code being the
 platform's own: a WinHTTP error (`GetLastError()`) on Windows, a `CURLcode` on Linux (-1 when
 curl could not start, 2 (`CURLE_FAILED_INIT`) when libcurl can't be loaded), -1 on Android.
 
@@ -91,8 +114,10 @@ All three expose the same `extern "C"` surface (declared in `src/native/lib.nati
 `http_request`, `http_response_success`, `http_response_error_code`,
 `http_response_status`, `http_response_headers_length` /
 `http_response_headers_copy_to`, `http_response_body_length` /
-`http_response_body_copy_to`, `http_response_free`. `fetch()` in `src/lib.ts` wraps
-these into the `Headers`/`Response` classes.
+`http_response_body_copy_to`, `http_response_free`. `fetch()` in `src/generics/lib.generics.ts` wraps
+these into the `Headers`/`Response` classes; it is there, and not in `src/lib.ts`, for `Uint8Array`, as `WebSocket` is.
+
+`tests/fetch_bytes.ts` and `tests/fetch_timeout.ts` talk to `scripts/websocket_test_server.py`, as `websocket.ts` does.
 
 ## Known compiler bug this feature exposed (now fixed)
 

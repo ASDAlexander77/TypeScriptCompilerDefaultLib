@@ -12,7 +12,7 @@ struct HttpResponse
     int errorCode = -1;
 };
 
-extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *, const char *, const char *, const char *, size_t)
+extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *, const char *, const char *, const void *, size_t, int)
 {
     return new HttpResponse();
 }
@@ -46,7 +46,7 @@ extern "C" TSLANG_EXPORT size_t http_response_body_length(HttpResponse *)
     return 0;
 }
 
-extern "C" TSLANG_EXPORT void http_response_body_copy_to(HttpResponse *, char *, size_t)
+extern "C" TSLANG_EXPORT void http_response_body_copy_to(HttpResponse *, void *, size_t)
 {
 }
 
