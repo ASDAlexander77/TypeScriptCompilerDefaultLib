@@ -5,8 +5,10 @@ name: Tests
 # "Test Default Library" steps of TypeScriptCompiler's create-release.yml.
 
 on:
-  push:
-    branches: [ main ]
+  # main, once a day, for the badges. Not on each push to it: a pull request has run the same tests.
+  # Not on the hour, when GitHub starts many schedules late.
+  schedule:
+    - cron: '17 3 * * *'
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -174,11 +176,12 @@ jobs:
 
   # The README's table of badges, one per OS and memory model. The badge of a workflow can only say
   # how the whole of it went, so each result goes to the branch `badges` as a shields.io endpoint
-  # file, replacing what was there. Only a push counts: a manual run may use an older compiler.
+  # file, replacing what was there. The daily run counts, and a manual one of main that names no
+  # compiler, to have the badges sooner: with a name it may be an older compiler.
   badges:
     name: Publish the status badges
     needs: [test_windows, test_linux]
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.compiler_tag == ''))
     runs-on: ubuntu-latest
     permissions:
       contents: write

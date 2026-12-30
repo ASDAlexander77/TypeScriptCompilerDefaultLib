@@ -4,7 +4,7 @@
 
 Implementation of Default Core Library for TypeScript Compiler
 
-Tests of the latest push to `main`, by memory model:
+Tests of `main`, run once a day, by memory model:
 
 | | `gc` | `rc` | `none` | `own` |
 |---|---|---|---|---|
