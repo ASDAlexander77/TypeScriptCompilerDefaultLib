@@ -347,6 +347,20 @@ extern "C" TSLANG_EXPORT const regex_engine::Program *regexp_program(const char 
     constexpr size_t most = 1024;
     static auto *guard = new std::mutex();
     static auto *kept = new std::unordered_map<std::string, std::shared_ptr<const regex_engine::Program>>();
+    // The thread's last ones, by the address of the source: a literal in a loop, `/\w/.test(c)`, makes a RegExp at each turn,
+    // and the lock, the key and its hash took longer than the match. (The texts are compared: another source may be at
+    // the address by now.)
+    struct Last
+    {
+        const std::string *key;
+        size_t flagsAt;
+        const regex_engine::Program *program;
+    };
+    constexpr size_t lasts = 16;
+    thread_local Last last[lasts] = {};
+    auto &recent = last[(reinterpret_cast<uintptr_t>(expr) >> 3) % lasts];
+    if (recent.key && std::strcmp(recent.key->c_str(), expr) == 0 && std::strcmp(recent.key->c_str() + recent.flagsAt, flags) == 0)
+        return recent.program;
     try
     {
         auto key = std::string(expr) + '\0' + flags;
@@ -354,7 +368,12 @@ extern "C" TSLANG_EXPORT const regex_engine::Program *regexp_program(const char 
             std::lock_guard<std::mutex> lock(*guard);
             const auto found = kept->find(key);
             if (found != kept->end())
-                return found->second.get();
+            {
+                // (the map keeps its keys and programs where they are, for good)
+                recent = {&found->first, std::strlen(expr) + 1, found->second.get()};
+                return recent.program;
+            }
+
             if (kept->size() >= most)
                 return nullptr;
         }

@@ -4047,6 +4047,13 @@ namespace HashHelpers {
             }
         }
 
+        // a function given as another function type (`set.add(f)` of an `f` with fewer parameters than the set's functions
+        // have) is an adapter, made anew by each conversion, that `==` looks through and an address does not: a listener
+        // was never found again. All of them share a bucket, a chain compared from its start
+        if (typeof (key) == "function") {
+            return 0;
+        }
+
         // a key typed `object` is a box, as `any` is, and each conversion of an instance to `object`
         // makes a new one: hashed by its address, a key was never found again (TypeScriptCompiler#1256).
         // Hashed as an `any` by what the box holds - the instance's pointer - the same instance gives
