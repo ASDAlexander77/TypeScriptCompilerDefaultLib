@@ -57,7 +57,7 @@ extern "C" TSLANG_EXPORT void http_response_free(HttpResponse *r)
 
 // The same for the tslang_ws_* functions (see websocket_linux.cpp): WebSocket.connect throws, so the others
 // are never called.
-extern "C" TSLANG_EXPORT WebSocketState *tslang_ws_connect(const char *, const char *)
+extern "C" TSLANG_EXPORT WebSocketState *tslang_ws_connect(const char *, const char *, int, int)
 {
     auto *ws = new WebSocketState();
     ws->error = -1;
@@ -69,7 +69,7 @@ extern "C" TSLANG_EXPORT int tslang_ws_send(WebSocketState *, const void *, int,
     return WS_FAILED;
 }
 
-extern "C" TSLANG_EXPORT int tslang_ws_receive(WebSocketState *)
+extern "C" TSLANG_EXPORT int tslang_ws_receive(WebSocketState *, int)
 {
     return WS_FAILED;
 }

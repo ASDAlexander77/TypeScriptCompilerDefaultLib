@@ -3399,6 +3399,11 @@ interface WebSocketInit {
     protocols?: string[];
     // more headers for the handshake, as fetch takes them: Authorization, Cookie, ...
     headers?: [string, string][];
+    // how long connect may take, in milliseconds; without it the platform's own limits hold
+    timeout?: number;
+    // The longest message to take, in bytes. A longer one ends the connection (close code 1009), and receive
+    // throws. Without it 2 GB, the most an array holds.
+    maxMessageSize?: number;
 }
 
 // A message WebSocket.receive gives: text or bytes, as its sender sent it.
@@ -3454,6 +3459,11 @@ function __ws_header<T = int>(name: string, value: string): string {
     return line + "\r\n";
 }
 
+// a number of milliseconds or bytes as the int the native side takes, the largest for more
+function __ws_int<T = int>(value: number): int {
+    return value >= 2147483647 ? 2147483647 : <int>value;
+}
+
 // A WebSocket client that blocks, as fetch does: connect returns once the server has agreed, and receive
 // waits for the next message. No events, so not JavaScript's WebSocket; `new WebSocket` is left for one.
 // Close it, or declare it with `using`. For one thread at a time. See docs/websocket.md.
@@ -3461,6 +3471,8 @@ class WebSocket<T = u8> {
     // null once the connection is gone
     private handle: Opaque | null = null;
     private lost = false;
+    // what the last tslang_ws_receive answered
+    private kind: int = 0;
     // the subprotocol the server picked, "" for none
     protocol: string = "";
     // How the connection ended, 0 and "" while it is open: the code and the reason of the server's close
@@ -3482,7 +3494,26 @@ class WebSocket<T = u8> {
         }
 
         let headers = "";
+        let timeout = 0;
+        let maxMessage = 2147483647;
         if (init != undefined) {
+            if (init.timeout != undefined) {
+                // !(>=), as NaN is neither
+                if (!(init.timeout >= 1)) {
+                    throw new RangeError("The timeout must be 1 millisecond or more");
+                }
+
+                timeout = __ws_int(init.timeout);
+            }
+
+            if (init.maxMessageSize != undefined) {
+                if (!(init.maxMessageSize >= 1)) {
+                    throw new RangeError("maxMessageSize must be 1 byte or more");
+                }
+
+                maxMessage = __ws_int(init.maxMessageSize);
+            }
+
             if (init.headers != undefined) {
                 for (const [name, value] of init.headers) {
                     headers += __ws_header(name, value);
@@ -3494,11 +3525,16 @@ class WebSocket<T = u8> {
             }
         }
 
-        const handle = tslang_ws_connect(url, headers);
+        const handle = tslang_ws_connect(url, headers, timeout, maxMessage);
         const code = tslang_ws_error(handle);
         if (code != 0) {
             const status = tslang_ws_status(handle);
+            const failure = tslang_ws_failure(handle);
             tslang_ws_free(handle);
+            if (failure == 1) {
+                throw new Error("WebSocket connect timed out");
+            }
+
             if (status != 0 && status != 101) {
                 throw new Error(`WebSocket connect failed: the server answered ${status}`);
             }
@@ -3530,39 +3566,63 @@ class WebSocket<T = u8> {
         this.sendMessage(<Opaque>bytes.__elementRef(0), bytes.length, 1);
     }
 
-    // Waits for the next message. null once the connection is closed, by either side; an Error when it was
-    // lost instead.
-    receive(): WebSocketMessage | null {
+    // Waits for the next message, up to `timeout` milliseconds (none: as long as it takes). null once the
+    // connection is closed, by either side, and when the time is up: isOpen tells which. An Error when the
+    // connection was lost instead. A message that has come in part when the time is up is not lost.
+    receive(timeout?: number): WebSocketMessage | null {
+        let wait = -1;
+        if (timeout != undefined) {
+            wait = timeout > 0 ? __ws_int(timeout) : 0;
+        }
+
+        return this.waitMessage(wait) ? this.takeMessage() : null;
+    }
+
+    // whether there is a message, for takeMessage; -1 waits as long as it takes
+    private waitMessage(timeout: int): boolean {
         const handle = this.handle;
         if (handle == null) {
             if (this.lost) {
                 throw new Error("The WebSocket connection was lost");
             }
 
-            return null;
+            return false;
         }
 
-        const kind = tslang_ws_receive(handle);
-        if (kind < 0) {
+        this.kind = tslang_ws_receive(handle, timeout);
+        if (this.kind < 0) {
             const code = tslang_ws_error(handle);
+            const failure = tslang_ws_failure(handle);
             this.lost = true;
             this.release(handle);
+            if (failure == 2) {
+                throw new Error("WebSocket receive failed: a message longer than maxMessageSize");
+            }
+
             throw new Error(`WebSocket receive failed with error ${code}`);
         }
 
-        if (kind == 0) {
+        if (this.kind == 0) {
             this.release(handle);
-            return null;
         }
 
-        const count = tslang_ws_text_length(handle, 0);
+        return this.kind == 1 || this.kind == 2;
+    }
+
+    // the message tslang_ws_receive left
+    private takeMessage(): WebSocketMessage {
+        return new WebSocketMessage(this.kind == 2, this.takeData());
+    }
+
+    private takeData(): u8[] {
+        const count = tslang_ws_text_length(this.handle, 0);
         const data: u8[] = [];
         data.length = count;
         if (count > 0) {
-            tslang_ws_text_copy_to(handle, 0, <Opaque>Ref(data[0]), count);
+            tslang_ws_text_copy_to(this.handle, 0, <Opaque>Ref(data[0]), count);
         }
 
-        return new WebSocketMessage(kind == 2, data);
+        return data;
     }
 
     // Tells the server, and waits for its answer, 10 seconds at most; messages still on their way are
@@ -3583,6 +3643,15 @@ class WebSocket<T = u8> {
 
         tslang_ws_close(handle, code, reason, reason.length);
         this.release(handle);
+    }
+
+    // The messages from here on, until the connection is closed; as receive(), it throws when it is lost.
+    // Leaving the loop leaves the connection open.
+    @borrows("this")
+    *[Symbol.iterator](): Iterator<WebSocketMessage> {
+        while (this.waitMessage(-1)) {
+            yield this.takeMessage();
+        }
     }
 
     [Symbol.dispose]() {

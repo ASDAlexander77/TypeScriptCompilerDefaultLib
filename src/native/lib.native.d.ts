@@ -164,16 +164,18 @@ declare function GC_gcollect(): void;
 @nodrops declare function http_response_free(r: Opaque): void;
 
 // WebSocket (wrappers/websocket.h). connect always gives a handle, which tslang_ws_free takes back; it failed
-// when tslang_ws_error is not 0. receive: 1 a text, 2 a binary message, 0 closed, -1 an error. The texts:
-// 0 the message, 1 the protocol, 2 the close reason.
-@nodrops declare function tslang_ws_connect(url: string, headers: string): Opaque;
+// when tslang_ws_error is not 0. receive: 1 a text, 2 a binary message, 0 closed, 3 no
+// message in time, -1 an error. failure: 1 connect timed out, 2 a message longer than maxMessage. Times are in
+// milliseconds: of connect 0 is none, of receive -1. The texts: 0 the message, 1 the protocol, 2 the close reason.
+@nodrops declare function tslang_ws_connect(url: string, headers: string, timeout: int, maxMessage: int): Opaque;
 @nodrops declare function tslang_ws_error(ws: Opaque): int;
+@nodrops declare function tslang_ws_failure(ws: Opaque): int;
 @nodrops declare function tslang_ws_status(ws: Opaque): int;
 @nodrops declare function tslang_ws_close_code(ws: Opaque): int;
 @nodrops declare function tslang_ws_text_length(ws: Opaque, which: int): int;
 @nodrops declare function tslang_ws_text_copy_to(ws: Opaque, which: int, buffer: Opaque, count: int): void;
 @nodrops declare function tslang_ws_send(ws: Opaque, bytes: Opaque, count: int, binary: int): int;
-@nodrops declare function tslang_ws_receive(ws: Opaque): int;
+@nodrops declare function tslang_ws_receive(ws: Opaque, timeout: int): int;
 @nodrops declare function tslang_ws_close(ws: Opaque, code: int, reason: string, reasonLength: int): void;
 @nodrops declare function tslang_ws_free(ws: Opaque): void;
 
