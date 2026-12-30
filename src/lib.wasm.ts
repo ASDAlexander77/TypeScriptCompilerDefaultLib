@@ -56,6 +56,14 @@ type tm = [tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32, tm
 
 // seconds since the epoch, or -1; tm_year counts from 1900 and tm_mon from 0, as in C
 @nodrops declare function timegm(tv: Reference<tm>): long;
+@nodrops declare function parse_date(text: string): long;
+// Date.parse: outside the range of dates for a text that is none (a host gives -1 for it)
+@dllname("timeOfText")
+export function timeOfText(text: string): long {
+    const time = parse_date(text);
+    return time == -1 ? -8640000000000001 : time;
+}
+
 @dllname("makegmtime")
 export function makegmtime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64 {
     let tm1: tm = [seconds, minutes, hour, day, month, year, 0, 0, 0];
