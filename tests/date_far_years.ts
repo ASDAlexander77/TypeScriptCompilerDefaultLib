@@ -26,6 +26,12 @@ const l = new Date(2020, 0, 31, 12);
 l.setMonth(1, 29); assert(l.getMonth() == 1 && l.getDate() == 29 && l.getHours() == 12, "setMonth");
 l.setFullYear(2021, 5, 7); assert(l.getFullYear() == 2021 && l.getMonth() == 5 && l.getDate() == 7, "setFullYear");
 
+// the last second of 1969, which C's calendar functions give as -1, their error
+assert(Date.UTC(1969, 11, 31, 23, 59, 59, 500) == -500, "UTC " + Date.UTC(1969, 11, 31, 23, 59, 59, 500));
+const e = new Date(-500);
+const again = new Date(e.getFullYear(), e.getMonth(), e.getDate(), e.getHours(), e.getMinutes(), e.getSeconds(), 500);
+assert(again.getTime() == -500, "local " + again.getTime());
+
 // every day of 800 years, one after another
 let day = 0, month = 0, year = 1600;
 const lengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];

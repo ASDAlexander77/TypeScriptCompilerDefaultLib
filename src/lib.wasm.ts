@@ -57,18 +57,43 @@ type tm = [tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32, tm
 // seconds since the epoch, or -1; tm_year counts from 1900 and tm_mon from 0, as in C
 @nodrops declare function timegm(tv: Reference<tm>): long;
 @nodrops declare function parse_date(text: string): long;
-// Date.parse: outside the range of dates for a text that is none (a host gives -1 for it)
+// Date.parse: outside the range of dates for a text that is none. A host gives -1 for it, which is the last millisecond
+// of 1969 too: that one has ".999" in its text, and with ".998" in place of it is -2, where a text that is no date stays -1
 @dllname("timeOfText")
 export function timeOfText(text: string): long {
     const time = parse_date(text);
-    return time == -1 ? -8640000000000001 : time;
+    if (time != -1)
+    {
+        return time;
+    }
+
+    for (let i = 0; i + 3 < text.length; i++)
+    {
+        if (text[i] == "." && text[i + 1] == "9" && text[i + 2] == "9" && text[i + 3] == "9")
+        {
+            let before = "";
+            for (let j = 0; j < text.length; j++)
+            {
+                before += j == i + 3 ? "8" : text[j];
+            }
+
+            return parse_date(before) == -2 ? time : -8640000000000001;
+        }
+    }
+
+    return -8640000000000001;
+}
+
+// a host's -1 is the last second of 1969, but for a year no date has
+function __isNoTime(sec: long, year: i32): boolean {
+    return sec == -1 && (year > 200000 || year < -200000);
 }
 
 @dllname("makegmtime")
 export function makegmtime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64 {
     let tm1: tm = [seconds, minutes, hour, day, month, year, 0, 0, 0];
     const sec = timegm(Ref(tm1));
-    if (sec == -1)
+    if (__isNoTime(sec, year))
     {
         return sec;
     }
@@ -81,7 +106,7 @@ export function makegmtime(year: i32, month: i32, day: i32, hour: i32, minutes: 
 export function maketime(year: i32, month: i32, day: i32, hour: i32, minutes: i32, seconds: i32, milliseconds: i32): i64 {
     let tm1: tm = [seconds, minutes, hour, day, month, year, 0, 0, -1];
     const sec = mktime(Ref(tm1));
-    if (sec == -1)
+    if (__isNoTime(sec, year))
     {
         return sec;
     }
