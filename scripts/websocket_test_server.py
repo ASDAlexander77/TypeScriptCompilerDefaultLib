@@ -91,20 +91,47 @@ class Connection:
         last_close = "a frame after the close frame"
 
     def http(self, method, path, headers):
-        """A plain request, for the tests of fetch: the body is the method, the cookies and the body it came with."""
-        body = self.exactly(int(headers.get("content-length", "0"))).decode()
-        answer = f"{method} {headers.get('cookie', 'none')} {body}".encode()
+        """A plain request, for the tests of fetch: the body is the method, the cookies and the body it came with,
+        unless the path asks for something else."""
+        body = self.exactly(int(headers.get("content-length", "0")))
+        path, _, query = path.partition("?")
+        answer = f"{method} {headers.get('cookie', 'none')} ".encode() + body
         status, more = "200 OK", ""
         if path == "/http/set-cookie":
             more = "Set-Cookie: seen=yes; Path=/\r\n"
         elif path == "/http/redirect":
             status, more = "302 Found", "Set-Cookie: seen=yes; Path=/\r\nLocation: /http/echo\r\n"
+        elif path == "/http/slow-redirect":
+            time.sleep(0.4)
+            status, more = "302 Found", "Location: /http/idle?0.4\r\n"
+        elif path == "/http/idle":
+            time.sleep(float(query))
+        elif path == "/http/bytes":
+            answer = bytes(range(256)) * 1000
+        elif path == "/http/echo-body":
+            answer = body
+        elif path == "/http/x-headers":
+            answer = ";".join(f"{k}={v}" for k, v in headers.items() if k.startswith("x-")).encode()
         # "/http/stale": says it keeps the connection, and closes it a moment later
         keeps = "keep-alive" if path == "/http/stale" else "close"
-        self.sock.sendall((
-            f"HTTP/1.1 {status}\r\n{more}Content-Length: {len(answer)}\r\nConnection: {keeps}\r\n\r\n").encode() + answer)
+        size = f"Content-Length: {len(answer)}\r\n"
+        if path == "/http/cut":
+            size = "Content-Length: 1000\r\n"
+        elif path == "/http/cut-chunked":
+            size, answer = "Transfer-Encoding: chunked\r\n", b"5\r\nfirst\r\n"
+        elif path == "/http/to-end":
+            # no length: the body ends with the connection
+            size = ""
+        elif path == "/http/trickle":
+            size, answer = "Content-Length: 30\r\n", b""
+        head = f"HTTP/1.1 {status}\r\n{more}{size}Connection: {keeps}\r\n\r\n".encode()
+        self.sock.sendall(head if method == "HEAD" else head + answer)
         if path == "/http/stale":
             time.sleep(0.005)
+        elif path == "/http/trickle":
+            for _ in range(30):
+                time.sleep(0.1)
+                self.sock.sendall(b".")
 
     def serve(self):
         request = self.reader.readline().decode("latin-1")

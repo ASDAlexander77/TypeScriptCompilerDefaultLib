@@ -962,23 +962,6 @@ declare class URL {
 
 @final
 @owned
-declare class Response {
-    status: int;
-    headers: Headers;
-    private body: string;
-
-    @keeps("headers", "body")
-    constructor(status: int, headers: Headers, body: string);
-
-    get ok(): boolean;
-
-    text(): string;
-
-    json(): JsonValue;
-}
-
-@final
-@owned
 declare class __JsonText {
     private buffer: string;
     private used: int;
@@ -1082,9 +1065,6 @@ declare namespace JSON {
 // What a JSON text holds, by its types: told apart by `typeof`, `=== null` and Array.isArray; what is left is the
 // object. Made in less time than the `any` of JSON.parse: a number or a boolean is in its array itself.
 declare type JsNode = number | string | boolean | null | JsNode[] | Record<string, JsNode>;
-
-@owned
-declare function fetch(url: string, init?: { method?: string, headers?: [string, string][], body?: string }): Response;
 
 declare function setTimeout(callback: () => void, ms?: number): number;
 declare function setInterval(callback: () => void, ms?: number): number;

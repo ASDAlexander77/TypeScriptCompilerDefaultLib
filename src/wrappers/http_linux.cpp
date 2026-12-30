@@ -29,7 +29,12 @@ static size_t writeHeaders(char *ptr, size_t size, size_t nmemb, void *userdata)
     return size * nmemb;
 }
 
-extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const char *url, const char *headers, const char *body, size_t bodyLength)
+// lib.generics.ts makes "fetch timed out" of it
+static const int TIMED_OUT = -2;
+
+// `timeout` is for all of it, in milliseconds; 0 is none, and curl's own limits are left.
+extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const char *url, const char *headers,
+                                                    const void *body, size_t bodyLength, int timeout)
 {
     auto *response = new HttpResponse();
 
@@ -55,6 +60,17 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
     lib->easy_setopt(curl, CURLOPT_WRITEDATA, response);
     lib->easy_setopt(curl, CURLOPT_HEADERFUNCTION, writeHeaders);
     lib->easy_setopt(curl, CURLOPT_HEADERDATA, response);
+
+    // or curl waits for the body the answer's Content-Length tells of
+    if (strcmp(method, "HEAD") == 0)
+        lib->easy_setopt(curl, CURLOPT_NOBODY, 1L);
+
+    if (timeout > 0)
+    {
+        lib->easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout));
+        // curl's own is 5 minutes, which may be less
+        lib->easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeout));
+    }
 
     if (bodyLength > 0)
     {
@@ -91,7 +107,7 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
     }
     else
     {
-        response->errorCode = (int)res;
+        response->errorCode = res == CURLE_OPERATION_TIMEDOUT ? TIMED_OUT : (int)res;
     }
 
     if (headerList != nullptr)
@@ -131,9 +147,9 @@ extern "C" TSLANG_EXPORT size_t http_response_body_length(HttpResponse *r)
     return r->body.size();
 }
 
-extern "C" TSLANG_EXPORT void http_response_body_copy_to(HttpResponse *r, char *buffer, size_t count)
+extern "C" TSLANG_EXPORT void http_response_body_copy_to(HttpResponse *r, void *buffer, size_t count)
 {
-    r->body.copy(buffer, count);
+    r->body.copy(static_cast<char *>(buffer), count);
 }
 
 extern "C" TSLANG_EXPORT void http_response_free(HttpResponse *r)

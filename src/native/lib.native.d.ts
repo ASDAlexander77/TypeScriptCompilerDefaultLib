@@ -151,15 +151,15 @@ declare function GC_gcollect(): void;
 @nodrops declare function tslang_atomics_wait64(address: Reference<s64>, expected: s64, timeoutMs: number): int;
 @nodrops declare function tslang_atomics_notify(address: Opaque, count: int): int;
 
-// http
-@nodrops declare function http_request(method: string, url: string, headers: string, body: string, bodyLength: index): Opaque;
+// http. `timeout` is in milliseconds, 0 for none; the error code of a request that ran out of it is -2
+@nodrops declare function http_request(method: string, url: string, headers: string, body: Opaque, bodyLength: index, timeout: int): Opaque;
 @nodrops declare function http_response_success(r: Opaque): boolean;
 @nodrops declare function http_response_error_code(r: Opaque): int;
 @nodrops declare function http_response_status(r: Opaque): int;
 @nodrops declare function http_response_headers_length(r: Opaque): index;
 @nodrops declare function http_response_headers_copy_to(r: Opaque, buffer: string, count: index): void;
 @nodrops declare function http_response_body_length(r: Opaque): index;
-@nodrops declare function http_response_body_copy_to(r: Opaque, buffer: string, count: index): void;
+@nodrops declare function http_response_body_copy_to(r: Opaque, buffer: Opaque, count: index): void;
 @nodrops declare function http_response_free(r: Opaque): void;
 
 // WebSocket (wrappers/websocket.h). connect always gives a handle, which tslang_ws_free takes back; it failed
