@@ -90,6 +90,22 @@ class Connection:
         self.read_frame()
         last_close = "a frame after the close frame"
 
+    def http(self, method, path, headers):
+        """A plain request, for the tests of fetch: the body is the method, the cookies and the body it came with."""
+        body = self.exactly(int(headers.get("content-length", "0"))).decode()
+        answer = f"{method} {headers.get('cookie', 'none')} {body}".encode()
+        status, more = "200 OK", ""
+        if path == "/http/set-cookie":
+            more = "Set-Cookie: seen=yes; Path=/\r\n"
+        elif path == "/http/redirect":
+            status, more = "302 Found", "Set-Cookie: seen=yes; Path=/\r\nLocation: /http/echo\r\n"
+        # "/http/stale": says it keeps the connection, and closes it a moment later
+        keeps = "keep-alive" if path == "/http/stale" else "close"
+        self.sock.sendall((
+            f"HTTP/1.1 {status}\r\n{more}Content-Length: {len(answer)}\r\nConnection: {keeps}\r\n\r\n").encode() + answer)
+        if path == "/http/stale":
+            time.sleep(0.005)
+
     def serve(self):
         request = self.reader.readline().decode("latin-1")
         path = request.split(" ")[1]
@@ -97,6 +113,10 @@ class Connection:
         while (line := self.reader.readline().decode("latin-1").strip()) != "":
             name, _, value = line.partition(":")
             headers[name.strip().lower()] = value.strip()
+
+        if path.startswith("/http/"):
+            self.http(request.split(" ")[0], path, headers)
+            return
 
         if path == "/refuse":
             self.sock.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")

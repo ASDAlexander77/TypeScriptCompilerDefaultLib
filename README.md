@@ -155,7 +155,8 @@ share a file, a folder or a port with another test. `tests.ps1` needs PowerShell
 
 The default memory model is `gc`. A test whose first line starts with `// gc only` is
 skipped under any other model, one starting `// not own` under `-mm=own`, one starting `// not rc`
-under `-mm=rc`, and one starting `// linux only` by `tests.ps1` (it runs in `tests.sh`). A test that should run under every
+under `-mm=rc`, and one starting `// linux only` by `tests.ps1` (it runs in `tests.sh`), and one
+starting `// windows only` by `tests.sh`. A test that should run under every
 model but has a part that can't, branches on `__MEMORY_MODEL__` instead.
 
 A test's functions are global symbols, so on Linux one named like a libc function (`read`,
@@ -174,8 +175,8 @@ A test that reads standard input (`console.readLine`) gets it from `tests/<name>
 `tests.ps1` and `tests.sh` pipe into it. `.gitattributes` keeps those files byte for byte, so a
 `\r\n` in one stays part of the test. Under `tests.sh` a test without one reads an empty input.
 
-`tests/websocket.ts` talks to `scripts/websocket_test_server.py`, which both scripts start. That needs
-Python; without it the test is skipped.
+A test whose first line starts with `// websocket server` (or `// windows only, websocket server`) talks to
+`scripts/websocket_test_server.py`, which both scripts start. That needs Python; without it the test is skipped.
 
 ## Docs
 

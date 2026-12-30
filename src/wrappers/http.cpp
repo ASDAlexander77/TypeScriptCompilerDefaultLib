@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <winhttp.h>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,20 @@ static std::string narrow(const wchar_t *s, DWORD lenChars)
     return result;
 }
 
+// One for the process, never closed: a session that has sent a request leaves a handle behind in WinHTTP when it
+// is closed, and with one per request a program that kept fetching ran up handles without end. Null, and
+// GetLastError, when there is none.
+static HINTERNET openSession()
+{
+    static std::mutex lock;
+    static HINTERNET session = nullptr;
+    std::lock_guard<std::mutex> guard(lock);
+    if (session == nullptr)
+        session = WinHttpOpen(L"tslang-fetch/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+                              WINHTTP_NO_PROXY_BYPASS, 0);
+    return session;
+}
+
 extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const char *url, const char *headers, const char *body, size_t bodyLength)
 {
     auto *response = new HttpResponse();
@@ -69,10 +84,7 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
 
     bool isHttps = urlComp.nScheme == INTERNET_SCHEME_HTTPS;
 
-    HINTERNET hSession = WinHttpOpen(L"tslang-fetch/1.0",
-                                      WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                                      WINHTTP_NO_PROXY_NAME,
-                                      WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET hSession = openSession();
     if (hSession == nullptr)
     {
         response->errorCode = GetLastError();
@@ -83,7 +95,6 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
     if (hConnect == nullptr)
     {
         response->errorCode = GetLastError();
-        WinHttpCloseHandle(hSession);
         return response;
     }
 
@@ -100,12 +111,18 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
     {
         response->errorCode = GetLastError();
         WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
         return response;
     }
 
+    // The session would give the cookies of one fetch to the next. The program's own Cookie header is still sent.
+    // And WinHTTP keeps connections for the whole process: a request on one the server has closed meanwhile fails
+    // with 12030, and to send it again is not safe, as the server may have got it. It has to be off for every
+    // request: one without keep-alive still takes a connection that another left.
+    DWORD disabled = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_KEEP_ALIVE;
+    BOOL sent = WinHttpSetOption(hRequest, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled));
+
     std::wstring wHeaders = widen(headers);
-    BOOL sent = WinHttpSendRequest(hRequest,
+    sent = sent && WinHttpSendRequest(hRequest,
                                     wHeaders.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : wHeaders.c_str(),
                                     wHeaders.empty() ? 0 : (DWORD)-1L,
                                     (LPVOID)(body != nullptr && bodyLength > 0 ? body : WINHTTP_NO_REQUEST_DATA),
@@ -120,7 +137,6 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
         response->errorCode = GetLastError();
         WinHttpCloseHandle(hRequest);
         WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
         return response;
     }
 
@@ -162,7 +178,6 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
 
     WinHttpCloseHandle(hRequest);
     WinHttpCloseHandle(hConnect);
-    WinHttpCloseHandle(hSession);
 
     return response;
 }

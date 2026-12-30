@@ -61,6 +61,11 @@ const posted = fetch("http://example.com/api", {
   `Headers..size` COMDAT symbols) when a program using `Headers` was compiled and
   linked against the static default lib. Parallel arrays sidestep it; header lists
   are always small, so the O(n) lookup cost is negligible.
+- **No cookies are kept.** A cookie a response sets is not sent by a later `fetch`, nor to the page a redirect
+  leads to. The program's own `Cookie` header is sent.
+- **Each `fetch` makes its own connection**, so many small requests to one server pay for that each time, over
+  `https` most. One kept from an earlier request may be closed by the server just as it is used, and a `POST`
+  that fails so can't be sent again safely.
 - **`json()` returns a `JsonValue`**, read through its accessors, as `JsonValue.parse` gives one; `JSON.parse(await
   r.text())` gives an `any` read by name. See `JSON.parse` in the README.
 
@@ -68,7 +73,8 @@ const posted = fetch("http://example.com/api", {
 
 Native networking lives in `src/wrappers/`:
 
-- **Windows** (`http.cpp`): uses WinHTTP. Strings are converted UTF-8 ↔ UTF-16 at the
+- **Windows** (`http.cpp`): uses WinHTTP, with one session for the process: a session for each request left
+  a handle behind each time. Strings are converted UTF-8 ↔ UTF-16 at the
   WinHTTP boundary only; everywhere else in the runtime, strings are narrow/UTF-8
   (see `lib.win32.ts`'s CRT bindings for the established convention).
 - **Linux** (`http_linux.cpp`): uses libcurl, loaded with `dlopen` (`libcurl.so.4`) on the first

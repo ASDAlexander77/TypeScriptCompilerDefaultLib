@@ -178,7 +178,7 @@ function Test-LinuxOnly([string]$path) {
 
 # A test that needs scripts\websocket_test_server.py says so on its first line ("// websocket server: ...").
 function Test-WebSocketServer([string]$path) {
-    return (Get-Content $path -TotalCount 1) -match '^// websocket server'
+    return (Get-Content $path -TotalCount 1) -match '^// (windows only, )?websocket server'
 }
 
 # Starts that server and gives its process, or nothing when it did not start (no Python). Where it listens goes
