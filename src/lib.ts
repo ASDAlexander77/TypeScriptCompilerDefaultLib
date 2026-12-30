@@ -1487,21 +1487,33 @@ export class Date {
 @final
 export class MatchIndicesResults
 {
-    constructor(private match: Opaque, private lastIndex: index = 0) {
+    // where the match starts and ends in the text, and of each group both, -1 for one that took no part (MatchResults)
+    private from: index = 0;
+
+    private to: index = 0;
+
+    private groupsAt: int[] = [];
+
+    constructor(from: index, to: index, groupsAt: int[]) {
+        this.from = from;
+        this.to = to;
+        this.groupsAt = groupsAt.slice();
     }
 
     [index: number]: [index, index];
 
-    get(index: number) {        
-        const pos = regexp_match_results_sub_match_position(this.match, index);
-        const len = regexp_match_results_sub_match_length(this.match, index);
-        const res: [index, index] = [pos + this.lastIndex, pos + len + this.lastIndex];
+    get(index: number) {
+        const at = (<int>index - 1) * 2;
+        const isGroup = at >= 0 && at < this.groupsAt.length && this.groupsAt[at] >= 0;
+        const from: index = at < 0 ? this.from : isGroup ? <index>this.groupsAt[at] : this.to;
+        const to: index = isGroup ? <index>this.groupsAt[at + 1] : this.to;
+        const res: [index, index] = [from, to];
         return res;
     }
 
-    get length() {
-        return regexp_match_results_size(this.match);
-    }    
+    get length(): index {
+        return <index>(<int>this.groupsAt.length / 2) + 1;
+    }
 }
 
 // The names of the groups of a pattern that have one, and their numbers. The names are read from the pattern, where the
@@ -1592,39 +1604,59 @@ function namedReplacementOf(source: string, replacement: string): string {
 @final
 export class MatchResults
 {
-    // `text`: the searched text, what `input` gives. Under -mm=own a stored string is a copy, and a copy of the whole
+    // where the match starts and ends in the text
+    private from: index = 0;
+
+    private to: index = 0;
+
+    // ...and each group of the pattern, one after another; -1 for one that took no part in the match
+    private groupsAt: int[] = [];
+
+    // `match`: what the search gave, read here and not kept: the next search writes over it (#254). `text`: the searched
+    // text, what `input` gives. Under -mm=own a stored string is a copy, and a copy of the whole
     // text for every match made a loop of exec grow with the square of the text (#207): there the result holds `lent`,
     // the address of the text itself, and `text` is empty. The result reads what it matched out of the searched text
     // anyway, so it may not outlive it: exec says @borrows("s"), and the compiler refuses a result that would
     // (TypeScriptCompiler#2476).
-    constructor(private match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "", private text = "",
+    constructor(match: Opaque, private hasIndices = false, private lastIndex: index = 0, private source = "", private text = "",
         private lent: Opaque | null = null) {
+        this.from = lastIndex + regexp_match_results_prefix_length(match);
+        this.to = lastIndex + regexp_match_results_suffix_position(match);
+        const size: int = <int>regexp_match_results_size(match);
+        // (made in its size at once: grown by pushes, it was allocated more than once)
+        if (size > 1) this.groupsAt.length = (size - 1) * 2;
+        for (let i: int = 1; i < size; i++) {
+            const matched = regexp_match_results_sub_match_matched(match, i);
+            const from = matched ? <int>(lastIndex + regexp_match_results_sub_match_position(match, i)) : -1;
+            this.groupsAt[i * 2 - 2] = from;
+            this.groupsAt[i * 2 - 1] = matched ? from + <int>regexp_match_results_sub_match_length(match, i) : -1;
+        }
     }
 
     [index: number]: string | undefined;
 
     // undefined for a group that took no part in the match, as in JavaScript (TypeScriptCompiler#2125)
     get(index: number): string | undefined {
-        if (!regexp_match_results_sub_match_matched(this.match, index)) return undefined;
+        if (index == 0) return this.between(this.from, this.to);
 
-        const len = regexp_match_results_sub_match_str_length(this.match, index);
-        let buffer = "".clone().resize(len);
-        regexp_match_results_sub_match_str_copy_to(this.match, index, Ref(buffer[0]), len);
-        return buffer;
+        const at = (<int>index - 1) * 2;
+        if (at < 0 || at >= this.groupsAt.length || this.groupsAt[at] < 0) return undefined;
+
+        return this.between(<index>this.groupsAt[at], <index>this.groupsAt[at + 1]);
     }
 
-    get length() {
-        return regexp_match_results_size(this.match);
+    get length(): index {
+        return <index>(<int>this.groupsAt.length / 2) + 1;
     }
 
     // where the match starts in the text
     get index(): number {
-        return this.lastIndex + regexp_match_results_prefix_length(this.match);
+        return this.from;
     }
 
     // where the match starts, counted from where the search did
     get start(): index {
-        return regexp_match_results_prefix_length(this.match);
+        return this.from - this.lastIndex;
     }
 
     get indices() {
@@ -1633,7 +1665,14 @@ export class MatchResults
         //    return undefined;
         // a new one each time: it holds no state of its own, and a cached one in a field could
         // only be lent out, never returned, under -mm=own
-        return new MatchIndicesResults(this.match, this.lastIndex);
+        return new MatchIndicesResults(this.from, this.to, this.groupsAt);
+    }
+
+    // the array it is in JavaScript (JSON.stringify): a group that took no part in the match is null
+    toJSON(): (string | undefined)[] {
+        const items: (string | undefined)[] = [];
+        for (let i = 0; i < this.length; i++) items.push(this.get(i));
+        return items;
     }
 
     // what the named groups of the pattern matched, by name; undefined when it has none. One that took no part in the match is
@@ -1660,6 +1699,20 @@ export class MatchResults
         }
 
         return this.text;
+    }
+
+    // (after the members lib.d.ts declares: a program calls those by their place in the class's table)
+    // a part of the text searched
+    private between(from: index, to: index): string {
+        const len = to - from;
+        const buffer = "".clone().resize(len);
+        if (__MEMORY_MODEL__ == "own") {
+            memcpy(<Opaque>Ref(buffer[0]), <Opaque>Ref((<string><Opaque>this.lent)[from]), len);
+        } else {
+            memcpy(<Opaque>Ref(buffer[0]), <Opaque>Ref(this.text[from]), len);
+        }
+
+        return buffer;
     }
 }
 
@@ -1697,6 +1750,13 @@ export class RegExpMatchArray
         }
 
         return text;
+    }
+
+    // the array it is in JavaScript (JSON.stringify): a group that took no part in the match is null
+    toJSON(): (string | undefined)[] {
+        const items: (string | undefined)[] = [];
+        for (let i = 0; i < this.length; i++) items.push(this.get(i));
+        return items;
     }
 
     // what the named groups of the pattern matched, by name; undefined when it has none. One that took no part in the match is
@@ -1751,8 +1811,6 @@ export class RegExp
 
     lastIndex: index = 0;
 
-    private match: Opaque | null = null;
-
     // the compiled program of the pattern, which every match is made by (regex.cpp's regexp_program); null where the
     // library keeps no more of them, and the matches then give the source and flags
     private program: Opaque | null = null;
@@ -1796,7 +1854,7 @@ export class RegExp
     // the result reads the text it was found in (-mm=own: it may not outlive `s`, #207)
     @borrows("s")
     exec(s: string): MatchResults | null {
-        return this.execOf(s, REGEXP_TEXT_UNKNOWN, true);
+        return this.execOf(s, REGEXP_TEXT_UNKNOWN);
     }
 
     test(s: string) {
@@ -1957,10 +2015,12 @@ export class RegExp
                 return result;
             }
 
-            const groups = new MatchResults(cmatch);
-            for (let i = 1; i < groups.length; i++)
+            const size: int = <int>regexp_match_results_size(cmatch);
+            for (let i: int = 1; i < size; i++)
             {
-                result.push(groups.get(i) ?? "");
+                const from = q + regexp_match_results_sub_match_position(cmatch, i);
+                result.push(regexp_match_results_sub_match_matched(cmatch, i)
+                    ? s.substring(from, from + regexp_match_results_sub_match_length(cmatch, i)) : "");
                 if (result.length == limit)
                 {
                     regexp_free(cmatch);
@@ -1980,11 +2040,8 @@ export class RegExp
 
     // other methods
     [Symbol.dispose]() {
-        // Close object.
-        const ptr = this.match;
-        this.match = null;
-        regexp_free(ptr);
-    }    
+        // (nothing of the pattern's own is kept: a match is given back by the search that made it, #254)
+    }
 
     // `/a+/gi` (TypeScriptCompiler#2140); a pattern of none is `/(?:)/`, and a line break in it is `\n`
     toString(): string {
@@ -2037,11 +2094,9 @@ export class RegExp
     }
 
     // exec for a caller that knows what the text is, REGEXP_TEXT_ASCII or REGEXP_TEXT_WIDE: match, matchAll, split and
-    // the replaces look at the text once, where each exec of theirs would look at it again (#199). `keepsInput`: the
-    // result has the text as its `input`. Those callers read what was matched and where, never `input`, and say false:
-    // under -mm=own a result holds a copy of the text, one for every match of a loop
+    // the replaces look at the text once, where each exec of theirs would look at it again (#199)
     @borrows("s")
-    execOf(s: string, kind: int, keepsInput: boolean): MatchResults | null {
+    execOf(s: string, kind: int): MatchResults | null {
         // (a pattern neither global nor sticky searches from the start, whatever lastIndex says)
         const moves = this.global || this.sticky;
         // past the end there is nothing to search, and nothing to read: as in JavaScript the
@@ -2053,7 +2108,7 @@ export class RegExp
         }
 
         const lastIndex: index = moves ? this.lastIndex : 0;
-        const cmatch = this.execAt(s, lastIndex, this.match, s.length);
+        const cmatch = this.execAt(s, lastIndex, null, s.length);
         if (!cmatch)
         {
             if (moves)
@@ -2062,11 +2117,10 @@ export class RegExp
             return null;
         }
 
-        this.match = cmatch;
-
         // a sticky one matches where lastIndex is, and nowhere after it (TypeScriptCompiler#2127)
         if (this.sticky && regexp_match_results_prefix_length(cmatch) != 0)
         {
+            regexp_free(cmatch);
             this.lastIndex = 0;
             return null;
         }
@@ -2074,14 +2128,15 @@ export class RegExp
         if (moves)
             this.lastIndex = lastIndex + regexp_match_results_suffix_position(cmatch);
 
-        if (!keepsInput)
-            return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, "");
-
         if (__MEMORY_MODEL__ == "own") {
-            return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, "", <Opaque>s);
+            const lending = new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, "", <Opaque>s);
+            regexp_free(cmatch);
+            return lending;
+        } else {
+            const result = new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
+            regexp_free(cmatch);
+            return result;
         }
-
-        return new MatchResults(cmatch, this.hasIndices, lastIndex, this.source, s);
     }
 
     // The next match of a search for every one (`match` of a "g" pattern), as text, or null when there is no more. A
@@ -2095,22 +2150,22 @@ export class RegExp
         }
 
         const lastIndex: index = this.lastIndex;
-        const cmatch = this.execAt(s, lastIndex, this.match, s.length);
+        const cmatch = this.execAt(s, lastIndex, null, s.length);
         if (!cmatch)
         {
             this.lastIndex = 0;
             return null;
         }
 
-        this.match = cmatch;
         const start = regexp_match_results_prefix_length(cmatch);
+        const end = lastIndex + regexp_match_results_suffix_position(cmatch);
+        regexp_free(cmatch);
         if (this.sticky && start != 0)
         {
             this.lastIndex = 0;
             return null;
         }
 
-        const end = lastIndex + regexp_match_results_suffix_position(cmatch);
         this.lastIndex = end;
         return s.substring(lastIndex + start, end);
     }
@@ -2416,7 +2471,7 @@ namespace __String {
         const kind: int = textKind(this);
         while (true)
         {
-            const result = expr.execOf(this, kind, false);
+            const result = expr.execOf(this, kind);
             if (result == null)
                 break;
 
@@ -2626,7 +2681,7 @@ namespace __String {
             while (true)
             {
                 const start = pattern.global ? pattern.lastIndex : 0;
-                const result = pattern.execOf(this, kind, false);
+                const result = pattern.execOf(this, kind);
                 if (result == null)
                     break;
 
@@ -2669,7 +2724,7 @@ namespace __String {
         while (true)
         {
             const start = pattern.global ? pattern.lastIndex : 0;
-            const result = pattern.execOf(this, kind, false);
+            const result = pattern.execOf(this, kind);
             if (result == null)
                 break;
 

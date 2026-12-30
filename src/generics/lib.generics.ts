@@ -4090,6 +4090,13 @@ namespace JSON {
             return;
         }
 
+        // what its own toJSON() gives, as of one written by its type: a Date is its ISO text (TypeScriptCompiler#2800)
+        if (typeof value["toJSON"] === "function") {
+            writeAny(out, value.toJSON(), seen);
+            seen.pop();
+            return;
+        }
+
         out.begin(true);
         for (const key in value) {
             const field = value[key];
