@@ -69,7 +69,8 @@ while (ws.isOpen) {
   answers with something else (`the server answered 403`), and a `SyntaxError` when the URL is not `ws://`
   or `wss://`. Redirects are not followed.
   `timeout` is for the whole of it, and running out of it is an `Error` (`WebSocket connect timed out`).
-  Without one the platform's own limits hold.
+  Without one the platform's own limits hold. On Linux it does not end a name lookup that hangs when libcurl is older
+  than 7.87.
 - `receive` waits for the next whole message, for as long as it takes. It gives `null` once either side has
   closed the connection. A connection that was lost instead is an `Error`.
 - `receive(timeout)` waits that many milliseconds at most, and `receive(0)` only takes what is there. When

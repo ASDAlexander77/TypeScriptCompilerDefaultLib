@@ -5,6 +5,10 @@
 #include <dlfcn.h>
 #include <mutex>
 
+// CURLOPT_QUICK_EXIT, by its number: the headers of curl before 7.87 have no name for it, and a libcurl that old
+// refuses it. Without it curl waits for a name lookup that is still under way when the time is up.
+static const CURLoption QUICK_EXIT = static_cast<CURLoption>(322);
+
 // libcurl is loaded on the first request (GitHub #1212), not linked: every program linked libcurl and the ~30
 // libraries it needs, a fetch or not (`print("hi")` loaded 36 libraries against 6). curl.h gives the types and
 // constants only; the functions are looked up in libcurl.so.4, the name its ABI has kept since 2006. A program

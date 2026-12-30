@@ -70,9 +70,7 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
         lib->easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout));
         // curl's own is 5 minutes, which may be less
         lib->easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeout));
-        // CURLOPT_QUICK_EXIT, by its number, as the headers of curl before 7.87 have no name for it, and a libcurl
-        // that old refuses it: or curl waits for a name lookup that is still under way when the time is up.
-        lib->easy_setopt(curl, static_cast<CURLoption>(322), 1L);
+        lib->easy_setopt(curl, QUICK_EXIT, 1L);
     }
 
     if (bodyLength > 0)
