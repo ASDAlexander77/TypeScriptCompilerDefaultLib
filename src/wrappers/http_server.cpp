@@ -38,6 +38,7 @@
 #include <string_view>
 #include <vector>
 
+#include "stop.h"
 #include "tslang_export.h"
 
 #if defined(_MSC_VER) && !defined(__clang__) && !defined(_DEBUG)
@@ -813,7 +814,7 @@ void poll_once(Server &server, Connections &whole)
         entries[1].events = 0;
     }
 
-    const int got = wait_for(entries.data(), count, static_cast<int>(std::min<long long>(wait, 1 << 30)));
+    const int got = wait_for(entries.data(), count, stop_slice(static_cast<int>(std::min<long long>(wait, 1 << 30))));
     if (got < 0 && !interrupted(last_error()))
     {
         // no memory for it, say: not a loop at full speed
@@ -898,6 +899,14 @@ void release(Server &server)
             *s = NO_SOCKET;
         }
     }
+}
+
+// with the lock: tslang_http_server_next gives no more requests
+void end(Server &server)
+{
+    server.closed = true;
+    send(server.waker, "", 1, SEND_FLAGS);
+    server.changed.notify_all();
 }
 
 Socket make_waker()
@@ -1036,18 +1045,35 @@ TSLANG_EXPORT void *tslang_http_server_next(void *handle)
     Request *next = nullptr;
     std::unique_lock<std::mutex> lock(server.lock);
     server.users++;
+    // the handler that ran on this thread is done
+    stop_hold(false);
     while (!server.closed)
     {
+        if (stop_take())
+        {
+            end(server);
+            break;
+        }
+
         if (!server.ready.empty())
         {
             next = server.ready.front()->request.release();
             server.ready.erase(server.ready.begin());
+            stop_hold(true);
             break;
         }
 
         if (server.polling)
         {
-            server.changed.wait(lock);
+            if (stop_watched())
+            {
+                server.changed.wait_for(lock, milliseconds(stop_slice(-1)));
+            }
+            else
+            {
+                server.changed.wait(lock);
+            }
+
             continue;
         }
 
@@ -1085,15 +1111,11 @@ TSLANG_EXPORT void tslang_http_server_close(void *handle)
         return;
     }
 
-    server.closed = true;
+    end(server);
     if (server.users == 0)
     {
         release(server);
-        return;
     }
-
-    send(server.waker, "", 1, SEND_FLAGS);
-    server.changed.notify_all();
 }
 
 // `which`: 0 the method, 1 the url, 2 the headers, 3 the body

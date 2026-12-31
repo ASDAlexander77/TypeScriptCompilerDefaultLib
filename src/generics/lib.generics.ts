@@ -49,6 +49,12 @@ function __is<V extends T, T>(t: T): t is V {
 // we need to make it generic to prevent multiple declaration of the same reference name
 function sleep<T = u32>(milliseconds: T): void {
     std_this_thread_sleep_for(milliseconds);
+    tslang_stop_end_wait();
+}
+
+// what tslang_stop_end_wait calls
+function __throw_stop_error<T = int>(): void {
+    throw new StopError();
 }
 
 function __is_any<V extends never>(t: V): t is V {
@@ -2549,8 +2555,9 @@ class MessageQueue<T> {
     }
 
     // The next item. Waits for one up to `timeout` milliseconds (none: as long as it takes); undefined
-    // when the time is up, or once the queue is closed and nothing is left in it.
-    take(timeout?: number): T | undefined {
+    // when the time is up, or once the queue is closed and nothing is left in it. With `stops` it is one of the waits that
+    // process.untilStopped ends.
+    take(timeout?: number, stops = false): T | undefined {
         const forever = timeout == undefined;
         const deadline = forever ? 0 : Date.now() + timeout;
         while (true) {
@@ -2572,14 +2579,22 @@ class MessageQueue<T> {
                 return undefined;
             }
 
-            if (forever) {
+            let left = forever ? 0 : deadline - Date.now();
+            if (!forever && left <= 0) {
+                return undefined;
+            }
+
+            const looks = stops && tslang_stop_watched() != 0;
+            if (looks) {
+                tslang_stop_end_wait();
+                if (forever || left > 50) {
+                    left = 50;
+                }
+            }
+
+            if (forever && !looks) {
                 Atomics.wait(this.sync, 1, seen);
             } else {
-                const left = deadline - Date.now();
-                if (left <= 0) {
-                    return undefined;
-                }
-
                 Atomics.wait(this.sync, 1, seen, left);
             }
         }
@@ -2785,7 +2800,9 @@ class Worker<In, Out> {
     // been taken.
     receive(timeout?: number): MessageEvent<Out> | undefined {
         while (true) {
-            const post = this.toCreator.value.take(timeout);
+            // also when there is always a message
+            tslang_stop_end_wait();
+            const post = this.toCreator.value.take(timeout, true);
             if (post == undefined) {
                 return undefined;
             }
@@ -2824,8 +2841,12 @@ class Worker<In, Out> {
     dispatch(timeout?: number): int {
         let count = 0;
         let wait = timeout == undefined ? 0 : timeout;
+        if (wait > 0) {
+            tslang_stop_end_wait();
+        }
+
         while (true) {
-            const post = this.toCreator.value.take(wait);
+            const post = this.toCreator.value.take(wait, true);
             if (post == undefined) {
                 return count;
             }
@@ -3179,6 +3200,35 @@ namespace process {
         }
 
         return args;
+    }
+
+    // Runs the function, and gives whether the program was stopped meanwhile: by Ctrl+C, or by the system. What this thread
+    // waits for then throws a StopError, which ends the function; the program goes on after untilStopped, and can clean up.
+    // A second stop ends it at once. See docs/process-fs.md.
+    function untilStopped<T = int>(run: () => void) {
+        const begun = tslang_stop_begin(__throw_stop_error<int>);
+        if (begun < 0) {
+            throw new Error("process.untilStopped runs on another thread");
+        }
+
+        let stopped = false;
+        try {
+            run();
+        } catch (e: StopError) {
+            // within another one the stop is that one's
+            if (begun == 0) {
+                throw e;
+            }
+        } finally {
+            stopped = tslang_stop_end() != 0;
+        }
+
+        return stopped;
+    }
+
+    // whether untilStopped was stopped, for a long calculation, which waits for nothing; on any thread
+    function stopping<T = int>() {
+        return tslang_stop_requested() != 0;
     }
 
     // What parseArgs gives: the options, and what is none
@@ -3811,6 +3861,7 @@ namespace fs {
             }
 
             const count = tslang_watch_wait(handle, limit);
+            tslang_stop_end_wait();
             if (count < 0) {
                 throw new Error(__watch_text(handle, -1));
             }
@@ -4040,6 +4091,11 @@ namespace child_process {
             started = tslang_child_run(child, <Opaque>text, -1, timeout, inherit);
         }
 
+        if (tslang_stop_pending() != 0) {
+            tslang_child_free(child);
+            tslang_stop_end_wait();
+        }
+
         if (started != 0) {
             const message = __child_text(child, 3);
             tslang_child_free(child);
@@ -4109,13 +4165,17 @@ namespace child_process {
         write(bytes: Uint8Array) {
             const child = this.opened("write");
             if (bytes.length > 0) {
-                this.check(child, tslang_child_write(child, <Opaque>bytes.__elementRef(0), bytes.length));
+                const written = tslang_child_write(child, <Opaque>bytes.__elementRef(0), bytes.length);
+                tslang_stop_end_wait();
+                this.check(child, written);
             }
         }
 
         writeText(text: string) {
             const child = this.opened("write");
-            this.check(child, tslang_child_write(child, <Opaque>text, text.length));
+            const written = tslang_child_write(child, <Opaque>text, text.length);
+            tslang_stop_end_wait();
+            this.check(child, written);
         }
 
         // that was all: a program that reads its stdin sees its end
@@ -4166,6 +4226,7 @@ namespace child_process {
 
             tslang_child_close_input(child);
             const ended = tslang_child_wait(child, this.limit(timeout));
+            tslang_stop_end_wait();
             this.check(child, ended);
             return ended != 0;
         }
@@ -4231,6 +4292,7 @@ namespace child_process {
         private nextLine(which: int, timeout?: number): string | undefined {
             const child = this.opened("read");
             const length = tslang_child_next(child, which, 1, this.limit(timeout));
+            tslang_stop_end_wait();
             this.check(child, length);
             if (length < 0) {
                 return undefined;
@@ -4247,6 +4309,7 @@ namespace child_process {
         private nextBytes(which: int, timeout?: number): Uint8Array | undefined {
             const child = this.opened("read");
             const length = tslang_child_next(child, which, 0, this.limit(timeout));
+            tslang_stop_end_wait();
             this.check(child, length);
             if (length <= 0) {
                 return undefined;
@@ -5419,6 +5482,11 @@ function fetch<T = u8>(url: string, init?: { method?: string, headers?: [string,
     const r = bytes != undefined && bytes.length > 0
         ? http_request(method, url, headers, <Opaque>bytes.__elementRef(0), bytes.length, timeout)
         : http_request(method, url, headers, <Opaque>text, text.length, timeout);
+    if (tslang_stop_pending() != 0) {
+        http_response_free(r);
+        tslang_stop_end_wait();
+    }
+
     if (!http_response_success(r)) {
         const code = http_response_error_code(r);
         http_response_free(r);
@@ -5582,7 +5650,7 @@ namespace http {
             }
         }
 
-        // Answers requests until close(). With `threads` above 1 the handler runs on several at once, this one among them.
+        // Answers requests until close(), or until process.untilStopped is stopped. With `threads` above 1 the handler runs on several at once, this one among them.
         run(): void {
             // -mm=rc: all of them take and drop references to what the handler captured, so the counts change atomically
             // from here on (erased under the other models)
@@ -5785,6 +5853,11 @@ class WebSocket<T = u8> {
         }
 
         const handle = tslang_ws_connect(url, headers, timeout, maxMessage);
+        if (tslang_stop_pending() != 0) {
+            tslang_ws_free(handle);
+            tslang_stop_end_wait();
+        }
+
         const code = tslang_ws_error(handle);
         if (code != 0) {
             const status = tslang_ws_status(handle);
@@ -5849,6 +5922,7 @@ class WebSocket<T = u8> {
         }
 
         this.kind = tslang_ws_receive(handle, timeout);
+        tslang_stop_end_wait();
         if (this.kind < 0) {
             const code = tslang_ws_error(handle);
             const failure = tslang_ws_failure(handle);

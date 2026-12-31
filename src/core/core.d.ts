@@ -59,6 +59,11 @@ declare class SuppressedError extends Error {
 }
 
 @owned
+declare class StopError extends Error {
+    constructor(message?: string);
+}
+
+@owned
 declare class ErrorEvent {
     public message: string;
     constructor(message: string);

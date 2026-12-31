@@ -5,6 +5,7 @@
 #include <mutex>
 #include <string>
 
+#include "stop.h"
 #include "websocket.h"
 
 #pragma comment(lib, "winhttp.lib")
@@ -119,6 +120,21 @@ static DWORD left(ULONGLONG deadline)
 
     ULONGLONG now = GetTickCount64();
     return now >= deadline ? 0 : static_cast<DWORD>(deadline - now);
+}
+
+// Operation::wait until `deadline`, or a stop: then false too
+static bool waitOrStop(Operation &operation, ULONGLONG deadline)
+{
+    for (;;)
+    {
+        // INFINITE is -1, and a timeout an int
+        auto rest = left(deadline);
+        auto step = static_cast<DWORD>(stop_slice(static_cast<int>(rest)));
+        if (operation.wait(step))
+            return true;
+        if (step == rest || stop_pending())
+            return false;
+    }
 }
 
 static void CALLBACK onStatus(HINTERNET handle, DWORD_PTR context, DWORD status, LPVOID information, DWORD)
@@ -237,14 +253,14 @@ static DWORD upgrade(WebSocketClient *ws, ULONGLONG deadline)
                             ws->headers.empty() ? 0 : static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, context))
         return GetLastError();
 
-    if (!ws->handshake.wait(left(deadline)))
+    if (!waitOrStop(ws->handshake, deadline))
         return ERROR_WINHTTP_TIMEOUT;
     if (ws->handshake.error != NO_ERROR)
         return ws->handshake.error;
 
     if (!WinHttpReceiveResponse(ws->request, nullptr))
         return GetLastError();
-    if (!ws->handshake.wait(left(deadline)))
+    if (!waitOrStop(ws->handshake, deadline))
         return ERROR_WINHTTP_TIMEOUT;
     if (ws->handshake.error != NO_ERROR)
         return ws->handshake.error;
@@ -404,7 +420,7 @@ extern "C" TSLANG_EXPORT int tslang_ws_receive(WebSocketState *state, int timeou
                 return ws->fail(error);
         }
 
-        if (!ws->receiving.wait(left(deadline)))
+        if (!waitOrStop(ws->receiving, deadline))
             return WS_NOT_YET;
 
         ws->receivePending = false;

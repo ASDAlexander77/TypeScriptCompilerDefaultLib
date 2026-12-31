@@ -4,6 +4,7 @@
 #include <mutex>
 #include <string>
 
+#include "stop.h"
 #include "tslang_export.h"
 
 #pragma comment(lib, "winhttp.lib")
@@ -104,7 +105,18 @@ struct HttpExchange
             left = static_cast<DWORD>(deadline - now);
         }
 
-        return WaitForSingleObject(done, left) == WAIT_OBJECT_0 ? error : ERROR_WINHTTP_TIMEOUT;
+        for (;;)
+        {
+            // INFINITE is -1, and a timeout an int
+            auto step = static_cast<DWORD>(stop_slice(static_cast<int>(left)));
+            if (WaitForSingleObject(done, step) == WAIT_OBJECT_0)
+                return error;
+            // for a stop the library has an error of its own
+            if (step == left || stop_pending())
+                return ERROR_WINHTTP_TIMEOUT;
+            if (left != INFINITE)
+                left -= step;
+        }
     }
 };
 
