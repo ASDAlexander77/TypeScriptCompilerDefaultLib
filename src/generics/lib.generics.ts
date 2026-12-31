@@ -4412,6 +4412,31 @@ function __native_int<T = int>(value: number): int {
     return value >= 2147483647 ? 2147483647 : <int>value;
 }
 
+// the bytes of a Response or an http.Request as a string of its own, and as an array of its own
+function __body_text<T = u8>(data: u8[]): string {
+    const count = data.length;
+    const buffer: u8[] = [];
+    buffer.length = count + 1;
+    buffer[count] = 0;
+    if (count > 0) {
+        memcpy(<Opaque>Ref(buffer[0]), <Opaque>Ref(data[0]), count);
+    }
+
+    // a copy: buffer goes with this function
+    return <string><Opaque>Ref(buffer[0]) + "";
+}
+
+function __body_copy<T = u8>(data: u8[]): u8[] {
+    const count = data.length;
+    const copy: u8[] = [];
+    copy.length = count;
+    if (count > 0) {
+        memcpy(<Opaque>Ref(copy[0]), <Opaque>Ref(data[0]), count);
+    }
+
+    return copy;
+}
+
 // What fetch gives. Generic, as WebSocket is: in lib.ts a class with a Uint8Array is built into the library and
 // into the program, and a debug link finds it twice.
 class Response<T = u8> {
@@ -4442,28 +4467,12 @@ class Response<T = u8> {
     // The body as a string, UTF-8. A string ends at its first 0, so a 0 byte ends the text there: bytes() for a
     // body that is not text.
     text(): string {
-        const count = this.data.length;
-        const buffer: u8[] = [];
-        buffer.length = count + 1;
-        buffer[count] = 0;
-        if (count > 0) {
-            memcpy(<Opaque>Ref(buffer[0]), <Opaque>Ref(this.data[0]), count);
-        }
-
-        // a copy: buffer goes with this method
-        return <string><Opaque>Ref(buffer[0]) + "";
+        return __body_text(this.data);
     }
 
     // a copy of the body's bytes
     bytes(): Uint8Array {
-        const count = this.data.length;
-        const copy: u8[] = [];
-        copy.length = count;
-        if (count > 0) {
-            memcpy(<Opaque>Ref(copy[0]), <Opaque>Ref(this.data[0]), count);
-        }
-
-        return new Uint8Array(copy);
+        return new Uint8Array(__body_copy(this.data));
     }
 
     json(): JsonValue {
@@ -4555,6 +4564,215 @@ function fetch<T = u8>(url: string, init?: { method?: string, headers?: [string,
     http_response_free(r);
 
     return new Response(status, Headers.parse(<string><Opaque>Ref(rawHeaders[0])), new Uint8Array(received));
+}
+
+// one part of a tslang_http_server_next request: 0 the method, 1 the url, 2 the headers
+function __http_text<T = int>(request: Opaque, which: T): string {
+    const length = tslang_http_request_length(request, which);
+    const buffer: u8[] = [];
+    buffer.length = length + 1;
+    buffer[length] = 0;
+    if (length > 0) {
+        tslang_http_request_copy_to(request, which, <Opaque>Ref(buffer[0]), length);
+    }
+
+    // a copy: buffer goes with this function
+    return <string><Opaque>Ref(buffer[0]) + "";
+}
+
+// An HTTP server. See docs/http-server.md.
+namespace http {
+    interface ServerOptions {
+        // 0, or none: a free one, which server.port tells
+        port?: int;
+        // "127.0.0.1" when not given: this computer only. "0.0.0.0" is for others too.
+        host?: string;
+        // how many handlers run at the same time; 1 when not given
+        threads?: int;
+        // milliseconds for a request to arrive, and for a client to take a part of the answer; 30000 when not given
+        timeout?: number;
+        // bytes; 16 MB when not given
+        maxBody?: number;
+    }
+
+    // What a client asks for.
+    class Request<T = u8> {
+        @keeps("method", "url", "headers", "data")
+        constructor(public method: string, public url: string, public headers: Headers, private data: u8[]) {}
+
+        // The body as a string, UTF-8. A string ends at its first 0: bytes() for a body that is not text.
+        text(): string {
+            return __body_text(this.data);
+        }
+
+        // a copy of the body's bytes
+        bytes(): Uint8Array {
+            return new Uint8Array(__body_copy(this.data));
+        }
+
+        // the body as JSON; a SyntaxError if it is not
+        json(): JsonValue {
+            return JsonValue.parse(this.text());
+        }
+    }
+
+    // Listens from its constructor on, and answers in run(). A constructor and not a function like Node's createServer: an
+    // arrow given to a generic function does not compile when it gives a Response (TypeScriptCompiler#2870).
+    class Server<T = u8> {
+        port: int = 0;
+        // What a handler threw, on the thread it ran on. None set: it is printed to stderr. The client gets a 500 either way.
+        onerror: (e: ErrorEvent) => void;
+        private handle: Opaque;
+        private threads: int = 1;
+
+        // -mm=own: the server keeps the handler, so the caller gives it up
+        @keeps("handler")
+        constructor(private handler: (request: Request) => Response, options?: ServerOptions) {
+            let host = "127.0.0.1";
+            let port = 0;
+            let timeout = 30000;
+            let maxBody = 16777216;
+            if (options != undefined) {
+                if (options.port != undefined) {
+                    port = options.port;
+                    if (port < 0 || port > 65535) {
+                        throw new RangeError("The port must be from 0 to 65535");
+                    }
+                }
+
+                if (options.host != undefined) {
+                    host = options.host + "";
+                }
+
+                if (options.threads != undefined) {
+                    this.threads = options.threads;
+                    if (this.threads < 1) {
+                        throw new RangeError("The server needs 1 thread or more");
+                    }
+                }
+
+                if (options.timeout != undefined) {
+                    // !(>=), as NaN is neither
+                    if (!(options.timeout >= 1)) {
+                        throw new RangeError("The timeout must be 1 millisecond or more");
+                    }
+
+                    timeout = __native_int(options.timeout);
+                }
+
+                if (options.maxBody != undefined) {
+                    if (!(options.maxBody >= 0)) {
+                        throw new RangeError("maxBody must be 0 or more");
+                    }
+
+                    // an array's length is an int, and text() needs one byte more
+                    maxBody = options.maxBody >= 2147483646 ? 2147483646 : <int>options.maxBody;
+                }
+            }
+
+            this.onerror = (e: ErrorEvent) => {
+                console.error(`http.Server: a handler threw: ${e.message}`);
+            };
+            this.handle = tslang_http_server_new(host, port, timeout, maxBody);
+            this.port = tslang_http_server_port(this.handle);
+            if (this.port < 0) {
+                let why = "the system refused";
+                if (this.port == -1) {
+                    why = "the port is in use";
+                } else if (this.port == -2) {
+                    why = "not allowed";
+                } else if (this.port == -3) {
+                    why = "no such address on this computer";
+                }
+
+                throw new Error(`Cannot listen on ${host}:${port}: ${why}`);
+            }
+        }
+
+        // Answers requests until close(). With `threads` above 1 the handler runs on several at once, this one among them.
+        run(): void {
+            // -mm=rc: all of them take and drop references to what the handler captured, so the counts change atomically
+            // from here on (erased under the other models)
+            Shared.share(this);
+            const self = <Opaque>this;
+            const others: ThreadHandle<int>[] = [];
+            for (let i = 1; i < this.threads; i++) {
+                others.push(Thread.spawn((): int => {
+                    const server = <Server>self;
+                    server.answerAll();
+                    return 0;
+                }));
+            }
+
+            this.answerAll();
+            for (const other of others) {
+                other.join();
+            }
+        }
+
+        // Ends run(), from a handler or from another thread. A request that a handler has is still answered.
+        close(): void {
+            tslang_http_server_close(this.handle);
+        }
+
+        private answerAll(): void {
+            while (true) {
+                const native = tslang_http_server_next(this.handle);
+                if (native == null) {
+                    return;
+                }
+
+                this.answer(native);
+            }
+        }
+
+        // What came more than once is joined with ", ", as in Node. Headers.parse, for fetch, keeps the last one.
+        private headersOf(raw: string): Headers {
+            const headers = new Headers();
+            for (const line of raw.split("\r\n")) {
+                const colon = line.indexOf(":");
+                if (colon > 0) {
+                    headers.append(line.substring(0, colon), line.substring(colon + 1).trim());
+                }
+            }
+
+            return headers;
+        }
+
+        private answer(native: Opaque): void {
+            let status = 500;
+            let headers = "";
+            let body = new Uint8Array(0);
+            try {
+                const count = tslang_http_request_length(native, 3);
+                const data: u8[] = [];
+                data.length = count;
+                if (count > 0) {
+                    tslang_http_request_copy_to(native, 3, <Opaque>Ref(data[0]), count);
+                }
+
+                const request = new Request(__http_text(native, 0), __http_text(native, 1), this.headersOf(__http_text(native, 2)), data);
+                const response = this.handler(request);
+                if (response.status < 200 || response.status > 599) {
+                    throw new RangeError(`${response.status} is no status of an answer`);
+                }
+
+                // the status last: what throws before it leaves 500
+                const lines = response.headers.toRawString();
+                body = response.bytes();
+                headers = lines;
+                status = response.status;
+            } catch (e) {
+                this.onerror(new ErrorEvent(e instanceof Error ? `${(<Error>e).message}` : `${e}`));
+            }
+
+            if (body.length > 0) {
+                tslang_http_request_answer(this.handle, native, status, headers, <Opaque>body.__elementRef(0), body.length);
+            } else {
+                tslang_http_request_answer(this.handle, native, status, headers, native, 0);
+            }
+        }
+    }
 }
 
 interface WebSocketInit {
