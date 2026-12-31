@@ -143,6 +143,9 @@ namespace fs {
   the user can open it. `mkdtempDisposableSync` gives an object that removes it again, with all it holds, at the end of a `using`
   block. Under `-mm=own` a `using` like this one, or of `openSync`, does not compile inside a `try`
   (TypeScriptCompiler#2908): put it in a function, and call that there.
+- When an error passes through its block, a `using` of what a function gives is not ended (TypeScriptCompiler#2912): the
+  temporary directory stays, and a file, a watcher or a program that `openSync`, `watch` or `spawn` gave stays open or running. One
+  that `new` makes is ended: `using temp = new fs.TemporaryDirectory("build-")`. So is what a `finally` closes.
 - `rmSync` removes a file; a directory only with `recursive`, and then all it holds (`EISDIR`
   without). With `force` a path that is not there is no error. `rmdirSync` removes an empty
   directory.

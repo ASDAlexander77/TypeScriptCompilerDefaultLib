@@ -3567,7 +3567,11 @@ namespace fs {
         // a second time it does nothing, and neither does it for one that is gone
         remove() {
             if (this.full.length > 0) {
-                rmSync(this.full, { recursive: true, force: true });
+                // not rmSync: with its options here, a program that gives it the same ones does not compile
+                if (tslang_fs_remove(this.full, 1, 1) != 0) {
+                    throw __os_error(tslang_os_result_length());
+                }
+
                 this.full = "";
             }
         }
@@ -3756,7 +3760,7 @@ namespace fs {
 
     // Opens the file to read ("r"), to write it anew ("w") or at its end ("a"); "+" is for both, and with "x" it must not
     // be there yet.
-    function openSync<T = u8>(path: string, flags: string = "r"): File {
+    function openSync<T = u8>(path: string, flags = "r"): File {
         return new File(path, flags);
     }
 
@@ -4195,7 +4199,7 @@ namespace child_process {
         }
 
         // Sends the signal, and does not wait for the end; false when the program has ended. On Windows each ends it at once.
-        kill(signal: string = "SIGTERM"): boolean {
+        kill(signal = "SIGTERM"): boolean {
             const child = this.handle;
             const sent = child == null ? 0 : tslang_child_kill(child, signal);
             if (sent < 0) {
