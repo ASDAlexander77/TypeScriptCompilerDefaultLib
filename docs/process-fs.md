@@ -1,8 +1,8 @@
-# process / fs / child_process
+# process / fs / child_process / path
 
 The command line, the environment, the working directory, the file system and other programs, synchronously.
 They are namespaces in `src/generics/lib.generics.ts` over the C++ wrappers `src/wrappers/os.cpp` and
-`src/wrappers/process.cpp`.
+`src/wrappers/process.cpp`. `path`, which only works on text, has no wrapper.
 
 ## process
 
@@ -158,6 +158,42 @@ child_process.spawnSync("make", [], options);
   ended.
 - Several threads may run programs at once. Output of 2 GB or more is an `EFBIG` error. WebAssembly has no other programs:
   `ENOSYS`.
+
+## path
+
+Node's `path`: paths as text, by the rules of the system the program runs on.
+
+```ts
+namespace path {
+    function join(...parts: string[]): string;
+    function resolve(...parts: string[]): string;     // absolute, from the working directory
+    function normalize(p: string): string;
+    function relative(from: string, to: string): string;
+    function isAbsolute(p: string): boolean;
+    function dirname(p: string): string;
+    function basename(p: string, suffix?: string): string;
+    function extname(p: string): string;
+    function parse(p: string): ParsedPath;            // { root, dir, base, ext, name }
+    function format(parts: PathParts): string;        // the same, each optional
+    function sep(): string;                           // Node: path.sep
+    function delimiter(): string;                     // Node: path.delimiter
+}
+```
+
+```ts
+path.join("build", "..", "dist", "app.js"); // dist/app.js, on Windows dist\app.js
+path.basename("/a/b.test.ts", ".ts");       // b.test
+path.relative("/a/b/c", "/a/d");            // ../../d
+path.win32.dirname("C:\\a\\b.txt");         // C:\a, on Linux too
+```
+
+- `path.posix` and `path.win32` have the same functions with the rules of one system, wherever the program runs.
+- The results are Node's (v26), its odd ones too: `scripts/gen_path_cases.mjs` asks Node, and `tests/path_cases.ts` compares.
+- Only `resolve` and `relative` look at anything but the text, and that is the working directory. `normalize` takes `a/..`
+  away whether or not `a` is a symbolic link.
+- `sep` and `delimiter` are functions, as `process.argv` is. `toNamespacedPath` and `matchesGlob` are not there.
+- It is there without an `import`, and `import ... from "path"` finds no module, as with `fs`. A program's own `path`, a
+  variable, a parameter or an import, comes before it.
 
 ## Example
 
