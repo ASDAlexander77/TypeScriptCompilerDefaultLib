@@ -306,3 +306,9 @@ declare function GC_gcollect(): void;
 @nodrops declare function tslang_http_request_length(request: Opaque, which: int): int;
 @nodrops declare function tslang_http_request_copy_to(request: Opaque, which: int, buffer: Opaque, count: int): void;
 @nodrops declare function tslang_http_request_answer(server: Opaque, request: Opaque, status: int, headers: string, body: Opaque, count: int): void;
+
+// console.time and console.count (wrappers/console.cpp): of the program, whichever thread asks
+@nodrops declare function tslang_console_timer_start(label: string, now: number): int;
+@nodrops declare function tslang_console_timer(label: string, end: int): number;
+@nodrops declare function tslang_console_count(label: string): number;
+@nodrops declare function tslang_console_count_reset(label: string): int;

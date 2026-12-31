@@ -3187,6 +3187,73 @@ class __OptionReader<T = int> {
     }
 }
 
+// a time as Node writes it: 12.345ms, 1.143s, 1:02.345 (m:ss.mmm), 1:00:02.345 (h:mm:ss.mmm)
+function __console_time_text<T = int>(milliseconds: number) {
+    if (milliseconds < 1000) {
+        return `${Number(milliseconds.toFixed(3))}ms`;
+    }
+
+    if (milliseconds < 60000) {
+        return `${(milliseconds / 1000).toFixed(3)}s`;
+    }
+
+    // (whole milliseconds: 119999.9 is 2:00.000, not 1:60.000)
+    const whole = Math.round(milliseconds);
+    const hours = Math.floor(whole / 3600000);
+    const minutes = `${Math.floor(whole / 60000) % 60}`;
+    const seconds = ((whole % 60000) / 1000).toFixed(3).padStart(6, "0");
+    return hours > 0
+        ? `${hours}:${minutes.padStart(2, "0")}:${seconds} (h:mm:ss.mmm)`
+        : `${minutes}:${seconds} (m:ss.mmm)`;
+}
+
+// The rest of console is in lib.ts, and console.table and console.dir are the compiler's. These are generic to be only in the
+// programs that use them. A wrong label is told as Node does, and changes nothing.
+namespace console {
+    function time<T = int>(label = "default") {
+        if (tslang_console_timer_start(label, performance.now()) == 0) {
+            console.warn(`Warning: Label '${label}' already exists for console.time()`);
+        }
+    }
+
+    function timeLog<T = int>(label = "default", ...data: string[]) {
+        const now = performance.now();
+        const start = tslang_console_timer(label, 0);
+        if (start < 0) {
+            console.warn(`Warning: No such label '${label}' for console.timeLog()`);
+            return;
+        }
+
+        let text = `${label}: ${__console_time_text(now - start)}`;
+        for (let i = 0; i < data.length; i++) {
+            text += " " + data[i];
+        }
+
+        console.log(text);
+    }
+
+    function timeEnd<T = int>(label = "default") {
+        const now = performance.now();
+        const start = tslang_console_timer(label, 1);
+        if (start < 0) {
+            console.warn(`Warning: No such label '${label}' for console.timeEnd()`);
+            return;
+        }
+
+        console.log(`${label}: ${__console_time_text(now - start)}`);
+    }
+
+    function count<T = int>(label = "default") {
+        console.log(`${label}: ${tslang_console_count(label)}`);
+    }
+
+    function countReset<T = int>(label = "default") {
+        if (tslang_console_count_reset(label) == 0) {
+            console.warn(`Warning: Count for '${label}' does not exist`);
+        }
+    }
+}
+
 // The process, as Node's `process` has it, with functions where Node has properties: process.argv()
 // rather than process.argv. See docs/process-fs.md.
 namespace process {

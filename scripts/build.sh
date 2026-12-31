@@ -95,6 +95,7 @@ $TOOL $DBG_GCC $CPP_FLAGS -c $SRC/src/wrappers/process.cpp -o $OUTPUT/$LIB_OUT/p
 $TOOL $DBG_GCC $CPP_FLAGS -c $SRC/src/wrappers/file.cpp -o $OUTPUT/$LIB_OUT/file.o
 $TOOL $DBG_GCC $CPP_FLAGS -c $SRC/src/wrappers/crypto.cpp -o $OUTPUT/$LIB_OUT/crypto.o
 $TOOL $DBG_GCC $CPP_FLAGS -c $SRC/src/wrappers/watch.cpp -o $OUTPUT/$LIB_OUT/watch.o
+$TOOL $DBG_GCC $CPP_FLAGS -c $SRC/src/wrappers/console.cpp -o $OUTPUT/$LIB_OUT/console.o
 $TOOL $DBG_GCC $CPP_FLAGS -c $SRC/src/wrappers/stop.cpp -o $OUTPUT/$LIB_OUT/stop.o
 $TOOL $DBG_GCC $CPP_FLAGS -c $SRC/src/wrappers/http_server.cpp -o $OUTPUT/$LIB_OUT/http_server.o
 
@@ -102,7 +103,7 @@ $BIN_PATH/$TOOL_NAME $DBG_OPTS $MM_OPT --emit=obj --export=none --nowarn --no-de
 
 # Build Lib
 $BIN_PATH/$TOOL_NAME $DBG_OPTS $MM_OPT --emit=obj --export=none --nowarn --no-default-lib $SRC/src/lib.ts $PIC -o $OUTPUT/$LIB_OUT/lib.o
-$ARC rcs $OUTPUT/$LIB_OUT/libTypeScriptDefaultLibCore.a $OUTPUT/$LIB_OUT/lib.o $OUTPUT/$LIB_OUT/lib.linux.o $OUTPUT/$LIB_OUT/io.o $OUTPUT/$LIB_OUT/datetime.o $OUTPUT/$LIB_OUT/regex.o $OUTPUT/$LIB_OUT/thread.o $OUTPUT/$LIB_OUT/http_linux.o $OUTPUT/$LIB_OUT/websocket_linux.o $OUTPUT/$LIB_OUT/memory.o $OUTPUT/$LIB_OUT/os.o $OUTPUT/$LIB_OUT/process.o $OUTPUT/$LIB_OUT/file.o $OUTPUT/$LIB_OUT/crypto.o $OUTPUT/$LIB_OUT/watch.o $OUTPUT/$LIB_OUT/stop.o $OUTPUT/$LIB_OUT/http_server.o
+$ARC rcs $OUTPUT/$LIB_OUT/libTypeScriptDefaultLibCore.a $OUTPUT/$LIB_OUT/lib.o $OUTPUT/$LIB_OUT/lib.linux.o $OUTPUT/$LIB_OUT/io.o $OUTPUT/$LIB_OUT/datetime.o $OUTPUT/$LIB_OUT/regex.o $OUTPUT/$LIB_OUT/thread.o $OUTPUT/$LIB_OUT/http_linux.o $OUTPUT/$LIB_OUT/websocket_linux.o $OUTPUT/$LIB_OUT/memory.o $OUTPUT/$LIB_OUT/os.o $OUTPUT/$LIB_OUT/process.o $OUTPUT/$LIB_OUT/file.o $OUTPUT/$LIB_OUT/crypto.o $OUTPUT/$LIB_OUT/watch.o $OUTPUT/$LIB_OUT/console.o $OUTPUT/$LIB_OUT/stop.o $OUTPUT/$LIB_OUT/http_server.o
 
 # A static archive cannot record its own dependencies on ELF (there is no ld.bfd equivalent of
 # the `#pragma comment(lib, ...)` http.cpp uses on Windows), so libTypeScriptDefaultLib.a is a
@@ -121,7 +122,7 @@ EOF
 # undefined on purpose: they must bind to the one collector already in the process
 # (libTypeScriptRuntime.so under the JIT, libgc.a in an exe); linking libgc.a in here would
 # give the library a second, separate heap.
-g++ -shared $DBG_GCC $OUTPUT/$LIB_OUT/lib.o $OUTPUT/$LIB_OUT/lib.linux.o $OUTPUT/$LIB_OUT/io.o $OUTPUT/$LIB_OUT/datetime.o $OUTPUT/$LIB_OUT/regex.o $OUTPUT/$LIB_OUT/thread.o $OUTPUT/$LIB_OUT/http_linux.o $OUTPUT/$LIB_OUT/websocket_linux.o $OUTPUT/$LIB_OUT/memory.o $OUTPUT/$LIB_OUT/os.o $OUTPUT/$LIB_OUT/process.o $OUTPUT/$LIB_OUT/file.o $OUTPUT/$LIB_OUT/crypto.o $OUTPUT/$LIB_OUT/watch.o $OUTPUT/$LIB_OUT/stop.o $OUTPUT/$LIB_OUT/http_server.o -ldl -lm -o $OUTPUT/$DLL_OUT/libTypeScriptDefaultLib.so
+g++ -shared $DBG_GCC $OUTPUT/$LIB_OUT/lib.o $OUTPUT/$LIB_OUT/lib.linux.o $OUTPUT/$LIB_OUT/io.o $OUTPUT/$LIB_OUT/datetime.o $OUTPUT/$LIB_OUT/regex.o $OUTPUT/$LIB_OUT/thread.o $OUTPUT/$LIB_OUT/http_linux.o $OUTPUT/$LIB_OUT/websocket_linux.o $OUTPUT/$LIB_OUT/memory.o $OUTPUT/$LIB_OUT/os.o $OUTPUT/$LIB_OUT/process.o $OUTPUT/$LIB_OUT/file.o $OUTPUT/$LIB_OUT/crypto.o $OUTPUT/$LIB_OUT/watch.o $OUTPUT/$LIB_OUT/console.o $OUTPUT/$LIB_OUT/stop.o $OUTPUT/$LIB_OUT/http_server.o -ldl -lm -o $OUTPUT/$DLL_OUT/libTypeScriptDefaultLib.so
 
 # Copy
 # Stage into a single shared defaultlib tree with per-target, per-build and per-model subfolders
