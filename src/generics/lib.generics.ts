@@ -3346,6 +3346,23 @@ interface RmOptions {
     force?: boolean;
 }
 
+interface WatchOptions {
+    // what is below its directories too
+    recursive?: boolean;
+    // names of files and directories that are left out wherever they are, with what they hold: "node_modules"
+    ignore?: string[];
+}
+
+// one of the texts of a tslang_watch_* handle, as a string of its own
+function __watch_text<T = int>(watcher: Opaque, entry: T) {
+    const length = tslang_watch_text(watcher, entry);
+    const buffer: u8[] = [];
+    buffer.length = length + 1;
+    buffer[length] = 0;
+    tslang_watch_copy_to(watcher, <Opaque>Ref(buffer[0]), length);
+    return <string><Opaque>Ref(buffer[0]) + "";
+}
+
 // The file system, synchronously, by Node's names: readFileSync gives bytes, readTextFileSync (as
 // Deno names it) a string. An error is an Error with Node's message. Paths are UTF-8.
 // See docs/process-fs.md.
@@ -3632,6 +3649,84 @@ namespace fs {
     // be there yet.
     function openSync<T = u8>(path: string, flags: string = "r"): File {
         return new File(path, flags);
+    }
+
+    // A directory that is watched: fs.watch gives one, and `using` or close() ends it. For one thread.
+    class Watcher<T = int> {
+        path: string;
+        private handle: Opaque | null = null;
+
+        constructor(path: string, options?: WatchOptions) {
+            this.path = path + "";
+            let recursive = 0;
+            if (options != undefined) {
+                if (options.recursive != undefined && options.recursive) {
+                    recursive = 1;
+                }
+            }
+
+            const handle = tslang_watch_new(path, recursive);
+            if (options != undefined) {
+                if (options.ignore != undefined) {
+                    for (const name of options.ignore) {
+                        tslang_watch_ignore(handle, name);
+                    }
+                }
+            }
+
+            if (tslang_watch_start(handle) != 0) {
+                const message = __watch_text(handle, -1);
+                tslang_watch_free(handle);
+                throw new Error(message);
+            }
+
+            this.handle = handle;
+        }
+
+        // Waits for a change, and then until there was none for 50 ms, or for a second: the paths that have changed since the
+        // last call, each once and sorted, from the directory on and with "/". None when nothing changes within `timeout`
+        // milliseconds, and ["."] when it was too much to keep: anything may have changed then.
+        changes(timeout?: number) {
+            const handle = this.handle;
+            if (handle == null) {
+                throw new Error(`EBADF: bad file descriptor, watch '${this.path}'`);
+            }
+
+            let limit = -1;
+            if (timeout != undefined) {
+                limit = timeout > 0 ? __native_int(timeout) : 0;
+            }
+
+            const count = tslang_watch_wait(handle, limit);
+            if (count < 0) {
+                throw new Error(__watch_text(handle, -1));
+            }
+
+            const paths: string[] = [];
+            for (let i = 0; i < count; i++) {
+                paths.push(__watch_text(handle, i));
+            }
+
+            return paths;
+        }
+
+        // a second time it does nothing
+        close() {
+            const handle = this.handle;
+            if (handle != null) {
+                this.handle = null;
+                tslang_watch_free(handle);
+            }
+        }
+
+        [Symbol.dispose]() {
+            this.close();
+        }
+    }
+
+    // Watches the directory, from now on: what changes before the first changes() is kept for it.
+    function watch<T = int>(path: string, options?: WatchOptions) {
+        return new Watcher(path, options);
     }
 }
 

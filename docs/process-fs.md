@@ -2,7 +2,7 @@
 
 The command line, the environment, the working directory, the file system and other programs, synchronously.
 They are namespaces in `src/generics/lib.generics.ts` over the C++ wrappers `src/wrappers/os.cpp`,
-`src/wrappers/file.cpp` and `src/wrappers/process.cpp`. `path`, which only works on text, has no wrapper.
+`src/wrappers/file.cpp`, `src/wrappers/watch.cpp` and `src/wrappers/process.cpp`. `path`, which only works on text, has no wrapper.
 
 ## process
 
@@ -104,6 +104,7 @@ namespace fs {
     function renameSync(oldPath: string, newPath: string): void;
     function copyFileSync(src: string, dest: string): void;
     function openSync(path: string, flags?: string): File; // a file that stays open: below
+    function watch(path: string, options?: WatchOptions): Watcher; // what changes in a directory: below
 }
 ```
 
@@ -195,6 +196,53 @@ With an `x` as well, `wx` or `ax+`, the file must not be there yet: `EEXIST`.
   and is read in order.
 - A `File` is for one thread; threads that share a file open it each. On Windows, as in Node, others may read, write, rename
   and delete it while it is open.
+
+### Watching a directory
+
+`fs.watch` tells what changes in a directory:
+
+```ts
+const ignore = ["node_modules", ".git"];
+const options: WatchOptions = { recursive: true, ignore: ignore };
+using watcher = fs.watch("src", options);
+while (true) {
+    const changed = watcher.changes();     // waits: ["app.ts", "lib/util.ts"]
+    console.log(`${changed.length} changed, building`);
+    child_process.spawnSync("make", [], { stdio: "inherit" });
+}
+```
+
+```ts
+interface WatchOptions {
+    recursive?: boolean;                   // what is below its directories too
+    ignore?: string[];                     // names left out wherever they are, with what they hold
+}
+
+namespace fs {
+    function watch(path: string, options?: WatchOptions): Watcher;
+}
+
+class Watcher {                            // fs.Watcher
+    path: string;
+    changes(timeout?: number): string[];
+    close(): void;
+}
+```
+
+- `changes` waits for a change, and then until there was none for 50 ms, as one save is several changes; one that goes on is
+  given after a second. Each path is there once, sorted, from the directory on and with `/` on every system.
+- With `timeout` the list is empty when nothing changes in so many milliseconds; `0` only takes what there is.
+- A path is one that was made, written to, renamed or removed: `fs.existsSync` tells whether it is there now. A rename gives both
+  names. A directory is told of when it comes and goes, and not when something in it changes.
+- What happens between two calls is kept. When that is more than the system keeps, the answer is `["."]`: anything may have
+  changed.
+- What a program writes itself is a change too: `ignore` the directory it builds into, or watch another.
+- It is for directories: a file is an `ENOTDIR` error, as many editors put a new file in its place. Once the directory itself is
+  removed, `changes` is an `ENOENT` error.
+- On Linux each directory below is watched by itself, and the system has a limit for them (`fs.inotify.max_user_watches`, `ENOSPC`
+  past it); what is ignored does not count. Links to directories are not followed.
+- Drives of another computer may not tell of changes, and under WSL those of Windows (`/mnt/c`) do not.
+- A `Watcher` is for one thread. WebAssembly has none: `ENOSYS`.
 
 ## child_process
 

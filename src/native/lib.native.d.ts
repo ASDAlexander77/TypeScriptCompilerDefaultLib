@@ -226,6 +226,18 @@ declare function GC_gcollect(): void;
 @nodrops declare function tslang_file_text_copy_to(file: Opaque, buffer: Opaque, count: int): void;
 @nodrops declare function tslang_file_free(file: Opaque): void;
 
+// fs.watch (wrappers/watch.cpp). A handle is one directory; tslang_watch_free ends it.
+@nodrops declare function tslang_watch_new(path: string, recursive: int): Opaque;
+@nodrops declare function tslang_watch_ignore(watcher: Opaque, name: string): void;
+// 0, or -2 for an error, whose message is then the handle's text
+@nodrops declare function tslang_watch_start(watcher: Opaque): int;
+// how many paths have changed: 0 when the time is up, -2 for an error; a `timeout` below 0 is none
+@nodrops declare function tslang_watch_wait(watcher: Opaque, timeout: int): int;
+// makes one of the paths the text, or with -1 leaves it as it is: its length
+@nodrops declare function tslang_watch_text(watcher: Opaque, entry: int): int;
+@nodrops declare function tslang_watch_copy_to(watcher: Opaque, buffer: Opaque, count: int): void;
+@nodrops declare function tslang_watch_free(watcher: Opaque): void;
+
 // child_process (wrappers/process.cpp). A handle is one program; tslang_child_free ends it.
 @nodrops declare function tslang_child_new(command: string): Opaque;
 // `what`: 0 an argument, 1 a variable, "NAME=value", 2 the working directory, 3 no variable but those
