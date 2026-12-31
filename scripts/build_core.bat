@@ -229,7 +229,7 @@ rem DLL's copies (TSLANG_WRAPPERS_DLL, see src\wrappers\tslang_export.h) export 
 rem since the JIT binds them through the DLL's export table.
 set DLL_WRAPPERS_OUT=%LIB_OUT%\dll_wrappers
 md %DLL_WRAPPERS_OUT%
-for %%w in (io datetime regex thread http websocket memory os process file crypto http_server) do (
+for %%w in (io datetime regex thread http websocket memory os process file crypto watch http_server) do (
 	%TSLANG_CC% %DBG_CL% /EHsc /Wall %WRAPPER_MM_DEF% /c /Fo%OUTPUT%\%LIB_OUT%\ %SRC%\src\wrappers\%%w.cpp
 	%TSLANG_CC% %DBG_CL% /EHsc /Wall %WRAPPER_MM_DEF% /DTSLANG_WRAPPERS_DLL /c /Fo%OUTPUT%\%DLL_WRAPPERS_OUT%\ %SRC%\src\wrappers\%%w.cpp
 )
@@ -240,7 +240,7 @@ echo Build OS-specific Lib
 
 rem Build DLL
 echo Build DLL
-%TOOL_PATH%\%TOOL_NAME%.exe %TRIPLE_OPT% %DBG% %MM_OPT% --emit=dll --gc-lib-path=%GC_SHARED_LIB_PATH% %TSLANG_RUNTIME_OPT% --embed-declarations=false --nowarn --no-default-lib %SRC%\src\lib.ts --obj=%OUTPUT%\%LIB_OUT%\lib.win32.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\io.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\datetime.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\regex.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\thread.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\http.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\websocket.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\memory.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\os.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\process.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\file.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\crypto.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\http_server.obj -o %OUTPUT%\%DLL_OUT%\TypeScriptDefaultLib.dll
+%TOOL_PATH%\%TOOL_NAME%.exe %TRIPLE_OPT% %DBG% %MM_OPT% --emit=dll --gc-lib-path=%GC_SHARED_LIB_PATH% %TSLANG_RUNTIME_OPT% --embed-declarations=false --nowarn --no-default-lib %SRC%\src\lib.ts --obj=%OUTPUT%\%LIB_OUT%\lib.win32.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\io.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\datetime.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\regex.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\thread.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\http.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\websocket.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\memory.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\os.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\process.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\file.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\crypto.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\watch.obj --obj=%OUTPUT%\%DLL_WRAPPERS_OUT%\http_server.obj -o %OUTPUT%\%DLL_OUT%\TypeScriptDefaultLib.dll
 
 rem Build Lib
 echo Build Lib
@@ -248,7 +248,7 @@ echo Build Lib
 rem %TOOL_PATH%\%TOOL_NAME%.exe %TRIPLE_OPT% %DBG% %MM_OPT% --emit=llvm --export=none %SRC%\src\lib.ts -o %OUTPUT%\%LIB_OUT%\lib.ll
 rem %TOOL_PATH%\%TOOL_NAME%.exe %TRIPLE_OPT% %DBG% %MM_OPT% --emit=mlir --export=none %SRC%\src\lib.ts 2> %OUTPUT%\%LIB_OUT%\lib.mlir
 
-%TSLANG_AR% /out:%OUTPUT%\%LIB_OUT%\TypeScriptDefaultLib.lib %OUTPUT%\%LIB_OUT%\lib.obj %OUTPUT%\%LIB_OUT%\lib.win32.obj %OUTPUT%\%LIB_OUT%\io.obj %OUTPUT%\%LIB_OUT%\datetime.obj %OUTPUT%\%LIB_OUT%\regex.obj %OUTPUT%\%LIB_OUT%\thread.obj %OUTPUT%\%LIB_OUT%\http.obj %OUTPUT%\%LIB_OUT%\websocket.obj %OUTPUT%\%LIB_OUT%\memory.obj %OUTPUT%\%LIB_OUT%\os.obj %OUTPUT%\%LIB_OUT%\process.obj %OUTPUT%\%LIB_OUT%\file.obj %OUTPUT%\%LIB_OUT%\crypto.obj %OUTPUT%\%LIB_OUT%\http_server.obj
+%TSLANG_AR% /out:%OUTPUT%\%LIB_OUT%\TypeScriptDefaultLib.lib %OUTPUT%\%LIB_OUT%\lib.obj %OUTPUT%\%LIB_OUT%\lib.win32.obj %OUTPUT%\%LIB_OUT%\io.obj %OUTPUT%\%LIB_OUT%\datetime.obj %OUTPUT%\%LIB_OUT%\regex.obj %OUTPUT%\%LIB_OUT%\thread.obj %OUTPUT%\%LIB_OUT%\http.obj %OUTPUT%\%LIB_OUT%\websocket.obj %OUTPUT%\%LIB_OUT%\memory.obj %OUTPUT%\%LIB_OUT%\os.obj %OUTPUT%\%LIB_OUT%\process.obj %OUTPUT%\%LIB_OUT%\file.obj %OUTPUT%\%LIB_OUT%\crypto.obj %OUTPUT%\%LIB_OUT%\watch.obj %OUTPUT%\%LIB_OUT%\http_server.obj
 
 del %OUTPUT%\%LIB_OUT%\lib.obj
 del %OUTPUT%\%LIB_OUT%\lib.win32.obj
@@ -263,6 +263,7 @@ del %OUTPUT%\%LIB_OUT%\os.obj
 del %OUTPUT%\%LIB_OUT%\process.obj
 del %OUTPUT%\%LIB_OUT%\file.obj
 del %OUTPUT%\%LIB_OUT%\crypto.obj
+del %OUTPUT%\%LIB_OUT%\watch.obj
 del %OUTPUT%\%LIB_OUT%\http_server.obj
 rd /S /Q %OUTPUT%\%DLL_WRAPPERS_OUT%
 
