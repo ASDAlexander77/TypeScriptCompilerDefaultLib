@@ -81,7 +81,7 @@ function main() {
     same(JSON.stringify(user), '{"name":"u","secret":7,"tags":["a","b"]}');
     const stamp: Named = new Stamp("s");
     same(JSON.stringify(stamp), '"stamp:s"');
-    const mixed: Named[] = [user, stamp, { name: "plain" }, { name: "more", size: 2 }];
+    const mixed: Named[] = [user, stamp, { name: "plain" }, { name: "more", ...{ size: 2 } }];
     same(JSON.stringify(mixed), '[{"name":"u","secret":7,"tags":["a","b"]},"stamp:s",{"name":"plain"},{"name":"more","size":2}]');
 
     // an interface that extends another, and one seen as its base
