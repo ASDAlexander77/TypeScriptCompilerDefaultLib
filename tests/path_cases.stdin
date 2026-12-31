@@ -1,0 +1,1915 @@
+posix	normalize	.	
+posix	isAbsolute	false	
+posix	dirname	.	
+posix	basename		
+posix	extname		
+posix	parse	||||	
+posix	normalize	.	.
+posix	isAbsolute	false	.
+posix	dirname	.	.
+posix	basename	.	.
+posix	extname		.
+posix	parse	||.|.|	.
+posix	normalize	..	..
+posix	isAbsolute	false	..
+posix	dirname	.	..
+posix	basename	..	..
+posix	extname		..
+posix	parse	||..|..|	..
+posix	normalize	...	...
+posix	isAbsolute	false	...
+posix	dirname	.	...
+posix	basename	...	...
+posix	extname	.	...
+posix	parse	||...|..|.	...
+posix	normalize	/	/
+posix	isAbsolute	true	/
+posix	dirname	/	/
+posix	basename		/
+posix	extname		/
+posix	parse	/|/|||	/
+posix	normalize	/	//
+posix	isAbsolute	true	//
+posix	dirname	/	//
+posix	basename		//
+posix	extname		//
+posix	parse	/|/|||	//
+posix	normalize	/	///
+posix	isAbsolute	true	///
+posix	dirname	/	///
+posix	basename		///
+posix	extname		///
+posix	parse	/|/|||	///
+posix	normalize	a	a
+posix	isAbsolute	false	a
+posix	dirname	.	a
+posix	basename	a	a
+posix	extname		a
+posix	parse	||a|a|	a
+posix	normalize	a/	a/
+posix	isAbsolute	false	a/
+posix	dirname	.	a/
+posix	basename	a	a/
+posix	extname		a/
+posix	parse	||a|a|	a/
+posix	normalize	a/	a//
+posix	isAbsolute	false	a//
+posix	dirname	.	a//
+posix	basename	a	a//
+posix	extname		a//
+posix	parse	||a|a|	a//
+posix	normalize	/a	/a
+posix	isAbsolute	true	/a
+posix	dirname	/	/a
+posix	basename	a	/a
+posix	extname		/a
+posix	parse	/|/|a|a|	/a
+posix	normalize	/a/	/a/
+posix	isAbsolute	true	/a/
+posix	dirname	/	/a/
+posix	basename	a	/a/
+posix	extname		/a/
+posix	parse	/|/|a|a|	/a/
+posix	normalize	/a	//a
+posix	isAbsolute	true	//a
+posix	dirname	//	//a
+posix	basename	a	//a
+posix	extname		//a
+posix	parse	/|/|a|a|	//a
+posix	normalize	/a/	//a/
+posix	isAbsolute	true	//a/
+posix	dirname	//	//a/
+posix	basename	a	//a/
+posix	extname		//a/
+posix	parse	/|/|a|a|	//a/
+posix	normalize	a/b	a/b
+posix	isAbsolute	false	a/b
+posix	dirname	a	a/b
+posix	basename	b	a/b
+posix	extname		a/b
+posix	parse	|a|b|b|	a/b
+posix	normalize	a/b/	a/b/
+posix	isAbsolute	false	a/b/
+posix	dirname	a	a/b/
+posix	basename	b	a/b/
+posix	extname		a/b/
+posix	parse	|a|b|b|	a/b/
+posix	normalize	a/b	a//b
+posix	isAbsolute	false	a//b
+posix	dirname	a/	a//b
+posix	basename	b	a//b
+posix	extname		a//b
+posix	parse	|a/|b|b|	a//b
+posix	normalize	a/b	a/./b
+posix	isAbsolute	false	a/./b
+posix	dirname	a/.	a/./b
+posix	basename	b	a/./b
+posix	extname		a/./b
+posix	parse	|a/.|b|b|	a/./b
+posix	normalize	b	a/../b
+posix	isAbsolute	false	a/../b
+posix	dirname	a/..	a/../b
+posix	basename	b	a/../b
+posix	extname		a/../b
+posix	parse	|a/..|b|b|	a/../b
+posix	normalize	a	a/b/..
+posix	isAbsolute	false	a/b/..
+posix	dirname	a/b	a/b/..
+posix	basename	..	a/b/..
+posix	extname		a/b/..
+posix	parse	|a/b|..|..|	a/b/..
+posix	normalize	a/	a/b/../
+posix	isAbsolute	false	a/b/../
+posix	dirname	a/b	a/b/../
+posix	basename	..	a/b/../
+posix	extname		a/b/../
+posix	parse	|a/b|..|..|	a/b/../
+posix	normalize	..	a/../..
+posix	isAbsolute	false	a/../..
+posix	dirname	a/..	a/../..
+posix	basename	..	a/../..
+posix	extname		a/../..
+posix	parse	|a/..|..|..|	a/../..
+posix	normalize	../b	a/../../b
+posix	isAbsolute	false	a/../../b
+posix	dirname	a/../..	a/../../b
+posix	basename	b	a/../../b
+posix	extname		a/../../b
+posix	parse	|a/../..|b|b|	a/../../b
+posix	normalize	../a	../a
+posix	isAbsolute	false	../a
+posix	dirname	..	../a
+posix	basename	a	../a
+posix	extname		../a
+posix	parse	|..|a|a|	../a
+posix	normalize	../../a	../../a
+posix	isAbsolute	false	../../a
+posix	dirname	../..	../../a
+posix	basename	a	../../a
+posix	extname		../../a
+posix	parse	|../..|a|a|	../../a
+posix	normalize	a	./a
+posix	isAbsolute	false	./a
+posix	dirname	.	./a
+posix	basename	a	./a
+posix	extname		./a
+posix	parse	|.|a|a|	./a
+posix	normalize	./	./
+posix	isAbsolute	false	./
+posix	dirname	.	./
+posix	basename	.	./
+posix	extname		./
+posix	parse	||.|.|	./
+posix	normalize	../	../
+posix	isAbsolute	false	../
+posix	dirname	.	../
+posix	basename	..	../
+posix	extname		../
+posix	parse	||..|..|	../
+posix	normalize	/	/..
+posix	isAbsolute	true	/..
+posix	dirname	/	/..
+posix	basename	..	/..
+posix	extname		/..
+posix	parse	/|/|..|.|.	/..
+posix	normalize	/a	/../a
+posix	isAbsolute	true	/../a
+posix	dirname	/..	/../a
+posix	basename	a	/../a
+posix	extname		/../a
+posix	parse	/|/..|a|a|	/../a
+posix	normalize	/	/a/../..
+posix	isAbsolute	true	/a/../..
+posix	dirname	/a/..	/a/../..
+posix	basename	..	/a/../..
+posix	extname		/a/../..
+posix	parse	/|/a/..|..|..|	/a/../..
+posix	normalize	/a/b/c.txt	/a/b/c.txt
+posix	isAbsolute	true	/a/b/c.txt
+posix	dirname	/a/b	/a/b/c.txt
+posix	basename	c.txt	/a/b/c.txt
+posix	extname	.txt	/a/b/c.txt
+posix	parse	/|/a/b|c.txt|c|.txt	/a/b/c.txt
+posix	normalize	/a/b/c.txt/	/a/b/c.txt/
+posix	isAbsolute	true	/a/b/c.txt/
+posix	dirname	/a/b	/a/b/c.txt/
+posix	basename	c.txt	/a/b/c.txt/
+posix	extname	.txt	/a/b/c.txt/
+posix	parse	/|/a/b|c.txt|c|.txt	/a/b/c.txt/
+posix	normalize	/a/c.txt	/a/b/../c.txt
+posix	isAbsolute	true	/a/b/../c.txt
+posix	dirname	/a/b/..	/a/b/../c.txt
+posix	basename	c.txt	/a/b/../c.txt
+posix	extname	.txt	/a/b/../c.txt
+posix	parse	/|/a/b/..|c.txt|c|.txt	/a/b/../c.txt
+posix	normalize	a.b	a.b
+posix	isAbsolute	false	a.b
+posix	dirname	.	a.b
+posix	basename	a.b	a.b
+posix	extname	.b	a.b
+posix	parse	||a.b|a|.b	a.b
+posix	normalize	.a	.a
+posix	isAbsolute	false	.a
+posix	dirname	.	.a
+posix	basename	.a	.a
+posix	extname		.a
+posix	parse	||.a|.a|	.a
+posix	normalize	.a.b	.a.b
+posix	isAbsolute	false	.a.b
+posix	dirname	.	.a.b
+posix	basename	.a.b	.a.b
+posix	extname	.b	.a.b
+posix	parse	||.a.b|.a|.b	.a.b
+posix	normalize	..a	..a
+posix	isAbsolute	false	..a
+posix	dirname	.	..a
+posix	basename	..a	..a
+posix	extname	.a	..a
+posix	parse	||..a|.|.a	..a
+posix	normalize	a.	a.
+posix	isAbsolute	false	a.
+posix	dirname	.	a.
+posix	basename	a.	a.
+posix	extname	.	a.
+posix	parse	||a.|a|.	a.
+posix	normalize	a..	a..
+posix	isAbsolute	false	a..
+posix	dirname	.	a..
+posix	basename	a..	a..
+posix	extname	.	a..
+posix	parse	||a..|a.|.	a..
+posix	normalize	a.b/	a.b/
+posix	isAbsolute	false	a.b/
+posix	dirname	.	a.b/
+posix	basename	a.b	a.b/
+posix	extname	.b	a.b/
+posix	parse	||a.b|a|.b	a.b/
+posix	normalize	a.b/c	a.b/c
+posix	isAbsolute	false	a.b/c
+posix	dirname	a.b	a.b/c
+posix	basename	c	a.b/c
+posix	extname		a.b/c
+posix	parse	|a.b|c|c|	a.b/c
+posix	normalize	.bashrc	.bashrc
+posix	isAbsolute	false	.bashrc
+posix	dirname	.	.bashrc
+posix	basename	.bashrc	.bashrc
+posix	extname		.bashrc
+posix	parse	||.bashrc|.bashrc|	.bashrc
+posix	normalize	/x/.bashrc	/x/.bashrc
+posix	isAbsolute	true	/x/.bashrc
+posix	dirname	/x	/x/.bashrc
+posix	basename	.bashrc	/x/.bashrc
+posix	extname		/x/.bashrc
+posix	parse	/|/x|.bashrc|.bashrc|	/x/.bashrc
+posix	normalize	archive.tar.gz	archive.tar.gz
+posix	isAbsolute	false	archive.tar.gz
+posix	dirname	.	archive.tar.gz
+posix	basename	archive.tar.gz	archive.tar.gz
+posix	extname	.gz	archive.tar.gz
+posix	parse	||archive.tar.gz|archive.tar|.gz	archive.tar.gz
+posix	normalize	/home/me/notes.txt	/home/me/notes.txt
+posix	isAbsolute	true	/home/me/notes.txt
+posix	dirname	/home/me	/home/me/notes.txt
+posix	basename	notes.txt	/home/me/notes.txt
+posix	extname	.txt	/home/me/notes.txt
+posix	parse	/|/home/me|notes.txt|notes|.txt	/home/me/notes.txt
+posix	normalize	é/ü.txt	é/ü.txt
+posix	isAbsolute	false	é/ü.txt
+posix	dirname	é	é/ü.txt
+posix	basename	ü.txt	é/ü.txt
+posix	extname	.txt	é/ü.txt
+posix	parse	|é|ü.txt|ü|.txt	é/ü.txt
+posix	normalize	a b/c d.e f	a b/c d.e f
+posix	isAbsolute	false	a b/c d.e f
+posix	dirname	a b	a b/c d.e f
+posix	basename	c d.e f	a b/c d.e f
+posix	extname	.e f	a b/c d.e f
+posix	parse	|a b|c d.e f|c d|.e f	a b/c d.e f
+posix	normalize	/a.b/c	/a.b/c
+posix	isAbsolute	true	/a.b/c
+posix	dirname	/a.b	/a.b/c
+posix	basename	c	/a.b/c
+posix	extname		/a.b/c
+posix	parse	/|/a.b|c|c|	/a.b/c
+posix	normalize	a/.b	a/.b
+posix	isAbsolute	false	a/.b
+posix	dirname	a	a/.b
+posix	basename	.b	a/.b
+posix	extname		a/.b
+posix	parse	|a|.b|.b|	a/.b
+posix	normalize	a/..b	a/..b
+posix	isAbsolute	false	a/..b
+posix	dirname	a	a/..b
+posix	basename	..b	a/..b
+posix	extname	.b	a/..b
+posix	parse	|a|..b|.|.b	a/..b
+posix	normalize	a/b.	a/b.
+posix	isAbsolute	false	a/b.
+posix	dirname	a	a/b.
+posix	basename	b.	a/b.
+posix	extname	.	a/b.
+posix	parse	|a|b.|b|.	a/b.
+posix	normalize	\	\
+posix	isAbsolute	false	\
+posix	dirname	.	\
+posix	basename	\	\
+posix	extname		\
+posix	parse	||\|\|	\
+posix	normalize	\\	\\
+posix	isAbsolute	false	\\
+posix	dirname	.	\\
+posix	basename	\\	\\
+posix	extname		\\
+posix	parse	||\\|\\|	\\
+posix	normalize	a\	a\
+posix	isAbsolute	false	a\
+posix	dirname	.	a\
+posix	basename	a\	a\
+posix	extname		a\
+posix	parse	||a\|a\|	a\
+posix	normalize	\a	\a
+posix	isAbsolute	false	\a
+posix	dirname	.	\a
+posix	basename	\a	\a
+posix	extname		\a
+posix	parse	||\a|\a|	\a
+posix	normalize	a\b	a\b
+posix	isAbsolute	false	a\b
+posix	dirname	.	a\b
+posix	basename	a\b	a\b
+posix	extname		a\b
+posix	parse	||a\b|a\b|	a\b
+posix	normalize	a\..\b	a\..\b
+posix	isAbsolute	false	a\..\b
+posix	dirname	.	a\..\b
+posix	basename	a\..\b	a\..\b
+posix	extname	.\b	a\..\b
+posix	parse	||a\..\b|a\.|.\b	a\..\b
+posix	normalize	a\b/c	a\b/c
+posix	isAbsolute	false	a\b/c
+posix	dirname	a\b	a\b/c
+posix	basename	c	a\b/c
+posix	extname		a\b/c
+posix	parse	|a\b|c|c|	a\b/c
+posix	normalize	\a\b	\a\b
+posix	isAbsolute	false	\a\b
+posix	dirname	.	\a\b
+posix	basename	\a\b	\a\b
+posix	extname		\a\b
+posix	parse	||\a\b|\a\b|	\a\b
+posix	normalize	C:	C:
+posix	isAbsolute	false	C:
+posix	dirname	.	C:
+posix	basename	C:	C:
+posix	extname		C:
+posix	parse	||C:|C:|	C:
+posix	normalize	c:	c:
+posix	isAbsolute	false	c:
+posix	dirname	.	c:
+posix	basename	c:	c:
+posix	extname		c:
+posix	parse	||c:|c:|	c:
+posix	normalize	C:.	C:.
+posix	isAbsolute	false	C:.
+posix	dirname	.	C:.
+posix	basename	C:.	C:.
+posix	extname	.	C:.
+posix	parse	||C:.|C:|.	C:.
+posix	normalize	C:..	C:..
+posix	isAbsolute	false	C:..
+posix	dirname	.	C:..
+posix	basename	C:..	C:..
+posix	extname	.	C:..
+posix	parse	||C:..|C:.|.	C:..
+posix	normalize	C:\	C:\
+posix	isAbsolute	false	C:\
+posix	dirname	.	C:\
+posix	basename	C:\	C:\
+posix	extname		C:\
+posix	parse	||C:\|C:\|	C:\
+posix	normalize	C:/	C:/
+posix	isAbsolute	false	C:/
+posix	dirname	.	C:/
+posix	basename	C:	C:/
+posix	extname		C:/
+posix	parse	||C:|C:|	C:/
+posix	normalize	C:a	C:a
+posix	isAbsolute	false	C:a
+posix	dirname	.	C:a
+posix	basename	C:a	C:a
+posix	extname		C:a
+posix	parse	||C:a|C:a|	C:a
+posix	normalize	C:a\b.c	C:a\b.c
+posix	isAbsolute	false	C:a\b.c
+posix	dirname	.	C:a\b.c
+posix	basename	C:a\b.c	C:a\b.c
+posix	extname	.c	C:a\b.c
+posix	parse	||C:a\b.c|C:a\b|.c	C:a\b.c
+posix	normalize	C:\a	C:\a
+posix	isAbsolute	false	C:\a
+posix	dirname	.	C:\a
+posix	basename	C:\a	C:\a
+posix	extname		C:\a
+posix	parse	||C:\a|C:\a|	C:\a
+posix	normalize	C:\a\	C:\a\
+posix	isAbsolute	false	C:\a\
+posix	dirname	.	C:\a\
+posix	basename	C:\a\	C:\a\
+posix	extname		C:\a\
+posix	parse	||C:\a\|C:\a\|	C:\a\
+posix	normalize	C:\a\b.txt	C:\a\b.txt
+posix	isAbsolute	false	C:\a\b.txt
+posix	dirname	.	C:\a\b.txt
+posix	basename	C:\a\b.txt	C:\a\b.txt
+posix	extname	.txt	C:\a\b.txt
+posix	parse	||C:\a\b.txt|C:\a\b|.txt	C:\a\b.txt
+posix	normalize	C:/b	C:/a/../b
+posix	isAbsolute	false	C:/a/../b
+posix	dirname	C:/a/..	C:/a/../b
+posix	basename	b	C:/a/../b
+posix	extname		C:/a/../b
+posix	parse	|C:/a/..|b|b|	C:/a/../b
+posix	normalize	C:\..\a	C:\..\a
+posix	isAbsolute	false	C:\..\a
+posix	dirname	.	C:\..\a
+posix	basename	C:\..\a	C:\..\a
+posix	extname	.\a	C:\..\a
+posix	parse	||C:\..\a|C:\.|.\a	C:\..\a
+posix	normalize	C:..\a	C:..\a
+posix	isAbsolute	false	C:..\a
+posix	dirname	.	C:..\a
+posix	basename	C:..\a	C:..\a
+posix	extname	.\a	C:..\a
+posix	parse	||C:..\a|C:.|.\a	C:..\a
+posix	normalize	C:a\..\..\b	C:a\..\..\b
+posix	isAbsolute	false	C:a\..\..\b
+posix	dirname	.	C:a\..\..\b
+posix	basename	C:a\..\..\b	C:a\..\..\b
+posix	extname	.\b	C:a\..\..\b
+posix	parse	||C:a\..\..\b|C:a\..\.|.\b	C:a\..\..\b
+posix	normalize	C:\\a\\b	C:\\a\\b
+posix	isAbsolute	false	C:\\a\\b
+posix	dirname	.	C:\\a\\b
+posix	basename	C:\\a\\b	C:\\a\\b
+posix	extname		C:\\a\\b
+posix	parse	||C:\\a\\b|C:\\a\\b|	C:\\a\\b
+posix	normalize	1:\a	1:\a
+posix	isAbsolute	false	1:\a
+posix	dirname	.	1:\a
+posix	basename	1:\a	1:\a
+posix	extname		1:\a
+posix	parse	||1:\a|1:\a|	1:\a
+posix	normalize	ab:\c	ab:\c
+posix	isAbsolute	false	ab:\c
+posix	dirname	.	ab:\c
+posix	basename	ab:\c	ab:\c
+posix	extname		ab:\c
+posix	parse	||ab:\c|ab:\c|	ab:\c
+posix	normalize	a:b:c	a:b:c
+posix	isAbsolute	false	a:b:c
+posix	dirname	.	a:b:c
+posix	basename	a:b:c	a:b:c
+posix	extname		a:b:c
+posix	parse	||a:b:c|a:b:c|	a:b:c
+posix	normalize	C:a	./C:a
+posix	isAbsolute	false	./C:a
+posix	dirname	.	./C:a
+posix	basename	C:a	./C:a
+posix	extname		./C:a
+posix	parse	|.|C:a|C:a|	./C:a
+posix	normalize	C:/x	./a/../C:/x
+posix	isAbsolute	false	./a/../C:/x
+posix	dirname	./a/../C:	./a/../C:/x
+posix	basename	x	./a/../C:/x
+posix	extname		./a/../C:/x
+posix	parse	|./a/../C:|x|x|	./a/../C:/x
+posix	normalize	b:/c	a/../b:/c
+posix	isAbsolute	false	a/../b:/c
+posix	dirname	a/../b:	a/../b:/c
+posix	basename	c	a/../b:/c
+posix	extname		a/../b:/c
+posix	parse	|a/../b:|c|c|	a/../b:/c
+posix	normalize	\\h	\\h
+posix	isAbsolute	false	\\h
+posix	dirname	.	\\h
+posix	basename	\\h	\\h
+posix	extname		\\h
+posix	parse	||\\h|\\h|	\\h
+posix	normalize	\\h\	\\h\
+posix	isAbsolute	false	\\h\
+posix	dirname	.	\\h\
+posix	basename	\\h\	\\h\
+posix	extname		\\h\
+posix	parse	||\\h\|\\h\|	\\h\
+posix	normalize	\\h\s	\\h\s
+posix	isAbsolute	false	\\h\s
+posix	dirname	.	\\h\s
+posix	basename	\\h\s	\\h\s
+posix	extname		\\h\s
+posix	parse	||\\h\s|\\h\s|	\\h\s
+posix	normalize	\\h\s\	\\h\s\
+posix	isAbsolute	false	\\h\s\
+posix	dirname	.	\\h\s\
+posix	basename	\\h\s\	\\h\s\
+posix	extname		\\h\s\
+posix	parse	||\\h\s\|\\h\s\|	\\h\s\
+posix	normalize	\\h\s\a	\\h\s\a
+posix	isAbsolute	false	\\h\s\a
+posix	dirname	.	\\h\s\a
+posix	basename	\\h\s\a	\\h\s\a
+posix	extname		\\h\s\a
+posix	parse	||\\h\s\a|\\h\s\a|	\\h\s\a
+posix	normalize	\\h\s\a\..\..\b	\\h\s\a\..\..\b
+posix	isAbsolute	false	\\h\s\a\..\..\b
+posix	dirname	.	\\h\s\a\..\..\b
+posix	basename	\\h\s\a\..\..\b	\\h\s\a\..\..\b
+posix	extname	.\b	\\h\s\a\..\..\b
+posix	parse	||\\h\s\a\..\..\b|\\h\s\a\..\.|.\b	\\h\s\a\..\..\b
+posix	normalize	/h/s/a.b	//h/s/a.b
+posix	isAbsolute	true	//h/s/a.b
+posix	dirname	//h/s	//h/s/a.b
+posix	basename	a.b	//h/s/a.b
+posix	extname	.b	//h/s/a.b
+posix	parse	/|//h/s|a.b|a|.b	//h/s/a.b
+posix	normalize	/h/s/a	//h//s//a
+posix	isAbsolute	true	//h//s//a
+posix	dirname	//h//s/	//h//s//a
+posix	basename	a	//h//s//a
+posix	extname		//h//s//a
+posix	parse	/|//h//s/|a|a|	//h//s//a
+posix	normalize	\\\h\s	\\\h\s
+posix	isAbsolute	false	\\\h\s
+posix	dirname	.	\\\h\s
+posix	basename	\\\h\s	\\\h\s
+posix	extname		\\\h\s
+posix	parse	||\\\h\s|\\\h\s|	\\\h\s
+posix	normalize	\\?\C:\a	\\?\C:\a
+posix	isAbsolute	false	\\?\C:\a
+posix	dirname	.	\\?\C:\a
+posix	basename	\\?\C:\a	\\?\C:\a
+posix	extname		\\?\C:\a
+posix	parse	||\\?\C:\a|\\?\C:\a|	\\?\C:\a
+posix	normalize	\\.\pipe\x	\\.\pipe\x
+posix	isAbsolute	false	\\.\pipe\x
+posix	dirname	.	\\.\pipe\x
+posix	basename	\\.\pipe\x	\\.\pipe\x
+posix	extname	.\pipe\x	\\.\pipe\x
+posix	parse	||\\.\pipe\x|\\|.\pipe\x	\\.\pipe\x
+posix	normalize	\\?\C:\a\..\b	\\?\C:\a\..\b
+posix	isAbsolute	false	\\?\C:\a\..\b
+posix	dirname	.	\\?\C:\a\..\b
+posix	basename	\\?\C:\a\..\b	\\?\C:\a\..\b
+posix	extname	.\b	\\?\C:\a\..\b
+posix	parse	||\\?\C:\a\..\b|\\?\C:\a\.|.\b	\\?\C:\a\..\b
+posix	normalize	con	con
+posix	isAbsolute	false	con
+posix	dirname	.	con
+posix	basename	con	con
+posix	extname		con
+posix	parse	||con|con|	con
+posix	normalize	con\	con\
+posix	isAbsolute	false	con\
+posix	dirname	.	con\
+posix	basename	con\	con\
+posix	extname		con\
+posix	parse	||con\|con\|	con\
+posix	normalize	NUL.	NUL.
+posix	isAbsolute	false	NUL.
+posix	dirname	.	NUL.
+posix	basename	NUL.	NUL.
+posix	extname	.	NUL.
+posix	parse	||NUL.|NUL|.	NUL.
+posix	normalize	:	:
+posix	isAbsolute	false	:
+posix	dirname	.	:
+posix	basename	:	:
+posix	extname		:
+posix	parse	||:|:|	:
+posix	normalize	con:	con:
+posix	isAbsolute	false	con:
+posix	dirname	.	con:
+posix	basename	con:	con:
+posix	extname		con:
+posix	parse	||con:|con:|	con:
+posix	normalize	con:a	con:a
+posix	isAbsolute	false	con:a
+posix	dirname	.	con:a
+posix	basename	con:a	con:a
+posix	extname		con:a
+posix	parse	||con:a|con:a|	con:a
+posix	normalize	CON:../a	CON:../a
+posix	isAbsolute	false	CON:../a
+posix	dirname	CON:..	CON:../a
+posix	basename	a	CON:../a
+posix	extname		CON:../a
+posix	parse	|CON:..|a|a|	CON:../a
+posix	normalize	x/con:../a	x/con:../a
+posix	isAbsolute	false	x/con:../a
+posix	dirname	x/con:..	x/con:../a
+posix	basename	a	x/con:../a
+posix	extname		x/con:../a
+posix	parse	|x/con:..|a|a|	x/con:../a
+posix	normalize	nul:	nul:
+posix	isAbsolute	false	nul:
+posix	dirname	.	nul:
+posix	basename	nul:	nul:
+posix	extname		nul:
+posix	parse	||nul:|nul:|	nul:
+posix	normalize	com1:x	com1:x
+posix	isAbsolute	false	com1:x
+posix	dirname	.	com1:x
+posix	basename	com1:x	com1:x
+posix	extname		com1:x
+posix	parse	||com1:x|com1:x|	com1:x
+posix	normalize	\\?\nul:\a	\\?\nul:\a
+posix	isAbsolute	false	\\?\nul:\a
+posix	dirname	.	\\?\nul:\a
+posix	basename	\\?\nul:\a	\\?\nul:\a
+posix	extname		\\?\nul:\a
+posix	parse	||\\?\nul:\a|\\?\nul:\a|	\\?\nul:\a
+posix	normalize	\\.\con:..\a	\\.\con:..\a
+posix	isAbsolute	false	\\.\con:..\a
+posix	dirname	.	\\.\con:..\a
+posix	basename	\\.\con:..\a	\\.\con:..\a
+posix	extname	.\a	\\.\con:..\a
+posix	parse	||\\.\con:..\a|\\.\con:.|.\a	\\.\con:..\a
+posix	normalize	file:x	file:x
+posix	isAbsolute	false	file:x
+posix	dirname	.	file:x
+posix	basename	file:x	file:x
+posix	extname		file:x
+posix	parse	||file:x|file:x|	file:x
+posix	normalize	a:	a:
+posix	isAbsolute	false	a:
+posix	dirname	.	a:
+posix	basename	a:	a:
+posix	extname		a:
+posix	parse	||a:|a:|	a:
+posix	normalize	\C:\a	\C:\a
+posix	isAbsolute	false	\C:\a
+posix	dirname	.	\C:\a
+posix	basename	\C:\a	\C:\a
+posix	extname		\C:\a
+posix	parse	||\C:\a|\C:\a|	\C:\a
+posix	basename	c.txt	/a/b/c.txt	
+posix	basename	c	/a/b/c.txt	.txt
+posix	basename	c.	/a/b/c.txt	txt
+posix	basename	c.txt	/a/b/c.txt	c.txt
+posix	basename	c.txt	/a/b/c.txt	b
+posix	basename	c.txt	/a/b/c.txt	.b
+posix	basename	c.txt	/a/b/c.txt	/b
+posix	basename	c.txt	/a/b/c.txt	xa
+posix	basename	c.txt	/a/b/c.txt	x
+posix	basename	c.txt	/a/b/c.txt	.b.c
+posix	basename	c.txt	c.txt	
+posix	basename	c	c.txt	.txt
+posix	basename	c.	c.txt	txt
+posix	basename		c.txt	c.txt
+posix	basename	c.txt	c.txt	b
+posix	basename	c.txt	c.txt	.b
+posix	basename	c.txt	c.txt	/b
+posix	basename	c.txt	c.txt	xa
+posix	basename	c.txt	c.txt	x
+posix	basename	c.txt	c.txt	.b.c
+posix	basename	b	a/b	
+posix	basename	b	a/b	.txt
+posix	basename	b	a/b	txt
+posix	basename	b	a/b	c.txt
+posix	basename	b	a/b	b
+posix	basename	b	a/b	.b
+posix	basename	b	a/b	/b
+posix	basename	b	a/b	xa
+posix	basename	b	a/b	x
+posix	basename	b	a/b	.b.c
+posix	basename	a	a/	
+posix	basename	a	a/	.txt
+posix	basename	a	a/	txt
+posix	basename	a	a/	c.txt
+posix	basename	a	a/	b
+posix	basename	a	a/	.b
+posix	basename	a	a/	/b
+posix	basename	a/	a/	xa
+posix	basename	a	a/	x
+posix	basename	a	a/	.b.c
+posix	basename	b	b	
+posix	basename	b	b	.txt
+posix	basename	b	b	txt
+posix	basename	b	b	c.txt
+posix	basename		b	b
+posix	basename	b	b	.b
+posix	basename	b	b	/b
+posix	basename	b	b	xa
+posix	basename	b	b	x
+posix	basename	b	b	.b.c
+posix	basename		//	
+posix	basename		//	.txt
+posix	basename		//	txt
+posix	basename		//	c.txt
+posix	basename	//	//	b
+posix	basename	//	//	.b
+posix	basename	//	//	/b
+posix	basename	//	//	xa
+posix	basename	//	//	x
+posix	basename		//	.b.c
+posix	basename	C:b	C:b	
+posix	basename	C:b	C:b	.txt
+posix	basename	C:b	C:b	txt
+posix	basename	C:b	C:b	c.txt
+posix	basename	C:	C:b	b
+posix	basename	C:b	C:b	.b
+posix	basename	C:b	C:b	/b
+posix	basename	C:b	C:b	xa
+posix	basename	C:b	C:b	x
+posix	basename	C:b	C:b	.b.c
+posix	basename	a\b.txt	a\b.txt	
+posix	basename	a\b	a\b.txt	.txt
+posix	basename	a\b.	a\b.txt	txt
+posix	basename	a\b.txt	a\b.txt	c.txt
+posix	basename	a\b.txt	a\b.txt	b
+posix	basename	a\b.txt	a\b.txt	.b
+posix	basename	a\b.txt	a\b.txt	/b
+posix	basename	a\b.txt	a\b.txt	xa
+posix	basename	a\b.txt	a\b.txt	x
+posix	basename	a\b.txt	a\b.txt	.b.c
+posix	basename	x.b.c	x.b.c	
+posix	basename	x.b.c	x.b.c	.txt
+posix	basename	x.b.c	x.b.c	txt
+posix	basename	x.b.c	x.b.c	c.txt
+posix	basename	x.b.c	x.b.c	b
+posix	basename	x.b.c	x.b.c	.b
+posix	basename	x.b.c	x.b.c	/b
+posix	basename	x.b.c	x.b.c	xa
+posix	basename	x.b.c	x.b.c	x
+posix	basename	x	x.b.c	.b.c
+posix	join	.
+posix	join	.	
+posix	join	.		
+posix	join	a		a
+posix	join	a	a	
+posix	join	a/b	a	b
+posix	join	a/b	a	/b
+posix	join	a/b	a/	/b
+posix	join	b	a	..	b
+posix	join	..	a	..	..
+posix	join	../a	..	a
+posix	join	/a	/	a
+posix	join	/a	/	..	a
+posix	join	..	a	b	../../..
+posix	join	a	.	a
+posix	join	a	a	.
+posix	join	/a		/a
+posix	join	/a	/	/a
+posix	join	/a	//	a
+posix	join	/a/b	//a	b
+posix	join	/a/b	//a/	b
+posix	join	/a/b		//a	b
+posix	join	/a/b	/	/a	b
+posix	join	\\h/s/a	\\h	s	a
+posix	join	\/\h/s	\	\h	s
+posix	join	C:/a	C:	a
+posix	join	C:\/a	C:\	a
+posix	join	C:\a/..\../b	C:\a	..\..	b
+posix	join	C:a/b	C:a	b
+posix	join	a/C:\b	a	C:\b
+posix	join	C:\b	.	C:\b
+posix	join	C:b	a	..	C:b
+posix	join	con:/a	con:	a
+posix	join	a/con:..\b	a	con:..\b
+posix	join	dist/app.js	build	..	dist	app.js
+posix	resolve	/	/
+posix	resolve	/a	/a
+posix	resolve	/a/b	/a	b
+posix	resolve	/b	/a	../b
+posix	resolve	/b	/a	/b
+posix	resolve	/a/b	/a		b/
+posix	resolve	/c	/a/b	../../../c
+posix	resolve	/a/b/c	/a//b/./c/
+posix	resolve	/	/	a	..
+posix	resolve	/y/z	x	/y	z
+posix	resolve	/a\b/c	/a\b	c
+posix	relative		/	/
+posix	relative	a	/	/a
+posix	relative	a	/	/a/
+posix	relative	a/b	/	/a/b
+posix	relative	a/bc	/	/a/bc
+posix	relative	a/b/c	/	/a/b/c
+posix	relative	d	/	/d
+posix	relative	A/b	/	/A/b
+posix	relative	d	/	/a/../d
+posix	relative	..	/a	/
+posix	relative		/a	/a
+posix	relative		/a	/a/
+posix	relative	b	/a	/a/b
+posix	relative	bc	/a	/a/bc
+posix	relative	b/c	/a	/a/b/c
+posix	relative	../d	/a	/d
+posix	relative	../A/b	/a	/A/b
+posix	relative	../d	/a	/a/../d
+posix	relative	..	/a/	/
+posix	relative		/a/	/a
+posix	relative		/a/	/a/
+posix	relative	b	/a/	/a/b
+posix	relative	bc	/a/	/a/bc
+posix	relative	b/c	/a/	/a/b/c
+posix	relative	../d	/a/	/d
+posix	relative	../A/b	/a/	/A/b
+posix	relative	../d	/a/	/a/../d
+posix	relative	../..	/a/b	/
+posix	relative	..	/a/b	/a
+posix	relative	..	/a/b	/a/
+posix	relative		/a/b	/a/b
+posix	relative	../bc	/a/b	/a/bc
+posix	relative	c	/a/b	/a/b/c
+posix	relative	../../d	/a/b	/d
+posix	relative	../../A/b	/a/b	/A/b
+posix	relative	../../d	/a/b	/a/../d
+posix	relative	../..	/a/bc	/
+posix	relative	..	/a/bc	/a
+posix	relative	..	/a/bc	/a/
+posix	relative	../b	/a/bc	/a/b
+posix	relative		/a/bc	/a/bc
+posix	relative	../b/c	/a/bc	/a/b/c
+posix	relative	../../d	/a/bc	/d
+posix	relative	../../A/b	/a/bc	/A/b
+posix	relative	../../d	/a/bc	/a/../d
+posix	relative	../../..	/a/b/c	/
+posix	relative	../..	/a/b/c	/a
+posix	relative	../..	/a/b/c	/a/
+posix	relative	..	/a/b/c	/a/b
+posix	relative	../../bc	/a/b/c	/a/bc
+posix	relative		/a/b/c	/a/b/c
+posix	relative	../../../d	/a/b/c	/d
+posix	relative	../../../A/b	/a/b/c	/A/b
+posix	relative	../../../d	/a/b/c	/a/../d
+posix	relative	..	/d	/
+posix	relative	../a	/d	/a
+posix	relative	../a	/d	/a/
+posix	relative	../a/b	/d	/a/b
+posix	relative	../a/bc	/d	/a/bc
+posix	relative	../a/b/c	/d	/a/b/c
+posix	relative		/d	/d
+posix	relative	../A/b	/d	/A/b
+posix	relative		/d	/a/../d
+posix	relative	../..	/A/b	/
+posix	relative	../../a	/A/b	/a
+posix	relative	../../a	/A/b	/a/
+posix	relative	../../a/b	/A/b	/a/b
+posix	relative	../../a/bc	/A/b	/a/bc
+posix	relative	../../a/b/c	/A/b	/a/b/c
+posix	relative	../../d	/A/b	/d
+posix	relative		/A/b	/A/b
+posix	relative	../../d	/A/b	/a/../d
+posix	relative	..	/a/../d	/
+posix	relative	../a	/a/../d	/a
+posix	relative	../a	/a/../d	/a/
+posix	relative	../a/b	/a/../d	/a/b
+posix	relative	../a/bc	/a/../d	/a/bc
+posix	relative	../a/b/c	/a/../d	/a/b/c
+posix	relative		/a/../d	/d
+posix	relative	../A/b	/a/../d	/A/b
+posix	relative		/a/../d	/a/../d
+posix	format						
+posix	format	/a.b	/		a.b		
+posix	format	/a	/	/	a		
+posix	format	/x/a	/	/x	a		
+posix	format	x/n.e		x		n	.e
+posix	format	x/n.e		x		n	e
+posix	format	n				n	
+posix	format	b			b	n	.e
+posix	format	C:\a	C:\	C:\	a		
+posix	format	C:\x/n.e	C:\	C:\x		n	e
+posix	format	x/		x			
+posix	format	/.e	/				.e
+win32	normalize	.	
+win32	isAbsolute	false	
+win32	dirname	.	
+win32	basename		
+win32	extname		
+win32	parse	||||	
+win32	normalize	.	.
+win32	isAbsolute	false	.
+win32	dirname	.	.
+win32	basename	.	.
+win32	extname		.
+win32	parse	||.|.|	.
+win32	normalize	..	..
+win32	isAbsolute	false	..
+win32	dirname	.	..
+win32	basename	..	..
+win32	extname		..
+win32	parse	||..|..|	..
+win32	normalize	...	...
+win32	isAbsolute	false	...
+win32	dirname	.	...
+win32	basename	...	...
+win32	extname	.	...
+win32	parse	||...|..|.	...
+win32	normalize	\	/
+win32	isAbsolute	true	/
+win32	dirname	/	/
+win32	basename		/
+win32	extname		/
+win32	parse	/|/|||	/
+win32	normalize	\	//
+win32	isAbsolute	true	//
+win32	dirname	/	//
+win32	basename		//
+win32	extname		//
+win32	parse	/|/|||	//
+win32	normalize	\	///
+win32	isAbsolute	true	///
+win32	dirname	/	///
+win32	basename		///
+win32	extname		///
+win32	parse	/|/|||	///
+win32	normalize	a	a
+win32	isAbsolute	false	a
+win32	dirname	.	a
+win32	basename	a	a
+win32	extname		a
+win32	parse	||a|a|	a
+win32	normalize	a\	a/
+win32	isAbsolute	false	a/
+win32	dirname	.	a/
+win32	basename	a	a/
+win32	extname		a/
+win32	parse	||a|a|	a/
+win32	normalize	a\	a//
+win32	isAbsolute	false	a//
+win32	dirname	.	a//
+win32	basename	a	a//
+win32	extname		a//
+win32	parse	||a|a|	a//
+win32	normalize	\a	/a
+win32	isAbsolute	true	/a
+win32	dirname	/	/a
+win32	basename	a	/a
+win32	extname		/a
+win32	parse	/|/|a|a|	/a
+win32	normalize	\a\	/a/
+win32	isAbsolute	true	/a/
+win32	dirname	/	/a/
+win32	basename	a	/a/
+win32	extname		/a/
+win32	parse	/|/|a|a|	/a/
+win32	normalize	\a	//a
+win32	isAbsolute	true	//a
+win32	dirname	/	//a
+win32	basename	a	//a
+win32	extname		//a
+win32	parse	/|/|a|a|	//a
+win32	normalize	\a\	//a/
+win32	isAbsolute	true	//a/
+win32	dirname	/	//a/
+win32	basename	a	//a/
+win32	extname		//a/
+win32	parse	/|/|a|a|	//a/
+win32	normalize	a\b	a/b
+win32	isAbsolute	false	a/b
+win32	dirname	a	a/b
+win32	basename	b	a/b
+win32	extname		a/b
+win32	parse	|a|b|b|	a/b
+win32	normalize	a\b\	a/b/
+win32	isAbsolute	false	a/b/
+win32	dirname	a	a/b/
+win32	basename	b	a/b/
+win32	extname		a/b/
+win32	parse	|a|b|b|	a/b/
+win32	normalize	a\b	a//b
+win32	isAbsolute	false	a//b
+win32	dirname	a/	a//b
+win32	basename	b	a//b
+win32	extname		a//b
+win32	parse	|a/|b|b|	a//b
+win32	normalize	a\b	a/./b
+win32	isAbsolute	false	a/./b
+win32	dirname	a/.	a/./b
+win32	basename	b	a/./b
+win32	extname		a/./b
+win32	parse	|a/.|b|b|	a/./b
+win32	normalize	b	a/../b
+win32	isAbsolute	false	a/../b
+win32	dirname	a/..	a/../b
+win32	basename	b	a/../b
+win32	extname		a/../b
+win32	parse	|a/..|b|b|	a/../b
+win32	normalize	a	a/b/..
+win32	isAbsolute	false	a/b/..
+win32	dirname	a/b	a/b/..
+win32	basename	..	a/b/..
+win32	extname		a/b/..
+win32	parse	|a/b|..|..|	a/b/..
+win32	normalize	a\	a/b/../
+win32	isAbsolute	false	a/b/../
+win32	dirname	a/b	a/b/../
+win32	basename	..	a/b/../
+win32	extname		a/b/../
+win32	parse	|a/b|..|..|	a/b/../
+win32	normalize	..	a/../..
+win32	isAbsolute	false	a/../..
+win32	dirname	a/..	a/../..
+win32	basename	..	a/../..
+win32	extname		a/../..
+win32	parse	|a/..|..|..|	a/../..
+win32	normalize	..\b	a/../../b
+win32	isAbsolute	false	a/../../b
+win32	dirname	a/../..	a/../../b
+win32	basename	b	a/../../b
+win32	extname		a/../../b
+win32	parse	|a/../..|b|b|	a/../../b
+win32	normalize	..\a	../a
+win32	isAbsolute	false	../a
+win32	dirname	..	../a
+win32	basename	a	../a
+win32	extname		../a
+win32	parse	|..|a|a|	../a
+win32	normalize	..\..\a	../../a
+win32	isAbsolute	false	../../a
+win32	dirname	../..	../../a
+win32	basename	a	../../a
+win32	extname		../../a
+win32	parse	|../..|a|a|	../../a
+win32	normalize	a	./a
+win32	isAbsolute	false	./a
+win32	dirname	.	./a
+win32	basename	a	./a
+win32	extname		./a
+win32	parse	|.|a|a|	./a
+win32	normalize	.\	./
+win32	isAbsolute	false	./
+win32	dirname	.	./
+win32	basename	.	./
+win32	extname		./
+win32	parse	||.|.|	./
+win32	normalize	..\	../
+win32	isAbsolute	false	../
+win32	dirname	.	../
+win32	basename	..	../
+win32	extname		../
+win32	parse	||..|..|	../
+win32	normalize	\	/..
+win32	isAbsolute	true	/..
+win32	dirname	/	/..
+win32	basename	..	/..
+win32	extname		/..
+win32	parse	/|/|..|..|	/..
+win32	normalize	\a	/../a
+win32	isAbsolute	true	/../a
+win32	dirname	/..	/../a
+win32	basename	a	/../a
+win32	extname		/../a
+win32	parse	/|/..|a|a|	/../a
+win32	normalize	\	/a/../..
+win32	isAbsolute	true	/a/../..
+win32	dirname	/a/..	/a/../..
+win32	basename	..	/a/../..
+win32	extname		/a/../..
+win32	parse	/|/a/..|..|..|	/a/../..
+win32	normalize	\a\b\c.txt	/a/b/c.txt
+win32	isAbsolute	true	/a/b/c.txt
+win32	dirname	/a/b	/a/b/c.txt
+win32	basename	c.txt	/a/b/c.txt
+win32	extname	.txt	/a/b/c.txt
+win32	parse	/|/a/b|c.txt|c|.txt	/a/b/c.txt
+win32	normalize	\a\b\c.txt\	/a/b/c.txt/
+win32	isAbsolute	true	/a/b/c.txt/
+win32	dirname	/a/b	/a/b/c.txt/
+win32	basename	c.txt	/a/b/c.txt/
+win32	extname	.txt	/a/b/c.txt/
+win32	parse	/|/a/b|c.txt|c|.txt	/a/b/c.txt/
+win32	normalize	\a\c.txt	/a/b/../c.txt
+win32	isAbsolute	true	/a/b/../c.txt
+win32	dirname	/a/b/..	/a/b/../c.txt
+win32	basename	c.txt	/a/b/../c.txt
+win32	extname	.txt	/a/b/../c.txt
+win32	parse	/|/a/b/..|c.txt|c|.txt	/a/b/../c.txt
+win32	normalize	a.b	a.b
+win32	isAbsolute	false	a.b
+win32	dirname	.	a.b
+win32	basename	a.b	a.b
+win32	extname	.b	a.b
+win32	parse	||a.b|a|.b	a.b
+win32	normalize	.a	.a
+win32	isAbsolute	false	.a
+win32	dirname	.	.a
+win32	basename	.a	.a
+win32	extname		.a
+win32	parse	||.a|.a|	.a
+win32	normalize	.a.b	.a.b
+win32	isAbsolute	false	.a.b
+win32	dirname	.	.a.b
+win32	basename	.a.b	.a.b
+win32	extname	.b	.a.b
+win32	parse	||.a.b|.a|.b	.a.b
+win32	normalize	..a	..a
+win32	isAbsolute	false	..a
+win32	dirname	.	..a
+win32	basename	..a	..a
+win32	extname	.a	..a
+win32	parse	||..a|.|.a	..a
+win32	normalize	a.	a.
+win32	isAbsolute	false	a.
+win32	dirname	.	a.
+win32	basename	a.	a.
+win32	extname	.	a.
+win32	parse	||a.|a|.	a.
+win32	normalize	a..	a..
+win32	isAbsolute	false	a..
+win32	dirname	.	a..
+win32	basename	a..	a..
+win32	extname	.	a..
+win32	parse	||a..|a.|.	a..
+win32	normalize	a.b\	a.b/
+win32	isAbsolute	false	a.b/
+win32	dirname	.	a.b/
+win32	basename	a.b	a.b/
+win32	extname	.b	a.b/
+win32	parse	||a.b|a|.b	a.b/
+win32	normalize	a.b\c	a.b/c
+win32	isAbsolute	false	a.b/c
+win32	dirname	a.b	a.b/c
+win32	basename	c	a.b/c
+win32	extname		a.b/c
+win32	parse	|a.b|c|c|	a.b/c
+win32	normalize	.bashrc	.bashrc
+win32	isAbsolute	false	.bashrc
+win32	dirname	.	.bashrc
+win32	basename	.bashrc	.bashrc
+win32	extname		.bashrc
+win32	parse	||.bashrc|.bashrc|	.bashrc
+win32	normalize	\x\.bashrc	/x/.bashrc
+win32	isAbsolute	true	/x/.bashrc
+win32	dirname	/x	/x/.bashrc
+win32	basename	.bashrc	/x/.bashrc
+win32	extname		/x/.bashrc
+win32	parse	/|/x|.bashrc|.bashrc|	/x/.bashrc
+win32	normalize	archive.tar.gz	archive.tar.gz
+win32	isAbsolute	false	archive.tar.gz
+win32	dirname	.	archive.tar.gz
+win32	basename	archive.tar.gz	archive.tar.gz
+win32	extname	.gz	archive.tar.gz
+win32	parse	||archive.tar.gz|archive.tar|.gz	archive.tar.gz
+win32	normalize	\home\me\notes.txt	/home/me/notes.txt
+win32	isAbsolute	true	/home/me/notes.txt
+win32	dirname	/home/me	/home/me/notes.txt
+win32	basename	notes.txt	/home/me/notes.txt
+win32	extname	.txt	/home/me/notes.txt
+win32	parse	/|/home/me|notes.txt|notes|.txt	/home/me/notes.txt
+win32	normalize	é\ü.txt	é/ü.txt
+win32	isAbsolute	false	é/ü.txt
+win32	dirname	é	é/ü.txt
+win32	basename	ü.txt	é/ü.txt
+win32	extname	.txt	é/ü.txt
+win32	parse	|é|ü.txt|ü|.txt	é/ü.txt
+win32	normalize	a b\c d.e f	a b/c d.e f
+win32	isAbsolute	false	a b/c d.e f
+win32	dirname	a b	a b/c d.e f
+win32	basename	c d.e f	a b/c d.e f
+win32	extname	.e f	a b/c d.e f
+win32	parse	|a b|c d.e f|c d|.e f	a b/c d.e f
+win32	normalize	\a.b\c	/a.b/c
+win32	isAbsolute	true	/a.b/c
+win32	dirname	/a.b	/a.b/c
+win32	basename	c	/a.b/c
+win32	extname		/a.b/c
+win32	parse	/|/a.b|c|c|	/a.b/c
+win32	normalize	a\.b	a/.b
+win32	isAbsolute	false	a/.b
+win32	dirname	a	a/.b
+win32	basename	.b	a/.b
+win32	extname		a/.b
+win32	parse	|a|.b|.b|	a/.b
+win32	normalize	a\..b	a/..b
+win32	isAbsolute	false	a/..b
+win32	dirname	a	a/..b
+win32	basename	..b	a/..b
+win32	extname	.b	a/..b
+win32	parse	|a|..b|.|.b	a/..b
+win32	normalize	a\b.	a/b.
+win32	isAbsolute	false	a/b.
+win32	dirname	a	a/b.
+win32	basename	b.	a/b.
+win32	extname	.	a/b.
+win32	parse	|a|b.|b|.	a/b.
+win32	normalize	\	\
+win32	isAbsolute	true	\
+win32	dirname	\	\
+win32	basename		\
+win32	extname		\
+win32	parse	\|\|||	\
+win32	normalize	\	\\
+win32	isAbsolute	true	\\
+win32	dirname	\	\\
+win32	basename		\\
+win32	extname		\\
+win32	parse	\|\|||	\\
+win32	normalize	a\	a\
+win32	isAbsolute	false	a\
+win32	dirname	.	a\
+win32	basename	a	a\
+win32	extname		a\
+win32	parse	||a|a|	a\
+win32	normalize	\a	\a
+win32	isAbsolute	true	\a
+win32	dirname	\	\a
+win32	basename	a	\a
+win32	extname		\a
+win32	parse	\|\|a|a|	\a
+win32	normalize	a\b	a\b
+win32	isAbsolute	false	a\b
+win32	dirname	a	a\b
+win32	basename	b	a\b
+win32	extname		a\b
+win32	parse	|a|b|b|	a\b
+win32	normalize	b	a\..\b
+win32	isAbsolute	false	a\..\b
+win32	dirname	a\..	a\..\b
+win32	basename	b	a\..\b
+win32	extname		a\..\b
+win32	parse	|a\..|b|b|	a\..\b
+win32	normalize	a\b\c	a\b/c
+win32	isAbsolute	false	a\b/c
+win32	dirname	a\b	a\b/c
+win32	basename	c	a\b/c
+win32	extname		a\b/c
+win32	parse	|a\b|c|c|	a\b/c
+win32	normalize	\a\b	\a\b
+win32	isAbsolute	true	\a\b
+win32	dirname	\a	\a\b
+win32	basename	b	\a\b
+win32	extname		\a\b
+win32	parse	\|\a|b|b|	\a\b
+win32	normalize	C:.	C:
+win32	isAbsolute	false	C:
+win32	dirname	C:	C:
+win32	basename		C:
+win32	extname		C:
+win32	parse	C:|C:|||	C:
+win32	normalize	c:.	c:
+win32	isAbsolute	false	c:
+win32	dirname	c:	c:
+win32	basename		c:
+win32	extname		c:
+win32	parse	c:|c:|||	c:
+win32	normalize	C:.	C:.
+win32	isAbsolute	false	C:.
+win32	dirname	C:	C:.
+win32	basename	.	C:.
+win32	extname		C:.
+win32	parse	C:|C:|.|.|	C:.
+win32	normalize	C:..	C:..
+win32	isAbsolute	false	C:..
+win32	dirname	C:	C:..
+win32	basename	..	C:..
+win32	extname		C:..
+win32	parse	C:|C:|..|..|	C:..
+win32	normalize	C:\	C:\
+win32	isAbsolute	true	C:\
+win32	dirname	C:\	C:\
+win32	basename		C:\
+win32	extname		C:\
+win32	parse	C:\|C:\|||	C:\
+win32	normalize	C:\	C:/
+win32	isAbsolute	true	C:/
+win32	dirname	C:/	C:/
+win32	basename		C:/
+win32	extname		C:/
+win32	parse	C:/|C:/|||	C:/
+win32	normalize	C:a	C:a
+win32	isAbsolute	false	C:a
+win32	dirname	C:	C:a
+win32	basename	a	C:a
+win32	extname		C:a
+win32	parse	C:|C:|a|a|	C:a
+win32	normalize	C:a\b.c	C:a\b.c
+win32	isAbsolute	false	C:a\b.c
+win32	dirname	C:a	C:a\b.c
+win32	basename	b.c	C:a\b.c
+win32	extname	.c	C:a\b.c
+win32	parse	C:|C:a|b.c|b|.c	C:a\b.c
+win32	normalize	C:\a	C:\a
+win32	isAbsolute	true	C:\a
+win32	dirname	C:\	C:\a
+win32	basename	a	C:\a
+win32	extname		C:\a
+win32	parse	C:\|C:\|a|a|	C:\a
+win32	normalize	C:\a\	C:\a\
+win32	isAbsolute	true	C:\a\
+win32	dirname	C:\	C:\a\
+win32	basename	a	C:\a\
+win32	extname		C:\a\
+win32	parse	C:\|C:\|a|a|	C:\a\
+win32	normalize	C:\a\b.txt	C:\a\b.txt
+win32	isAbsolute	true	C:\a\b.txt
+win32	dirname	C:\a	C:\a\b.txt
+win32	basename	b.txt	C:\a\b.txt
+win32	extname	.txt	C:\a\b.txt
+win32	parse	C:\|C:\a|b.txt|b|.txt	C:\a\b.txt
+win32	normalize	C:\b	C:/a/../b
+win32	isAbsolute	true	C:/a/../b
+win32	dirname	C:/a/..	C:/a/../b
+win32	basename	b	C:/a/../b
+win32	extname		C:/a/../b
+win32	parse	C:/|C:/a/..|b|b|	C:/a/../b
+win32	normalize	C:\a	C:\..\a
+win32	isAbsolute	true	C:\..\a
+win32	dirname	C:\..	C:\..\a
+win32	basename	a	C:\..\a
+win32	extname		C:\..\a
+win32	parse	C:\|C:\..|a|a|	C:\..\a
+win32	normalize	C:..\a	C:..\a
+win32	isAbsolute	false	C:..\a
+win32	dirname	C:..	C:..\a
+win32	basename	a	C:..\a
+win32	extname		C:..\a
+win32	parse	C:|C:..|a|a|	C:..\a
+win32	normalize	C:..\b	C:a\..\..\b
+win32	isAbsolute	false	C:a\..\..\b
+win32	dirname	C:a\..\..	C:a\..\..\b
+win32	basename	b	C:a\..\..\b
+win32	extname		C:a\..\..\b
+win32	parse	C:|C:a\..\..|b|b|	C:a\..\..\b
+win32	normalize	C:\a\b	C:\\a\\b
+win32	isAbsolute	true	C:\\a\\b
+win32	dirname	C:\\a\	C:\\a\\b
+win32	basename	b	C:\\a\\b
+win32	extname		C:\\a\\b
+win32	parse	C:\|C:\\a\|b|b|	C:\\a\\b
+win32	normalize	.\1:\a	1:\a
+win32	isAbsolute	false	1:\a
+win32	dirname	1:	1:\a
+win32	basename	a	1:\a
+win32	extname		1:\a
+win32	parse	|1:|a|a|	1:\a
+win32	normalize	.\ab:\c	ab:\c
+win32	isAbsolute	false	ab:\c
+win32	dirname	ab:	ab:\c
+win32	basename	c	ab:\c
+win32	extname		ab:\c
+win32	parse	|ab:|c|c|	ab:\c
+win32	normalize	a:b:c	a:b:c
+win32	isAbsolute	false	a:b:c
+win32	dirname	a:	a:b:c
+win32	basename	b:c	a:b:c
+win32	extname		a:b:c
+win32	parse	a:|a:|b:c|b:c|	a:b:c
+win32	normalize	.\C:a	./C:a
+win32	isAbsolute	false	./C:a
+win32	dirname	.	./C:a
+win32	basename	C:a	./C:a
+win32	extname		./C:a
+win32	parse	|.|C:a|C:a|	./C:a
+win32	normalize	.\C:\x	./a/../C:/x
+win32	isAbsolute	false	./a/../C:/x
+win32	dirname	./a/../C:	./a/../C:/x
+win32	basename	x	./a/../C:/x
+win32	extname		./a/../C:/x
+win32	parse	|./a/../C:|x|x|	./a/../C:/x
+win32	normalize	.\b:\c	a/../b:/c
+win32	isAbsolute	false	a/../b:/c
+win32	dirname	a/../b:	a/../b:/c
+win32	basename	c	a/../b:/c
+win32	extname		a/../b:/c
+win32	parse	|a/../b:|c|c|	a/../b:/c
+win32	normalize	\h	\\h
+win32	isAbsolute	true	\\h
+win32	dirname	\	\\h
+win32	basename	h	\\h
+win32	extname		\\h
+win32	parse	\|\|h|h|	\\h
+win32	normalize	\h\	\\h\
+win32	isAbsolute	true	\\h\
+win32	dirname	\	\\h\
+win32	basename	h	\\h\
+win32	extname		\\h\
+win32	parse	\|\|h|h|	\\h\
+win32	normalize	\\h\s\	\\h\s
+win32	isAbsolute	true	\\h\s
+win32	dirname	\\h\s	\\h\s
+win32	basename	s	\\h\s
+win32	extname		\\h\s
+win32	parse	\\h\s|\\h\s|||	\\h\s
+win32	normalize	\\h\s\	\\h\s\
+win32	isAbsolute	true	\\h\s\
+win32	dirname	\\h\s\	\\h\s\
+win32	basename	s	\\h\s\
+win32	extname		\\h\s\
+win32	parse	\\h\s\|\\h\s\|||	\\h\s\
+win32	normalize	\\h\s\a	\\h\s\a
+win32	isAbsolute	true	\\h\s\a
+win32	dirname	\\h\s\	\\h\s\a
+win32	basename	a	\\h\s\a
+win32	extname		\\h\s\a
+win32	parse	\\h\s\|\\h\s\|a|a|	\\h\s\a
+win32	normalize	\\h\s\b	\\h\s\a\..\..\b
+win32	isAbsolute	true	\\h\s\a\..\..\b
+win32	dirname	\\h\s\a\..\..	\\h\s\a\..\..\b
+win32	basename	b	\\h\s\a\..\..\b
+win32	extname		\\h\s\a\..\..\b
+win32	parse	\\h\s\|\\h\s\a\..\..|b|b|	\\h\s\a\..\..\b
+win32	normalize	\\h\s\a.b	//h/s/a.b
+win32	isAbsolute	true	//h/s/a.b
+win32	dirname	//h/s/	//h/s/a.b
+win32	basename	a.b	//h/s/a.b
+win32	extname	.b	//h/s/a.b
+win32	parse	//h/s/|//h/s/|a.b|a|.b	//h/s/a.b
+win32	normalize	\\h\s\a	//h//s//a
+win32	isAbsolute	true	//h//s//a
+win32	dirname	//h//s/	//h//s//a
+win32	basename	a	//h//s//a
+win32	extname		//h//s//a
+win32	parse	//h//s/|//h//s/|a|a|	//h//s//a
+win32	normalize	\h\s	\\\h\s
+win32	isAbsolute	true	\\\h\s
+win32	dirname	\\\h	\\\h\s
+win32	basename	s	\\\h\s
+win32	extname		\\\h\s
+win32	parse	\|\\\h|s|s|	\\\h\s
+win32	normalize	\\?\C:\a	\\?\C:\a
+win32	isAbsolute	true	\\?\C:\a
+win32	dirname	\\?\C:\	\\?\C:\a
+win32	basename	a	\\?\C:\a
+win32	extname		\\?\C:\a
+win32	parse	\\?\C:\|\\?\C:\|a|a|	\\?\C:\a
+win32	normalize	\\.\pipe\x	\\.\pipe\x
+win32	isAbsolute	true	\\.\pipe\x
+win32	dirname	\\.\pipe\	\\.\pipe\x
+win32	basename	x	\\.\pipe\x
+win32	extname		\\.\pipe\x
+win32	parse	\\.\pipe\|\\.\pipe\|x|x|	\\.\pipe\x
+win32	normalize	\\?\C:\b	\\?\C:\a\..\b
+win32	isAbsolute	true	\\?\C:\a\..\b
+win32	dirname	\\?\C:\a\..	\\?\C:\a\..\b
+win32	basename	b	\\?\C:\a\..\b
+win32	extname		\\?\C:\a\..\b
+win32	parse	\\?\C:\|\\?\C:\a\..|b|b|	\\?\C:\a\..\b
+win32	normalize	con	con
+win32	isAbsolute	false	con
+win32	dirname	.	con
+win32	basename	con	con
+win32	extname		con
+win32	parse	||con|con|	con
+win32	normalize	.\con\	con\
+win32	isAbsolute	false	con\
+win32	dirname	.	con\
+win32	basename	con	con\
+win32	extname		con\
+win32	parse	||con|con|	con\
+win32	normalize	.\NUL.	NUL.
+win32	isAbsolute	false	NUL.
+win32	dirname	.	NUL.
+win32	basename	NUL.	NUL.
+win32	extname	.	NUL.
+win32	parse	||NUL.|NUL|.	NUL.
+win32	normalize	:	:
+win32	isAbsolute	false	:
+win32	dirname	.	:
+win32	basename	:	:
+win32	extname		:
+win32	parse	||:|:|	:
+win32	normalize	.\con:.	con:
+win32	isAbsolute	false	con:
+win32	dirname	.	con:
+win32	basename	con:	con:
+win32	extname		con:
+win32	parse	||con:|con:|	con:
+win32	normalize	.\con:a	con:a
+win32	isAbsolute	false	con:a
+win32	dirname	.	con:a
+win32	basename	con:a	con:a
+win32	extname		con:a
+win32	parse	||con:a|con:a|	con:a
+win32	normalize	.\CON:..\a	CON:../a
+win32	isAbsolute	false	CON:../a
+win32	dirname	CON:..	CON:../a
+win32	basename	a	CON:../a
+win32	extname		CON:../a
+win32	parse	|CON:..|a|a|	CON:../a
+win32	normalize	x\con:..\a	x/con:../a
+win32	isAbsolute	false	x/con:../a
+win32	dirname	x/con:..	x/con:../a
+win32	basename	a	x/con:../a
+win32	extname		x/con:../a
+win32	parse	|x/con:..|a|a|	x/con:../a
+win32	normalize	.\nul:.	nul:
+win32	isAbsolute	false	nul:
+win32	dirname	.	nul:
+win32	basename	nul:	nul:
+win32	extname		nul:
+win32	parse	||nul:|nul:|	nul:
+win32	normalize	.\com1:x	com1:x
+win32	isAbsolute	false	com1:x
+win32	dirname	.	com1:x
+win32	basename	com1:x	com1:x
+win32	extname		com1:x
+win32	parse	||com1:x|com1:x|	com1:x
+win32	normalize	\\?\nul:\a	\\?\nul:\a
+win32	isAbsolute	true	\\?\nul:\a
+win32	dirname	\\?\nul:\	\\?\nul:\a
+win32	basename	a	\\?\nul:\a
+win32	extname		\\?\nul:\a
+win32	parse	\\?\nul:\|\\?\nul:\|a|a|	\\?\nul:\a
+win32	normalize	\\?\con:\a	\\.\con:..\a
+win32	isAbsolute	true	\\.\con:..\a
+win32	dirname	\\.\con:..\	\\.\con:..\a
+win32	basename	a	\\.\con:..\a
+win32	extname		\\.\con:..\a
+win32	parse	\\.\con:..\|\\.\con:..\|a|a|	\\.\con:..\a
+win32	normalize	file:x	file:x
+win32	isAbsolute	false	file:x
+win32	dirname	.	file:x
+win32	basename	file:x	file:x
+win32	extname		file:x
+win32	parse	||file:x|file:x|	file:x
+win32	normalize	a:.	a:
+win32	isAbsolute	false	a:
+win32	dirname	a:	a:
+win32	basename		a:
+win32	extname		a:
+win32	parse	a:|a:|||	a:
+win32	normalize	\C:\a	\C:\a
+win32	isAbsolute	true	\C:\a
+win32	dirname	\C:	\C:\a
+win32	basename	a	\C:\a
+win32	extname		\C:\a
+win32	parse	\|\C:|a|a|	\C:\a
+win32	basename	c.txt	/a/b/c.txt	
+win32	basename	c	/a/b/c.txt	.txt
+win32	basename	c.	/a/b/c.txt	txt
+win32	basename	c.txt	/a/b/c.txt	c.txt
+win32	basename	c.txt	/a/b/c.txt	b
+win32	basename	c.txt	/a/b/c.txt	.b
+win32	basename	c.txt	/a/b/c.txt	/b
+win32	basename	c.txt	/a/b/c.txt	xa
+win32	basename	c.txt	/a/b/c.txt	x
+win32	basename	c.txt	/a/b/c.txt	.b.c
+win32	basename	c.txt	c.txt	
+win32	basename	c	c.txt	.txt
+win32	basename	c.	c.txt	txt
+win32	basename		c.txt	c.txt
+win32	basename	c.txt	c.txt	b
+win32	basename	c.txt	c.txt	.b
+win32	basename	c.txt	c.txt	/b
+win32	basename	c.txt	c.txt	xa
+win32	basename	c.txt	c.txt	x
+win32	basename	c.txt	c.txt	.b.c
+win32	basename	b	a/b	
+win32	basename	b	a/b	.txt
+win32	basename	b	a/b	txt
+win32	basename	b	a/b	c.txt
+win32	basename	b	a/b	b
+win32	basename	b	a/b	.b
+win32	basename	b	a/b	/b
+win32	basename	b	a/b	xa
+win32	basename	b	a/b	x
+win32	basename	b	a/b	.b.c
+win32	basename	a	a/	
+win32	basename	a	a/	.txt
+win32	basename	a	a/	txt
+win32	basename	a	a/	c.txt
+win32	basename	a	a/	b
+win32	basename	a	a/	.b
+win32	basename	a	a/	/b
+win32	basename	a/	a/	xa
+win32	basename	a	a/	x
+win32	basename	a	a/	.b.c
+win32	basename	b	b	
+win32	basename	b	b	.txt
+win32	basename	b	b	txt
+win32	basename	b	b	c.txt
+win32	basename		b	b
+win32	basename	b	b	.b
+win32	basename	b	b	/b
+win32	basename	b	b	xa
+win32	basename	b	b	x
+win32	basename	b	b	.b.c
+win32	basename		//	
+win32	basename		//	.txt
+win32	basename		//	txt
+win32	basename		//	c.txt
+win32	basename	//	//	b
+win32	basename	//	//	.b
+win32	basename	//	//	/b
+win32	basename	//	//	xa
+win32	basename	//	//	x
+win32	basename		//	.b.c
+win32	basename	b	C:b	
+win32	basename	b	C:b	.txt
+win32	basename	b	C:b	txt
+win32	basename	b	C:b	c.txt
+win32	basename	b	C:b	b
+win32	basename	b	C:b	.b
+win32	basename	b	C:b	/b
+win32	basename	b	C:b	xa
+win32	basename	b	C:b	x
+win32	basename	b	C:b	.b.c
+win32	basename	b.txt	a\b.txt	
+win32	basename	b	a\b.txt	.txt
+win32	basename	b.	a\b.txt	txt
+win32	basename	b.txt	a\b.txt	c.txt
+win32	basename	b.txt	a\b.txt	b
+win32	basename	b.txt	a\b.txt	.b
+win32	basename	b.txt	a\b.txt	/b
+win32	basename	b.txt	a\b.txt	xa
+win32	basename	b.txt	a\b.txt	x
+win32	basename	b.txt	a\b.txt	.b.c
+win32	basename	x.b.c	x.b.c	
+win32	basename	x.b.c	x.b.c	.txt
+win32	basename	x.b.c	x.b.c	txt
+win32	basename	x.b.c	x.b.c	c.txt
+win32	basename	x.b.c	x.b.c	b
+win32	basename	x.b.c	x.b.c	.b
+win32	basename	x.b.c	x.b.c	/b
+win32	basename	x.b.c	x.b.c	xa
+win32	basename	x.b.c	x.b.c	x
+win32	basename	x	x.b.c	.b.c
+win32	join	.
+win32	join	.	
+win32	join	.		
+win32	join	a		a
+win32	join	a	a	
+win32	join	a\b	a	b
+win32	join	a\b	a	/b
+win32	join	a\b	a/	/b
+win32	join	b	a	..	b
+win32	join	..	a	..	..
+win32	join	..\a	..	a
+win32	join	\a	/	a
+win32	join	\a	/	..	a
+win32	join	..	a	b	../../..
+win32	join	a	.	a
+win32	join	a	a	.
+win32	join	\a		/a
+win32	join	\a	/	/a
+win32	join	\a	//	a
+win32	join	\\a\b\	//a	b
+win32	join	\\a\b\	//a/	b
+win32	join	\\a\b\		//a	b
+win32	join	\a\b	/	/a	b
+win32	join	\\h\s\a	\\h	s	a
+win32	join	\h\s	\	\h	s
+win32	join	C:\a	C:	a
+win32	join	C:\a	C:\	a
+win32	join	C:\b	C:\a	..\..	b
+win32	join	C:a\b	C:a	b
+win32	join	.\a\C:\b	a	C:\b
+win32	join	.\C:\b	.	C:\b
+win32	join	.\C:b	a	..	C:b
+win32	join	con:\a	con:	a
+win32	join	a\con:..\b	a	con:..\b
+win32	join	dist\app.js	build	..	dist	app.js
+win32	resolve	C:\	C:\
+win32	resolve	C:\a	C:\a
+win32	resolve	C:\a\b	C:/a	b
+win32	resolve	C:\b	C:\a	..\b
+win32	resolve	D:\b	C:\a	D:\b
+win32	resolve	C:\b	C:\a	\b
+win32	resolve	C:\b\c	C:\a	/b	c
+win32	resolve	D:\x\y	D:\x	C:\a	D:y
+win32	resolve	c:\a\b	C:\a	c:b
+win32	resolve	\\h\s\a	\\h\s	a
+win32	resolve	\\h\s\b	\\h\s\a	..\..\b
+win32	resolve	\\h\s\a	\\h\s\	\a
+win32	resolve	\\h\s\b	C:\a	\\h\s\b
+win32	resolve	\\?\C:\a\b	\\?\C:\a	b
+win32	resolve	\\h\s\b\c	//h/s	//h/s/b	c
+win32	resolve	C:\a\b	C:\a\\b\.\
+win32	relative		C:\	C:\
+win32	relative	a	C:\	C:\a
+win32	relative	A	C:\	c:/A/
+win32	relative	a\b	C:\	C:\a\b
+win32	relative	a\bc	C:\	C:\a\bc
+win32	relative	A\B\c	C:\	C:\A\B\c
+win32	relative	D:\	C:\	D:\
+win32	relative	D:\a	C:\	D:\a
+win32	relative	\\h\s\	C:\	\\h\s
+win32	relative	\\h\s\a	C:\	\\h\s\a
+win32	relative	\\H\S\a\b	C:\	\\H\S\a\b
+win32	relative	\\h\t\a	C:\	\\h\t\a
+win32	relative	\\i\s\a	C:\	\\i\s\a
+win32	relative	É\x	C:\	C:\É\x
+win32	relative	é\y	C:\	C:\é\y
+win32	relative	..	C:\a	C:\
+win32	relative		C:\a	C:\a
+win32	relative		C:\a	c:/A/
+win32	relative	b	C:\a	C:\a\b
+win32	relative	bc	C:\a	C:\a\bc
+win32	relative	B\c	C:\a	C:\A\B\c
+win32	relative	D:\	C:\a	D:\
+win32	relative	D:\a	C:\a	D:\a
+win32	relative	\\h\s\	C:\a	\\h\s
+win32	relative	\\h\s\a	C:\a	\\h\s\a
+win32	relative	\\H\S\a\b	C:\a	\\H\S\a\b
+win32	relative	\\h\t\a	C:\a	\\h\t\a
+win32	relative	\\i\s\a	C:\a	\\i\s\a
+win32	relative	..\É\x	C:\a	C:\É\x
+win32	relative	..\é\y	C:\a	C:\é\y
+win32	relative	..	c:/A/	C:\
+win32	relative		c:/A/	C:\a
+win32	relative		c:/A/	c:/A/
+win32	relative	b	c:/A/	C:\a\b
+win32	relative	bc	c:/A/	C:\a\bc
+win32	relative	B\c	c:/A/	C:\A\B\c
+win32	relative	D:\	c:/A/	D:\
+win32	relative	D:\a	c:/A/	D:\a
+win32	relative	\\h\s\	c:/A/	\\h\s
+win32	relative	\\h\s\a	c:/A/	\\h\s\a
+win32	relative	\\H\S\a\b	c:/A/	\\H\S\a\b
+win32	relative	\\h\t\a	c:/A/	\\h\t\a
+win32	relative	\\i\s\a	c:/A/	\\i\s\a
+win32	relative	..\É\x	c:/A/	C:\É\x
+win32	relative	..\é\y	c:/A/	C:\é\y
+win32	relative	..\..	C:\a\b	C:\
+win32	relative	..	C:\a\b	C:\a
+win32	relative	..	C:\a\b	c:/A/
+win32	relative		C:\a\b	C:\a\b
+win32	relative	..\bc	C:\a\b	C:\a\bc
+win32	relative	c	C:\a\b	C:\A\B\c
+win32	relative	D:\	C:\a\b	D:\
+win32	relative	D:\a	C:\a\b	D:\a
+win32	relative	\\h\s\	C:\a\b	\\h\s
+win32	relative	\\h\s\a	C:\a\b	\\h\s\a
+win32	relative	\\H\S\a\b	C:\a\b	\\H\S\a\b
+win32	relative	\\h\t\a	C:\a\b	\\h\t\a
+win32	relative	\\i\s\a	C:\a\b	\\i\s\a
+win32	relative	..\..\É\x	C:\a\b	C:\É\x
+win32	relative	..\..\é\y	C:\a\b	C:\é\y
+win32	relative	..\..	C:\a\bc	C:\
+win32	relative	..	C:\a\bc	C:\a
+win32	relative	..	C:\a\bc	c:/A/
+win32	relative	..\b	C:\a\bc	C:\a\b
+win32	relative		C:\a\bc	C:\a\bc
+win32	relative	..\B\c	C:\a\bc	C:\A\B\c
+win32	relative	D:\	C:\a\bc	D:\
+win32	relative	D:\a	C:\a\bc	D:\a
+win32	relative	\\h\s\	C:\a\bc	\\h\s
+win32	relative	\\h\s\a	C:\a\bc	\\h\s\a
+win32	relative	\\H\S\a\b	C:\a\bc	\\H\S\a\b
+win32	relative	\\h\t\a	C:\a\bc	\\h\t\a
+win32	relative	\\i\s\a	C:\a\bc	\\i\s\a
+win32	relative	..\..\É\x	C:\a\bc	C:\É\x
+win32	relative	..\..\é\y	C:\a\bc	C:\é\y
+win32	relative	..\..\..	C:\A\B\c	C:\
+win32	relative	..\..	C:\A\B\c	C:\a
+win32	relative	..\..	C:\A\B\c	c:/A/
+win32	relative	..	C:\A\B\c	C:\a\b
+win32	relative	..\..\bc	C:\A\B\c	C:\a\bc
+win32	relative		C:\A\B\c	C:\A\B\c
+win32	relative	D:\	C:\A\B\c	D:\
+win32	relative	D:\a	C:\A\B\c	D:\a
+win32	relative	\\h\s\	C:\A\B\c	\\h\s
+win32	relative	\\h\s\a	C:\A\B\c	\\h\s\a
+win32	relative	\\H\S\a\b	C:\A\B\c	\\H\S\a\b
+win32	relative	\\h\t\a	C:\A\B\c	\\h\t\a
+win32	relative	\\i\s\a	C:\A\B\c	\\i\s\a
+win32	relative	..\..\..\É\x	C:\A\B\c	C:\É\x
+win32	relative	..\..\..\é\y	C:\A\B\c	C:\é\y
+win32	relative	C:\	D:\	C:\
+win32	relative	C:\a	D:\	C:\a
+win32	relative	c:\A	D:\	c:/A/
+win32	relative	C:\a\b	D:\	C:\a\b
+win32	relative	C:\a\bc	D:\	C:\a\bc
+win32	relative	C:\A\B\c	D:\	C:\A\B\c
+win32	relative		D:\	D:\
+win32	relative	a	D:\	D:\a
+win32	relative	\\h\s\	D:\	\\h\s
+win32	relative	\\h\s\a	D:\	\\h\s\a
+win32	relative	\\H\S\a\b	D:\	\\H\S\a\b
+win32	relative	\\h\t\a	D:\	\\h\t\a
+win32	relative	\\i\s\a	D:\	\\i\s\a
+win32	relative	C:\É\x	D:\	C:\É\x
+win32	relative	C:\é\y	D:\	C:\é\y
+win32	relative	C:\	D:\a	C:\
+win32	relative	C:\a	D:\a	C:\a
+win32	relative	c:\A	D:\a	c:/A/
+win32	relative	C:\a\b	D:\a	C:\a\b
+win32	relative	C:\a\bc	D:\a	C:\a\bc
+win32	relative	C:\A\B\c	D:\a	C:\A\B\c
+win32	relative	..	D:\a	D:\
+win32	relative		D:\a	D:\a
+win32	relative	\\h\s\	D:\a	\\h\s
+win32	relative	\\h\s\a	D:\a	\\h\s\a
+win32	relative	\\H\S\a\b	D:\a	\\H\S\a\b
+win32	relative	\\h\t\a	D:\a	\\h\t\a
+win32	relative	\\i\s\a	D:\a	\\i\s\a
+win32	relative	C:\É\x	D:\a	C:\É\x
+win32	relative	C:\é\y	D:\a	C:\é\y
+win32	relative	C:\	\\h\s	C:\
+win32	relative	C:\a	\\h\s	C:\a
+win32	relative	c:\A	\\h\s	c:/A/
+win32	relative	C:\a\b	\\h\s	C:\a\b
+win32	relative	C:\a\bc	\\h\s	C:\a\bc
+win32	relative	C:\A\B\c	\\h\s	C:\A\B\c
+win32	relative	D:\	\\h\s	D:\
+win32	relative	D:\a	\\h\s	D:\a
+win32	relative		\\h\s	\\h\s
+win32	relative	a	\\h\s	\\h\s\a
+win32	relative	a\b	\\h\s	\\H\S\a\b
+win32	relative	..\t\a	\\h\s	\\h\t\a
+win32	relative	\\i\s\a	\\h\s	\\i\s\a
+win32	relative	C:\É\x	\\h\s	C:\É\x
+win32	relative	C:\é\y	\\h\s	C:\é\y
+win32	relative	C:\	\\h\s\a	C:\
+win32	relative	C:\a	\\h\s\a	C:\a
+win32	relative	c:\A	\\h\s\a	c:/A/
+win32	relative	C:\a\b	\\h\s\a	C:\a\b
+win32	relative	C:\a\bc	\\h\s\a	C:\a\bc
+win32	relative	C:\A\B\c	\\h\s\a	C:\A\B\c
+win32	relative	D:\	\\h\s\a	D:\
+win32	relative	D:\a	\\h\s\a	D:\a
+win32	relative	..	\\h\s\a	\\h\s
+win32	relative		\\h\s\a	\\h\s\a
+win32	relative	b	\\h\s\a	\\H\S\a\b
+win32	relative	..\..\t\a	\\h\s\a	\\h\t\a
+win32	relative	\\i\s\a	\\h\s\a	\\i\s\a
+win32	relative	C:\É\x	\\h\s\a	C:\É\x
+win32	relative	C:\é\y	\\h\s\a	C:\é\y
+win32	relative	C:\	\\H\S\a\b	C:\
+win32	relative	C:\a	\\H\S\a\b	C:\a
+win32	relative	c:\A	\\H\S\a\b	c:/A/
+win32	relative	C:\a\b	\\H\S\a\b	C:\a\b
+win32	relative	C:\a\bc	\\H\S\a\b	C:\a\bc
+win32	relative	C:\A\B\c	\\H\S\a\b	C:\A\B\c
+win32	relative	D:\	\\H\S\a\b	D:\
+win32	relative	D:\a	\\H\S\a\b	D:\a
+win32	relative	..\..	\\H\S\a\b	\\h\s
+win32	relative	..	\\H\S\a\b	\\h\s\a
+win32	relative		\\H\S\a\b	\\H\S\a\b
+win32	relative	..\..\..\t\a	\\H\S\a\b	\\h\t\a
+win32	relative	\\i\s\a	\\H\S\a\b	\\i\s\a
+win32	relative	C:\É\x	\\H\S\a\b	C:\É\x
+win32	relative	C:\é\y	\\H\S\a\b	C:\é\y
+win32	relative	C:\	\\h\t\a	C:\
+win32	relative	C:\a	\\h\t\a	C:\a
+win32	relative	c:\A	\\h\t\a	c:/A/
+win32	relative	C:\a\b	\\h\t\a	C:\a\b
+win32	relative	C:\a\bc	\\h\t\a	C:\a\bc
+win32	relative	C:\A\B\c	\\h\t\a	C:\A\B\c
+win32	relative	D:\	\\h\t\a	D:\
+win32	relative	D:\a	\\h\t\a	D:\a
+win32	relative	..\..\s	\\h\t\a	\\h\s
+win32	relative	..\..\s\a	\\h\t\a	\\h\s\a
+win32	relative	..\..\S\a\b	\\h\t\a	\\H\S\a\b
+win32	relative		\\h\t\a	\\h\t\a
+win32	relative	\\i\s\a	\\h\t\a	\\i\s\a
+win32	relative	C:\É\x	\\h\t\a	C:\É\x
+win32	relative	C:\é\y	\\h\t\a	C:\é\y
+win32	relative	C:\	\\i\s\a	C:\
+win32	relative	C:\a	\\i\s\a	C:\a
+win32	relative	c:\A	\\i\s\a	c:/A/
+win32	relative	C:\a\b	\\i\s\a	C:\a\b
+win32	relative	C:\a\bc	\\i\s\a	C:\a\bc
+win32	relative	C:\A\B\c	\\i\s\a	C:\A\B\c
+win32	relative	D:\	\\i\s\a	D:\
+win32	relative	D:\a	\\i\s\a	D:\a
+win32	relative	\\h\s\	\\i\s\a	\\h\s
+win32	relative	\\h\s\a	\\i\s\a	\\h\s\a
+win32	relative	\\H\S\a\b	\\i\s\a	\\H\S\a\b
+win32	relative	\\h\t\a	\\i\s\a	\\h\t\a
+win32	relative		\\i\s\a	\\i\s\a
+win32	relative	C:\É\x	\\i\s\a	C:\É\x
+win32	relative	C:\é\y	\\i\s\a	C:\é\y
+win32	relative	..\..	C:\É\x	C:\
+win32	relative	..\..\a	C:\É\x	C:\a
+win32	relative	..\..\A	C:\É\x	c:/A/
+win32	relative	..\..\a\b	C:\É\x	C:\a\b
+win32	relative	..\..\a\bc	C:\É\x	C:\a\bc
+win32	relative	..\..\A\B\c	C:\É\x	C:\A\B\c
+win32	relative	D:\	C:\É\x	D:\
+win32	relative	D:\a	C:\É\x	D:\a
+win32	relative	\\h\s\	C:\É\x	\\h\s
+win32	relative	\\h\s\a	C:\É\x	\\h\s\a
+win32	relative	\\H\S\a\b	C:\É\x	\\H\S\a\b
+win32	relative	\\h\t\a	C:\É\x	\\h\t\a
+win32	relative	\\i\s\a	C:\É\x	\\i\s\a
+win32	relative		C:\É\x	C:\É\x
+win32	relative	..\y	C:\É\x	C:\é\y
+win32	relative	..\..	C:\é\y	C:\
+win32	relative	..\..\a	C:\é\y	C:\a
+win32	relative	..\..\A	C:\é\y	c:/A/
+win32	relative	..\..\a\b	C:\é\y	C:\a\b
+win32	relative	..\..\a\bc	C:\é\y	C:\a\bc
+win32	relative	..\..\A\B\c	C:\é\y	C:\A\B\c
+win32	relative	D:\	C:\é\y	D:\
+win32	relative	D:\a	C:\é\y	D:\a
+win32	relative	\\h\s\	C:\é\y	\\h\s
+win32	relative	\\h\s\a	C:\é\y	\\h\s\a
+win32	relative	\\H\S\a\b	C:\é\y	\\H\S\a\b
+win32	relative	\\h\t\a	C:\é\y	\\h\t\a
+win32	relative	\\i\s\a	C:\é\y	\\i\s\a
+win32	relative	..\x	C:\é\y	C:\É\x
+win32	relative		C:\é\y	C:\é\y
+win32	format						
+win32	format	/a.b	/		a.b		
+win32	format	/a	/	/	a		
+win32	format	/x\a	/	/x	a		
+win32	format	x\n.e		x		n	.e
+win32	format	x\n.e		x		n	e
+win32	format	n				n	
+win32	format	b			b	n	.e
+win32	format	C:\a	C:\	C:\	a		
+win32	format	C:\x\n.e	C:\	C:\x		n	e
+win32	format	x\		x			
+win32	format	/.e	/				.e

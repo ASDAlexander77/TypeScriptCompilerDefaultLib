@@ -430,6 +430,10 @@ Generics (`src/generics/lib.generics.ts`):
   shell and waits for it. The result has `status`, `signal`, `timedOut`, `stdout()`, `stderr()`, `stdoutBytes()` and
   `stderrBytes()`; a program that does not start is an `Error`. See [docs/process-fs.md](docs/process-fs.md).
 
+- `path`, as Node's and with its results: `join`, `resolve`, `normalize`, `relative`, `isAbsolute`, `dirname`, `basename`,
+  `extname`, `parse`, `format`, and as functions `sep()` and `delimiter()`. `path.posix` and `path.win32` have one system's
+  rules everywhere. See [docs/process-fs.md](docs/process-fs.md).
+
 Errors (`src/core/core.d.ts`):
 
 - `Error`

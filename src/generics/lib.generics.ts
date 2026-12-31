@@ -3397,6 +3397,681 @@ namespace child_process {
     }
 }
 
+// What path.parse gives: `dir` + a separator + `base`, and `base` is `name` + `ext`. `root` is "/", "C:\" or
+// "\\server\share\", or "".
+interface ParsedPath {
+    root: string;
+    dir: string;
+    base: string;
+    ext: string;
+    name: string;
+}
+
+// What path.format takes: `dir` goes before `root`, and `base` before `name` and `ext`.
+interface PathParts {
+    root?: string;
+    dir?: string;
+    base?: string;
+    ext?: string;
+    name?: string;
+}
+
+// path (below), for the rules of Windows or of the others. Separators, "." and ":" are ASCII, so all of it goes by bytes.
+// The results are Node's, and scripts/gen_path_cases.mjs compares.
+function __path_is_separator<T = int>(p: string, i: T, windows: boolean): boolean {
+    if (i >= p.length) {
+        return false;
+    }
+
+    const c = p[i];
+    return c == '/' || (windows && c == '\\');
+}
+
+// "C:" at its beginning
+function __path_has_drive<T = int>(p: string): boolean {
+    if (p.length < 2 || p[1] != ':') {
+        return false;
+    }
+
+    const c = p[0];
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+// whether `name` is that of a device, which Windows has in every directory: "con", "NUL", "com1"
+function __path_is_device<T = int>(name: string): boolean {
+    const upper = name.toUpperCase();
+    if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL") {
+        return true;
+    }
+
+    if (!upper.startsWith("COM") && !upper.startsWith("LPT")) {
+        return false;
+    }
+
+    const digit = upper.substring(3);
+    return (digit.length == 1 && digit >= "1" && digit <= "9") || digit == "\u00B9" || digit == "\u00B2" || digit == "\u00B3";
+}
+
+// Where "\\server\share" ends, or 0 when `p` does not begin with one. `which` 0; with 1 where the server's name ends, and
+// with 2 where the share's begins.
+function __path_share<T = int>(p: string, which: T): int {
+    if (!__path_is_separator(p, 0, true) || !__path_is_separator(p, 1, true)) {
+        return 0;
+    }
+
+    let i = 2;
+    while (i < p.length && !__path_is_separator(p, i, true)) {
+        i++;
+    }
+
+    const server = i;
+    while (__path_is_separator(p, i, true)) {
+        i++;
+    }
+
+    const share = i;
+    if (server == 2 || share == server || share == p.length) {
+        return 0;
+    }
+
+    while (i < p.length && !__path_is_separator(p, i, true)) {
+        i++;
+    }
+
+    return which == 1 ? server : which == 2 ? share : i;
+}
+
+// how much of `p` is its root, as dirname and parse have it: "/", "C:", "C:\", "\\server\share\"
+function __path_root_end<T = int>(p: string, windows: boolean): int {
+    if (windows) {
+        const share = __path_share(p, 0);
+        if (share > 0) {
+            return share < p.length ? share + 1 : share;
+        }
+
+        if (__path_has_drive(p)) {
+            return __path_is_separator(p, 2, true) ? 3 : 2;
+        }
+    }
+
+    return __path_is_separator(p, 0, windows) ? 1 : 0;
+}
+
+// Without "." and empty names, and ".." with the name before it. Where there is none, ".." stays only when `above`.
+function __path_names<T = int>(p: string, above: boolean, windows: boolean): string {
+    const names: string[] = [];
+    let start = 0;
+    for (let i = 0; i <= p.length; i++) {
+        if (i < p.length && !__path_is_separator(p, i, windows)) {
+            continue;
+        }
+
+        const name = p.substring(start, i);
+        start = i + 1;
+        if (name == "..") {
+            if (names.length > 0 && names[names.length - 1] != "..") {
+                names.pop();
+            } else if (above) {
+                names.push("..");
+            }
+        } else if (name.length > 0 && name != ".") {
+            names.push(name);
+        }
+    }
+
+    return names.join(windows ? "\\" : "/");
+}
+
+function __path_normalize<T = int>(p: string, windows: boolean): string {
+    if (p.length == 0) {
+        return ".";
+    }
+
+    const separator = windows ? "\\" : "/";
+    const ends = __path_is_separator(p, p.length - 1, windows);
+    let absolute = __path_is_separator(p, 0, windows);
+    if (p.length == 1 && !absolute) {
+        return p + "";
+    }
+
+    let device = "";
+    let rootEnd = absolute ? 1 : 0;
+    const colon = windows ? <int>p.indexOf(":") : -1;
+    if (windows) {
+        const share = __path_share(p, 0);
+        if (share > 0) {
+            const server = p.substring(2, __path_share(p, 1));
+            if (server == "." || server == "?") {
+                device = "\\\\" + server;
+                rootEnd = 4;
+                // "\\.\con:"
+                if (colon > 4 && __path_is_device(p.substring(4, colon))) {
+                    device = "\\\\?\\" + p.substring(4, colon + 1);
+                    rootEnd = colon + 1;
+                }
+            } else {
+                device = "\\\\" + server + "\\" + p.substring(__path_share(p, 2), share);
+                rootEnd = share;
+                if (share == p.length) {
+                    return device + "\\";
+                }
+            }
+        } else if (__path_has_drive(p)) {
+            absolute = __path_is_separator(p, 2, true);
+            device = p.substring(0, 2);
+            rootEnd = absolute ? 3 : 2;
+        } else if (!absolute && colon > 0 && __path_is_device(p.substring(0, colon))) {
+            device = p.substring(0, colon + 1);
+            rootEnd = colon + 1;
+        }
+    }
+
+    let rest = __path_names(p.substring(rootEnd), !absolute, windows);
+    if (rest.length == 0 && !absolute) {
+        rest = ".";
+    }
+
+    if (rest.length > 0 && ends && p.length > 1) {
+        rest += separator;
+    }
+
+    // what was no drive must not become one: "a/../C:/x" is not "C:\x"
+    if (colon >= 0 && !absolute && device.length == 0) {
+        if (__path_has_drive(rest)) {
+            return ".\\" + rest;
+        }
+
+        for (let i = colon; i < p.length; i++) {
+            if (p[i] == ':' && (i == p.length - 1 || __path_is_separator(p, i + 1, true))) {
+                return ".\\" + rest;
+            }
+        }
+    }
+
+    // Node's: without a ":" it is all but the last character that is compared, as in "NUL\"
+    if (windows && __path_is_device(p.substring(0, colon >= 0 ? colon : p.length - 1))) {
+        return ".\\" + device + rest;
+    }
+
+    return absolute ? device + separator + rest : device + rest;
+}
+
+function __path_join<T = int>(parts: string[], windows: boolean): string {
+    let joined = "";
+    // the first that is not empty
+    let first = "";
+    for (const part of parts) {
+        if (part.length > 0) {
+            if (first.length == 0) {
+                first = part + "";
+                joined = part + "";
+            } else {
+                joined += (windows ? "\\" : "/") + part;
+            }
+        }
+    }
+
+    if (first.length == 0) {
+        return ".";
+    }
+
+    if (!windows) {
+        return __path_normalize(joined, false);
+    }
+
+    // Only a first part that begins as "\\server" does makes a network path: join("/", "/a") is "\a".
+    let slashes = 0;
+    while (slashes < 3 && __path_is_separator(first, slashes, true)) {
+        slashes++;
+    }
+
+    if (slashes != 2 || first.length == 2) {
+        while (__path_is_separator(joined, slashes, true)) {
+            slashes++;
+        }
+
+        if (slashes >= 2) {
+            joined = "\\" + joined.substring(slashes);
+        }
+    }
+
+    // the name of a device takes all that follows it, ".." too
+    for (const name of joined.split("\\")) {
+        const colon = <int>name.indexOf(":");
+        if (colon > 0 && __path_is_device(name.substring(0, colon))) {
+            return joined.replaceAll("/", "\\");
+        }
+    }
+
+    return __path_normalize(joined, true);
+}
+
+function __path_resolve_posix<T = int>(parts: string[]): string {
+    let resolved = "";
+    for (let i = parts.length - 1; i >= 0; i--) {
+        if (parts[i].length > 0) {
+            resolved = parts[i] + "/" + resolved;
+            if (__path_is_separator(resolved, 0, false)) {
+                return "/" + __path_names(resolved, false, false);
+            }
+        }
+    }
+
+    // on Windows the working directory without its drive
+    let cwd = process.cwd();
+    if (process.platform() == "win32") {
+        const slashes = cwd.replaceAll("\\", "/");
+        cwd = slashes.substring(<int>slashes.indexOf("/"));
+    }
+
+    return "/" + __path_names(cwd + "/" + resolved, false, false);
+}
+
+function __path_resolve_win32<T = int>(parts: string[]): string {
+    let device = "";
+    let rest = "";
+    let absolute = false;
+    // from the last to the first, and then the working directory, until there are a drive and a root
+    for (let i = parts.length - 1; i >= -1; i--) {
+        let p = "";
+        if (i >= 0) {
+            p = parts[i] + "";
+            if (p.length == 0) {
+                continue;
+            }
+        } else {
+            p = process.cwd();
+            if (device.length > 0) {
+                // each drive has a directory of its own, which cmd keeps in a variable
+                const own = process.getEnv("=" + device);
+                if (own != undefined) {
+                    p = own;
+                }
+
+                if (p.substring(0, 2).toLowerCase() != device.toLowerCase() && p.length > 2 && p[2] == '\\') {
+                    p = device + "\\";
+                }
+            }
+        }
+
+        let rooted = __path_is_separator(p, 0, true);
+        let rootEnd = rooted ? 1 : 0;
+        let its = "";
+        const share = __path_share(p, 0);
+        if (share > 0) {
+            its = "\\\\" + p.substring(2, __path_share(p, 1));
+            if (its == "\\\\." || its == "\\\\?") {
+                rootEnd = 4;
+            } else {
+                its += "\\" + p.substring(__path_share(p, 2), share);
+                rootEnd = share;
+            }
+        } else if (__path_has_drive(p)) {
+            its = p.substring(0, 2);
+            rooted = __path_is_separator(p, 2, true);
+            rootEnd = rooted ? 3 : 2;
+        }
+
+        if (its.length > 0) {
+            if (device.length == 0) {
+                device = its;
+            } else if (its.toLowerCase() != device.toLowerCase()) {
+                // on another drive
+                continue;
+            }
+        }
+
+        if (!absolute) {
+            rest = p.substring(rootEnd) + "\\" + rest;
+            absolute = rooted;
+        }
+
+        if (absolute && device.length > 0) {
+            break;
+        }
+    }
+
+    const names = __path_names(rest, !absolute, true);
+    const all = absolute ? device + "\\" + names : device + names;
+    return all.length > 0 ? all : ".";
+}
+
+function __path_resolve<T = int>(parts: string[], windows: boolean): string {
+    return windows ? __path_resolve_win32(parts) : __path_resolve_posix(parts);
+}
+
+function __path_relative<T = int>(from: string, to: string, windows: boolean): string {
+    const start = __path_resolve([from + ""], windows);
+    const end = __path_resolve([to + ""], windows);
+    const separator = windows ? "\\" : "/";
+    const a: string[] = [];
+    for (const name of start.split(separator)) {
+        if (name.length > 0) {
+            a.push(name + "");
+        }
+    }
+
+    const b: string[] = [];
+    for (const name of end.split(separator)) {
+        if (name.length > 0) {
+            b.push(name + "");
+        }
+    }
+
+    let same = 0;
+    while (same < a.length && same < b.length && (a[same] == b[same] || (windows && a[same].toLowerCase() == b[same].toLowerCase()))) {
+        same++;
+    }
+
+    // from one drive to another there is no way
+    if (windows && same == 0) {
+        return end;
+    }
+
+    const names: string[] = [];
+    for (let i = same; i < a.length; i++) {
+        names.push("..");
+    }
+
+    for (let i = same; i < b.length; i++) {
+        names.push(b[i] + "");
+    }
+
+    return names.join(separator);
+}
+
+function __path_dirname<T = int>(p: string, windows: boolean): string {
+    const root = __path_root_end(p, windows);
+    let i = p.length;
+    while (i > root && __path_is_separator(p, i - 1, windows)) {
+        i--;
+    }
+
+    while (i > root && !__path_is_separator(p, i - 1, windows)) {
+        i--;
+    }
+
+    // `i` is where the last name begins
+    if (i > root) {
+        // POSIX leaves it to the system what "//" is
+        return !windows && i == 2 && root == 1 ? "//" : p.substring(0, i - 1);
+    }
+
+    return root > 0 ? p.substring(0, root) : ".";
+}
+
+// where the last name of `p` ends, from `start` on: the separators after it are not a part of it
+function __path_name_end<T = int>(p: string, start: T, windows: boolean): int {
+    let end = <int>p.length;
+    while (end > start && __path_is_separator(p, end - 1, windows)) {
+        end--;
+    }
+
+    return end;
+}
+
+function __path_name_start<T = int>(p: string, start: T, end: int, windows: boolean): int {
+    let i = end;
+    while (i > start && !__path_is_separator(p, i - 1, windows)) {
+        i--;
+    }
+
+    return i;
+}
+
+function __path_basename<T = int>(p: string, suffix: string, windows: boolean): string {
+    if (suffix.length > 0 && suffix == p) {
+        return "";
+    }
+
+    const drive = windows && __path_has_drive(p) ? 2 : 0;
+    const end = __path_name_end(p, drive, windows);
+    const start = __path_name_start(p, drive, end, windows);
+    const name = p.substring(start, end);
+    if (suffix.length == 0 || suffix.length > p.length) {
+        return name;
+    }
+
+    if (name.length < suffix.length) {
+        // Node's: when the suffix is longer than the name and ends with it, the separators after the name stay
+        return suffix.endsWith(name) ? p.substring(start) : name;
+    }
+
+    return name != suffix && name.endsWith(suffix) ? name.substring(0, name.length - suffix.length) : name;
+}
+
+// where the extension of `name` begins, or its length when it has none: ".a" and ".." are names without one
+function __path_dot<T = int>(name: string): int {
+    const dot = <int>name.lastIndexOf(".");
+    return dot <= 0 || name == ".." ? <int>name.length : dot;
+}
+
+function __path_extname<T = int>(p: string, windows: boolean): string {
+    const name = __path_basename(p, "", windows);
+    return name.substring(__path_dot(name));
+}
+
+function __path_parse<T = int>(p: string, windows: boolean): ParsedPath {
+    const root = __path_root_end(p, windows);
+    const end = __path_name_end(p, root, windows);
+    const start = __path_name_start(p, root, end, windows);
+    const base = p.substring(start, end);
+    // Node's: of "/.." the name is "." and the extension "." too, though extname gives none
+    const dot = !windows && root == 1 && start == 1 && base == ".." ? 1 : __path_dot(base);
+    const name = base.substring(0, dot);
+    const ext = base.substring(dot);
+    const dir = start > root ? p.substring(0, start - 1) : p.substring(0, root);
+    return { root: p.substring(0, root), dir: dir, base: base, ext: ext, name: name };
+}
+
+function __path_format<T = int>(parts: PathParts, windows: boolean): string {
+    let root = "";
+    let dir = "";
+    let base = "";
+    if (parts.root != undefined) {
+        root = parts.root + "";
+    }
+
+    if (parts.dir != undefined) {
+        dir = parts.dir + "";
+    }
+
+    if (parts.base != undefined) {
+        base = parts.base + "";
+    }
+
+    if (dir.length == 0) {
+        dir = root + "";
+    }
+
+    if (base.length == 0) {
+        if (parts.name != undefined) {
+            base = parts.name + "";
+        }
+
+        if (parts.ext != undefined) {
+            if (parts.ext.length > 0) {
+                base += (parts.ext.startsWith(".") ? "" : ".") + parts.ext;
+            }
+        }
+    }
+
+    if (dir.length == 0) {
+        return base;
+    }
+
+    return dir == root ? dir + base : dir + (windows ? "\\" : "/") + base;
+}
+
+function __path_on_windows<T = int>(): boolean {
+    return process.platform() == "win32";
+}
+
+// Paths as text, by Node's names and with its results: join, resolve, dirname and so on, by the rules of the system the
+// program runs on. path.posix and path.win32 have those of one system everywhere. Only the working directory is read. A
+// program's own `path` comes before this one. See docs/process-fs.md.
+namespace path {
+    // the separator, "/" or "\"
+    function sep<T = int>(): string {
+        return __path_on_windows() ? "\\" : "/";
+    }
+
+    // what is between the directories of the PATH, ":" or ";"
+    function delimiter<T = int>(): string {
+        return __path_on_windows() ? ";" : ":";
+    }
+
+    // the parts with separators between them, normalized
+    function join<T = int>(...parts: string[]): string {
+        return __path_join(parts, __path_on_windows());
+    }
+
+    // The absolute path the parts lead to, each from the one before it, and the first from the working directory.
+    function resolve<T = int>(...parts: string[]): string {
+        return __path_resolve(parts, __path_on_windows());
+    }
+
+    // without ".", ".." and doubled separators, as far as the text tells: symbolic links are not followed
+    function normalize<T = int>(p: string): string {
+        return __path_normalize(p, __path_on_windows());
+    }
+
+    // the way from one path to the other
+    function relative<T = int>(from: string, to: string): string {
+        return __path_relative(from, to, __path_on_windows());
+    }
+
+    function isAbsolute<T = int>(p: string): boolean {
+        return __path_is_separator(p, 0, __path_on_windows()) || (__path_on_windows() && __path_has_drive(p) && __path_is_separator(p, 2, true));
+    }
+
+    // all but the last name
+    function dirname<T = int>(p: string): string {
+        return __path_dirname(p, __path_on_windows());
+    }
+
+    // the last name, without `suffix` when it ends with it
+    function basename<T = int>(p: string, suffix = ""): string {
+        return __path_basename(p, suffix, __path_on_windows());
+    }
+
+    // the last name's end from its last "." on; "" for a name that only begins with one
+    function extname<T = int>(p: string): string {
+        return __path_extname(p, __path_on_windows());
+    }
+
+    function parse<T = int>(p: string): ParsedPath {
+        return __path_parse(p, __path_on_windows());
+    }
+
+    // a path of what parse gives, or of some of it
+    function format<T = int>(parts: PathParts): string {
+        return __path_format(parts, __path_on_windows());
+    }
+
+    // the rules of every system but Windows
+    namespace posix {
+        function sep<T = int>(): string {
+            return "/";
+        }
+
+        function delimiter<T = int>(): string {
+            return ":";
+        }
+
+        function join<T = int>(...parts: string[]): string {
+            return __path_join(parts, false);
+        }
+
+        function resolve<T = int>(...parts: string[]): string {
+            return __path_resolve(parts, false);
+        }
+
+        function normalize<T = int>(p: string): string {
+            return __path_normalize(p, false);
+        }
+
+        function relative<T = int>(from: string, to: string): string {
+            return __path_relative(from, to, false);
+        }
+
+        function isAbsolute<T = int>(p: string): boolean {
+            return __path_is_separator(p, 0, false);
+        }
+
+        function dirname<T = int>(p: string): string {
+            return __path_dirname(p, false);
+        }
+
+        function basename<T = int>(p: string, suffix = ""): string {
+            return __path_basename(p, suffix, false);
+        }
+
+        function extname<T = int>(p: string): string {
+            return __path_extname(p, false);
+        }
+
+        function parse<T = int>(p: string): ParsedPath {
+            return __path_parse(p, false);
+        }
+
+        function format<T = int>(parts: PathParts): string {
+            return __path_format(parts, false);
+        }
+    }
+
+    // the rules of Windows
+    namespace win32 {
+        function sep<T = int>(): string {
+            return "\\";
+        }
+
+        function delimiter<T = int>(): string {
+            return ";";
+        }
+
+        function join<T = int>(...parts: string[]): string {
+            return __path_join(parts, true);
+        }
+
+        function resolve<T = int>(...parts: string[]): string {
+            return __path_resolve(parts, true);
+        }
+
+        function normalize<T = int>(p: string): string {
+            return __path_normalize(p, true);
+        }
+
+        function relative<T = int>(from: string, to: string): string {
+            return __path_relative(from, to, true);
+        }
+
+        function isAbsolute<T = int>(p: string): boolean {
+            return __path_is_separator(p, 0, true) || (__path_has_drive(p) && __path_is_separator(p, 2, true));
+        }
+
+        function dirname<T = int>(p: string): string {
+            return __path_dirname(p, true);
+        }
+
+        function basename<T = int>(p: string, suffix = ""): string {
+            return __path_basename(p, suffix, true);
+        }
+
+        function extname<T = int>(p: string): string {
+            return __path_extname(p, true);
+        }
+
+        function parse<T = int>(p: string): ParsedPath {
+            return __path_parse(p, true);
+        }
+
+        function format<T = int>(parts: PathParts): string {
+            return __path_format(parts, true);
+        }
+    }
+}
+
 // Strings are UTF-8 already, so encoding is a copy of their bytes. UTF-8 only, as in JavaScript.
 // Generic, as every class here is: a plain one would be built into the library and into every
 // program, and a debug link then finds it twice. `new TextEncoder()` takes the default.
