@@ -410,6 +410,8 @@ Generics (`src/generics/lib.generics.ts`):
 - `process`, as Node's, with functions where Node has properties: `argv()`, `getEnv(name)` (or
   `undefined`), `setEnv`, `unsetEnv`, `env()` (`[name, value]` pairs), `cwd()`, `chdir`, `pid()`, `platform()`,
   `exit(code)`. See [docs/process-fs.md](docs/process-fs.md).
+- `fs.openSync(path, flags)`: a file that stays open, an `fs.File` with `read`, `readLine`, `write`, `position` and more, for
+  `using`. See [docs/process-fs.md](docs/process-fs.md).
 - `fs`, synchronous, by Node's names: `existsSync`, `statSync`, `readFileSync` (a `Uint8Array`),
   `readTextFileSync` (a string), `writeFileSync`, `writeTextFileSync`, `appendFileSync`,
   `appendTextFileSync`, `readdirSync` (sorted), `mkdirSync` (`{ recursive }`), `rmSync`

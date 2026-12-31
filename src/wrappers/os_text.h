@@ -1,7 +1,7 @@
 #ifndef TSLANG_WRAPPERS_OS_TEXT_H
 #define TSLANG_WRAPPERS_OS_TEXT_H
 
-// What os.cpp and process.cpp share: UTF-8 to and from the platform's own strings, and the words of an error.
+// What os.cpp, file.cpp and process.cpp share: UTF-8 to and from the platform's own strings, and the words of an error.
 
 #include <cstddef>
 #include <string>
@@ -107,6 +107,10 @@ inline const char *error_name(const std::error_condition &condition)
         return "ENOMEM";
     case std::errc::resource_unavailable_try_again:
         return "EAGAIN";
+    case std::errc::bad_file_descriptor:
+        return "EBADF";
+    case std::errc::invalid_seek:
+        return "ESPIPE";
     case std::errc::no_child_process:
         return "ECHILD";
     default:
