@@ -35,6 +35,7 @@
 extern char **environ;
 #endif
 
+#include "os_text.h"
 #include "tslang_export.h"
 
 namespace fs = std::filesystem;
@@ -49,52 +50,9 @@ static int set_result(const std::string &text)
     return static_cast<int>(result.size());
 }
 
-// ---- UTF-8 <-> the platform's own strings ----
+// ---- paths ----
 
 #ifdef _WIN32
-static std::wstring widen(const char *s)
-{
-    if (s == nullptr || *s == 0)
-    {
-        return std::wstring();
-    }
-
-    auto size = MultiByteToWideChar(CP_UTF8, 0, s, -1, nullptr, 0);
-    if (size <= 0)
-    {
-        return std::wstring();
-    }
-
-    std::wstring wide(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s, -1, &wide[0], size);
-    wide.resize(static_cast<std::size_t>(size - 1));
-    return wide;
-}
-
-static std::string narrow(const wchar_t *s, int length = -1)
-{
-    if (s == nullptr || length == 0 || (length < 0 && *s == 0))
-    {
-        return std::string();
-    }
-
-    auto size = WideCharToMultiByte(CP_UTF8, 0, s, length, nullptr, 0, nullptr, nullptr);
-    if (size <= 0)
-    {
-        return std::string();
-    }
-
-    std::string text(static_cast<std::size_t>(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, s, length, &text[0], size, nullptr, nullptr);
-    if (length < 0)
-    {
-        // the terminating 0 is counted when the length is not given
-        text.resize(static_cast<std::size_t>(size - 1));
-    }
-
-    return text;
-}
-
 static fs::path to_path(const char *s)
 {
     return fs::path(widen(s));
@@ -117,75 +75,11 @@ static std::string from_path(const fs::path &p)
 }
 #endif
 
-// ---- errors, the way Node words them: "ENOENT: no such file or directory, open 'x.txt'" ----
-
-static const char *error_name(const std::error_condition &condition)
-{
-    if (condition.category() != std::generic_category())
-    {
-        return "EIO";
-    }
-
-    switch (static_cast<std::errc>(condition.value()))
-    {
-    case std::errc::no_such_file_or_directory:
-        return "ENOENT";
-    case std::errc::file_exists:
-        return "EEXIST";
-    case std::errc::permission_denied:
-        return "EACCES";
-    case std::errc::operation_not_permitted:
-        return "EPERM";
-    case std::errc::not_a_directory:
-        return "ENOTDIR";
-    case std::errc::is_a_directory:
-        return "EISDIR";
-    case std::errc::directory_not_empty:
-        return "ENOTEMPTY";
-    case std::errc::device_or_resource_busy:
-        return "EBUSY";
-    case std::errc::invalid_argument:
-        return "EINVAL";
-    case std::errc::filename_too_long:
-        return "ENAMETOOLONG";
-    case std::errc::cross_device_link:
-        return "EXDEV";
-    case std::errc::file_too_large:
-        return "EFBIG";
-    case std::errc::no_space_on_device:
-        return "ENOSPC";
-    case std::errc::read_only_file_system:
-        return "EROFS";
-    case std::errc::too_many_files_open:
-        return "EMFILE";
-    default:
-        return "EIO";
-    }
-}
+// ---- errors ----
 
 static int fail(const std::error_code &ec, const char *op, const char *path, const char *dest = nullptr)
 {
-    auto condition = ec.default_error_condition();
-    std::string message = error_name(condition);
-    message += ": ";
-    message += condition.message();
-    message += ", ";
-    message += op;
-    if (path != nullptr)
-    {
-        message += " '";
-        message += path;
-        message += "'";
-    }
-
-    if (dest != nullptr)
-    {
-        message += " -> '";
-        message += dest;
-        message += "'";
-    }
-
-    set_result(message);
+    set_result(error_message(ec, op, path, dest));
     return -1;
 }
 

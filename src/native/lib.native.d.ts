@@ -206,3 +206,16 @@ declare function GC_gcollect(): void;
 @nodrops declare function tslang_fs_rmdir(path: string): int;
 @nodrops declare function tslang_fs_rename(from: string, to: string): int;
 @nodrops declare function tslang_fs_copy_file(from: string, to: string): int;
+
+// child_process.spawnSync (wrappers/process.cpp). A handle is one call; tslang_child_free ends it.
+@nodrops declare function tslang_child_new(command: string): Opaque;
+// `what`: 0 an argument, 1 a variable, "NAME=value", 2 the working directory, 3 no variable but those
+@nodrops declare function tslang_child_add(child: Opaque, what: int, text: string): void;
+// `count` is -1 for no input; 0, or -1 when the program did not start
+@nodrops declare function tslang_child_run(child: Opaque, input: Opaque, count: int, timeout: int, inherit: int): int;
+@nodrops declare function tslang_child_status(child: Opaque): int;
+@nodrops declare function tslang_child_timed_out(child: Opaque): int;
+// `which`: 0 stdout, 1 stderr, 2 the name of the signal, 3 the error's message
+@nodrops declare function tslang_child_length(child: Opaque, which: int): int;
+@nodrops declare function tslang_child_copy_to(child: Opaque, which: int, buffer: Opaque, count: int): void;
+@nodrops declare function tslang_child_free(child: Opaque): void;
