@@ -227,3 +227,15 @@ declare function GC_gcollect(): void;
 // 0, or -1 when the system gives none
 @nodrops declare function tslang_random_bytes(buffer: Opaque, count: int): int;
 @nodrops declare function tslang_equal_bytes(a: Opaque, b: Opaque, count: int): int;
+
+// http.Server (wrappers/http_server.cpp). `new` always gives a handle; the port is negative when it does not listen: -1 in
+// use, -2 not allowed, -3 no such address, -4 anything else.
+@nodrops declare function tslang_http_server_new(host: string, port: int, timeout: int, maxBody: int): Opaque;
+@nodrops declare function tslang_http_server_port(server: Opaque): int;
+// waits for a request, which tslang_http_request_answer frees; null once the server is closed
+@nodrops declare function tslang_http_server_next(server: Opaque): Opaque;
+@nodrops declare function tslang_http_server_close(server: Opaque): void;
+// `which`: 0 the method, 1 the url, 2 the headers, 3 the body
+@nodrops declare function tslang_http_request_length(request: Opaque, which: int): int;
+@nodrops declare function tslang_http_request_copy_to(request: Opaque, which: int, buffer: Opaque, count: int): void;
+@nodrops declare function tslang_http_request_answer(server: Opaque, request: Opaque, status: int, headers: string, body: Opaque, count: int): void;

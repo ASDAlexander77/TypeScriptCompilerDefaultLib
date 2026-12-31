@@ -5065,6 +5065,11 @@ export class Headers {
     toRawString(): string {
         let result = "";
         for (let i = 0; i < this.names.length; i++) {
+            // it would be two headers, or the end of them
+            if (this.names[i].includes("\r") || this.names[i].includes("\n") || this.values[i].includes("\r") || this.values[i].includes("\n")) {
+                throw new TypeError("A header has a line break in it");
+            }
+
             result += this.names[i] + ": " + this.values[i] + "\r\n";
         }
 

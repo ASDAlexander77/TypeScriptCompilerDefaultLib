@@ -110,7 +110,7 @@ md "%OBJ%" "%LIB_OUT%"
 
 rem -pthread: a program linked with em++ -pthread has threads (thread.cpp: Thread.spawn, Worker); one linked
 rem without, or by tslang --emit=exe, has none, and Thread.spawn throws there. http_stub.cpp: no network
-for %%f in (io datetime regex thread http_stub memory os process crypto async_single_thread) do (
+for %%f in (io datetime regex thread http_stub memory os process crypto http_server async_single_thread) do (
     call "%EMXX%" %CXX% -c "%ROOT%\src\wrappers\%%f.cpp" -o "%OBJ%\%%f.o" || exit /b 1
 )
 

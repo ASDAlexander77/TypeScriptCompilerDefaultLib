@@ -435,6 +435,8 @@ Generics (`src/generics/lib.generics.ts`):
   rules everywhere. See [docs/process-fs.md](docs/process-fs.md).
 - `crypto`: `randomBytes(n)`, `randomUUID()`, `createHash("sha256")` and `createHmac("sha256", key)` with `update`, `digest`
   and `digestHex`, and `timingSafeEqual(a, b)`. SHA-256 only. See [docs/crypto.md](docs/crypto.md)
+- `http.Server`: `new http.Server((request) => new Response(200, new Headers(), "hello"), { port: 8080 }).run()`. HTTP/1.1,
+  on this computer only unless told otherwise, with one thread or several. See [docs/http-server.md](docs/http-server.md)
 
 Errors (`src/core/core.d.ts`):
 
