@@ -4072,6 +4072,141 @@ namespace path {
     }
 }
 
+// `count` bytes as lower case hex
+function __crypto_hex<T = u8>(bytes: u8[], count: int): string {
+    const digits = "0123456789abcdef";
+    const text: u8[] = [];
+    text.length = count * 2 + 1;
+    for (let i = 0; i < count; i++) {
+        const b = <int>bytes[i];
+        text[i * 2] = <u8>digits.charCodeAt(b >> 4);
+        text[i * 2 + 1] = <u8>digits.charCodeAt(b & 15);
+    }
+
+    text[count * 2] = 0;
+    // a copy: text goes with this function
+    return <string><Opaque>Ref(text[0]) + "";
+}
+
+function __crypto_random<T = u8>(count: int): u8[] {
+    const bytes: u8[] = [];
+    bytes.length = count;
+    if (count > 0 && tslang_random_bytes(<Opaque>Ref(bytes[0]), count) != 0) {
+        throw new Error("The system gives no random bytes");
+    }
+
+    return bytes;
+}
+
+// What crypto.createHash and crypto.createHmac give. Not `Hash`, as in Node: a program cannot name a class of its own as
+// one of the library.
+class CryptoHash<T = u8> {
+    // what wrappers/crypto.cpp keeps of the data so far: an array, so that a hash never finished leaves nothing behind
+    private state: u8[];
+    private finished = false;
+
+    constructor(algorithm: string, key?: string | Uint8Array) {
+        const name = algorithm.toLowerCase();
+        if (name != "sha256" && name != "sha-256") {
+            throw new Error(`Digest method not supported: ${algorithm}`);
+        }
+
+        const state: u8[] = [];
+        state.length = 240;
+        const at = <Opaque>Ref(state[0]);
+        if (typeof key == "string") {
+            tslang_sha256_start(at, <Opaque>key, key.length);
+        } else if (key instanceof Uint8Array) {
+            if (key.length > 0) {
+                tslang_sha256_start(at, <Opaque>key.__elementRef(0), key.length);
+            } else {
+                tslang_sha256_start(at, at, 0);
+            }
+        } else {
+            tslang_sha256_start(at, at, -1);
+        }
+
+        this.state = state;
+    }
+
+    // more data: a string goes in as UTF-8. The same object, for the next call.
+    update(data: string | Uint8Array): this {
+        if (this.finished) {
+            throw new Error("Digest already called");
+        }
+
+        if (typeof data == "string") {
+            tslang_sha256_update(<Opaque>Ref(this.state[0]), <Opaque>data, data.length);
+        } else if (data instanceof Uint8Array) {
+            if (data.length > 0) {
+                tslang_sha256_update(<Opaque>Ref(this.state[0]), <Opaque>data.__elementRef(0), data.length);
+            }
+        }
+
+        return this;
+    }
+
+    // the 32 bytes; nothing can be added after it
+    digest(): Uint8Array {
+        return new Uint8Array(this.finish());
+    }
+
+    digestHex(): string {
+        return __crypto_hex(this.finish(), 32);
+    }
+
+    private finish(): u8[] {
+        if (this.finished) {
+            throw new Error("Digest already called");
+        }
+
+        this.finished = true;
+        const digest: u8[] = [];
+        digest.length = 32;
+        tslang_sha256_finish(<Opaque>Ref(this.state[0]), <Opaque>Ref(digest[0]));
+        return digest;
+    }
+}
+
+// Random bytes, UUIDs, SHA-256 and HMAC, by Node's names. See docs/crypto.md.
+namespace crypto {
+    // from the system's secure generator; an Error when it fails, and never other bytes in their place
+    function randomBytes<T = u8>(count: int): Uint8Array {
+        if (count < 0) {
+            throw new RangeError("The number of bytes must be 0 or more");
+        }
+
+        return new Uint8Array(__crypto_random(count));
+    }
+
+    // version 4: random but for 6 bits
+    function randomUUID<T = u8>(): string {
+        const bytes = __crypto_random(16);
+        bytes[6] = <u8>((<int>bytes[6] & 0x0F) | 0x40);
+        bytes[8] = <u8>((<int>bytes[8] & 0x3F) | 0x80);
+        const hex = __crypto_hex(bytes, 16);
+        return hex.substring(0, 8) + "-" + hex.substring(8, 12) + "-" + hex.substring(12, 16) + "-" + hex.substring(16, 20) + "-" + hex.substring(20, 32);
+    }
+
+    // `algorithm` is "sha256"
+    function createHash<T = u8>(algorithm: string): CryptoHash {
+        return new CryptoHash(algorithm);
+    }
+
+    function createHmac<T = u8>(algorithm: string, key: string | Uint8Array): CryptoHash {
+        return new CryptoHash(algorithm, key);
+    }
+
+    // Whether the bytes are the same, in a time that does not tell where they differ: for a signature or a token.
+    function timingSafeEqual<T = u8>(a: Uint8Array, b: Uint8Array): boolean {
+        if (a.length != b.length) {
+            throw new RangeError("Input buffers must have the same byte length");
+        }
+
+        return a.length == 0 || tslang_equal_bytes(<Opaque>a.__elementRef(0), <Opaque>b.__elementRef(0), a.length) != 0;
+    }
+}
+
 // Strings are UTF-8 already, so encoding is a copy of their bytes. UTF-8 only, as in JavaScript.
 // Generic, as every class here is: a plain one would be built into the library and into every
 // program, and a debug link then finds it twice. `new TextEncoder()` takes the default.

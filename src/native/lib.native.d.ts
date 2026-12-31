@@ -219,3 +219,11 @@ declare function GC_gcollect(): void;
 @nodrops declare function tslang_child_length(child: Opaque, which: int): int;
 @nodrops declare function tslang_child_copy_to(child: Opaque, which: int, buffer: Opaque, count: int): void;
 @nodrops declare function tslang_child_free(child: Opaque): void;
+
+// crypto (wrappers/crypto.cpp). `state` is an array of 240 bytes; `keyLength` is -1 for a hash without a key.
+@nodrops declare function tslang_sha256_start(state: Opaque, key: Opaque, keyLength: int): void;
+@nodrops declare function tslang_sha256_update(state: Opaque, data: Opaque, count: int): void;
+@nodrops declare function tslang_sha256_finish(state: Opaque, digest: Opaque): void;
+// 0, or -1 when the system gives none
+@nodrops declare function tslang_random_bytes(buffer: Opaque, count: int): int;
+@nodrops declare function tslang_equal_bytes(a: Opaque, b: Opaque, count: int): int;
