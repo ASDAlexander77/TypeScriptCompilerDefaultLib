@@ -56,6 +56,8 @@ running.join();
 
 A request that a handler has when `close` is called is still answered. The others are dropped.
 
+`process.untilStopped(() => { server.run(); })` ends `run` the same way on Ctrl+C: see [process-fs.md](process-fs.md).
+
 ## Errors
 
 - A handler that throws gives the client a 500 with nothing in it. The message goes to `server.onerror`, which prints it to

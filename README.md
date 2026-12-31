@@ -417,6 +417,8 @@ Generics (`src/generics/lib.generics.ts`):
   [docs/process-fs.md](docs/process-fs.md).
 - `fs.openSync(path, flags)`: a file that stays open, an `fs.File` with `read`, `readLine`, `write`, `position` and more, for
   `using`. See [docs/process-fs.md](docs/process-fs.md).
+- `process.untilStopped(() => { ... })`: Ctrl+C ends what the function waits for, by an error, so that `using` and `finally`
+  clean up. See [docs/process-fs.md](docs/process-fs.md).
 - `fs.watch(directory, { recursive, ignore })`: `changes(timeout)` waits until something in it changes and gives the paths, each
   once for a save. See [docs/process-fs.md](docs/process-fs.md).
 - `fs`, synchronous, by Node's names: `existsSync`, `statSync`, `readFileSync` (a `Uint8Array`),

@@ -2,7 +2,7 @@
 
 The command line, the environment, the working directory, the file system and other programs, synchronously.
 They are namespaces in `src/generics/lib.generics.ts` over the C++ wrappers `src/wrappers/os.cpp`,
-`src/wrappers/file.cpp`, `src/wrappers/watch.cpp` and `src/wrappers/process.cpp`. `path`, which only works on text, has no wrapper.
+`src/wrappers/file.cpp`, `src/wrappers/watch.cpp`, `src/wrappers/stop.cpp` and `src/wrappers/process.cpp`. `path`, which only works on text, has no wrapper.
 
 ## process
 
@@ -414,6 +414,49 @@ class ChildProcess {                       // child_process.ChildProcess
 - A `ChildProcess` is for one thread; several threads may each have their own.
 - What is said of `spawnSync` above about the shell, the `PATH`, batch files, `SYSTEMROOT`, `SIGCHLD`, starting and WebAssembly holds
   here too.
+
+## Stopping cleanly
+
+Ctrl+C ends a program where it is, and nothing is cleaned up. Within `process.untilStopped` it ends the wait that the program is
+in, by an error, so that `using` and `finally` do their work:
+
+```ts
+function build() {
+    using temp = new fs.TemporaryDirectory("build-");
+    using watcher = new fs.Watcher("src");
+    while (true) {
+        const changed = watcher.changes();     // Ctrl+C ends this
+        console.log(`${changed.length} changed`);
+    }
+}
+
+const stopped = process.untilStopped(() => { build(); });
+console.log(stopped ? "stopped" : "finished");
+```
+
+```ts
+namespace process {
+    function untilStopped(run: () => void): boolean;   // whether it was stopped
+    function stopping(): boolean;                      // the same meanwhile, for a long calculation
+}
+
+class StopError extends Error { }                      // what the wait throws
+```
+
+- What stops it: Ctrl+C; on Linux also `SIGTERM` (`kill`, `docker stop`) and `SIGHUP` (the terminal is closed); on Windows also
+  Ctrl+Break, and closing the window, which leaves a few seconds.
+- **A second one ends the program at once**, as without `untilStopped`: a program that does not get to its end is not stuck. One
+  that comes within 200 ms is taken for the first.
+- The waits: `sleep`, `fs.watch`, those of `spawn` and `WebSocket`, `spawnSync`, `fetch` (on Linux within a second), and
+  `Worker`'s `receive` and `dispatch`. `console.readLine` gives `null`, as at the end of the input. A wait is ended within 50 ms.
+- `http.Server.run` returns, as after `close`. A handler is not disturbed, whatever it waits for, and its answer is sent.
+- `spawnSync` gives its program two seconds to end by itself, and then ends it. Ctrl+C goes to it as well; `SIGTERM` and `SIGHUP`
+  are passed on.
+- Only one wait is ended: what cleans up may wait itself. A `catch` of all errors around the wait takes the `StopError` too: ask
+  `process.stopping()` there.
+- It is for the thread that calls it, and for one at a time. `Thread.join`, `Worker.join` and `Atomics.wait` are not ended.
+- Until TypeScriptCompiler#2912 is done, a `using` is ended by an error only when it is made by `new`, as above.
+- WebAssembly: the function is run, and nothing stops it.
 
 ## path
 

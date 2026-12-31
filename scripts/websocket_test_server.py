@@ -78,17 +78,19 @@ class Connection:
             if fin:
                 return opcode, whole
 
-    def finish(self, payload):
-        """Answers the client's close frame."""
+    def finish(self, payload, told):
+        """Answers the client's close frame. `told`: /last-close is to give it."""
         global last_close
         code = struct.unpack(">H", payload[:2])[0] if len(payload) >= 2 else 1005
-        last_close = f"{code} {payload[2:].decode()}"
+        if told:
+            last_close = f"{code} {payload[2:].decode()}"
         self.sock.sendall(frame(CLOSE, payload))
         # the server ends the connection first (7.1.1)
         self.sock.shutdown(socket.SHUT_WR)
         # nothing may follow a close frame (RFC 6455, 5.5.1)
         self.read_frame()
-        last_close = "a frame after the close frame"
+        if told:
+            last_close = "a frame after the close frame"
 
     def http(self, method, path, headers):
         """A plain request, for the tests of fetch: the body is the method, the cookies and the body it came with,
@@ -228,7 +230,8 @@ class Connection:
                     # messages on their way when the client closes
                     for _ in range(3):
                         send(frame(TEXT, b"late"))
-                self.finish(data)
+                # "/other-test": of a test that runs at the same time as tests/websocket.ts, which asks for the last close
+                self.finish(data, path != "/other-test")
                 return
             send(frame(op, data))
 

@@ -16,6 +16,7 @@
 #include <system_error>
 #include <vector>
 
+#include "stop.h"
 #include "tslang_export.h"
 
 using Clock = std::chrono::steady_clock;
@@ -112,10 +113,10 @@ struct Watcher
                 return fail(std::errc::no_such_file_or_directory);
 
             auto left = milliseconds < 0 ? -1 : std::max(milliseconds - passed(), 0);
-            auto result = collect(left);
+            auto result = collect(stop_slice(left));
             if (result < 0)
                 return result;
-            if (result == 0 && left == 0)
+            if (result == 0 && (left == 0 || stop_pending()))
                 return 0;
         }
 

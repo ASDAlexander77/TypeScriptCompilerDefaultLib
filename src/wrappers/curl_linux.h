@@ -5,6 +5,8 @@
 #include <dlfcn.h>
 #include <mutex>
 
+#include "stop.h"
+
 // CURLOPT_QUICK_EXIT, by its number: the headers of curl before 7.87 have no name for it, and a libcurl that old
 // refuses it. Without it curl waits for a name lookup that is still under way when the time is up.
 static const CURLoption QUICK_EXIT = static_cast<CURLoption>(322);
@@ -58,6 +60,22 @@ static const Curl *loadCurl()
     });
 
     return loaded ? &curl : nullptr;
+}
+
+// process.untilStopped: curl asks this once a second or more often, and gives up for anything but 0
+static int onProgress(void *, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
+{
+    return stop_pending() ? 1 : 0;
+}
+
+static void endOnStop(const Curl *lib, CURL *curl)
+{
+    if (!stop_watched())
+        return;
+
+    lib->easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, onProgress);
+    lib->easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    lib->easy_setopt(curl, QUICK_EXIT, 1L);
 }
 
 #endif

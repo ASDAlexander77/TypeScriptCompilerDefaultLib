@@ -20,6 +20,7 @@
 #include <system_error>
 #include <vector>
 
+#include "stop.h"
 #include "tslang_export.h"
 
 // Text of a handle: tslang_child_length and tslang_child_copy_to
@@ -100,6 +101,9 @@ static int sooner(int a, int b)
     return a < 0 ? b : b < 0 ? a : std::min(a, b);
 }
 
+// how long a program that spawnSync runs has after a stop, in milliseconds
+static const int TO_END = 2000;
+
 struct Child
 {
     std::string command;
@@ -108,6 +112,8 @@ struct Child
     bool ownEnvironment = false;
     std::string directory;
 
+    // spawnSync was stopped: what it runs has a last while
+    bool ending = false;
     const char *input = nullptr;
     size_t inputLength = 0;
     // stdin stays open once `input` is written, for more
@@ -201,7 +207,7 @@ struct Child
 
     // 0, or -1 when the program was not started: the message is then in texts
     int start();
-    // Serves the streams until that is so, which is 1; 0 when `limit` comes first, and -1 for an error. For an error, and
+    // Serves the streams until that is so, which is 1; 0 when `limit` or a stop comes first, and -1 for an error. For an error, and
     // when the time of the whole run is up, which is 1 with timedOut, the program is killed.
     int serve(int until, const Deadline &limit);
     // Kills it when it runs, and closes the streams, with `last` once what they hold is read. Whether that cut anything
@@ -214,10 +220,24 @@ struct Child
     bool writing() const;
     void close_input();
     bool kill(const std::string &signal, bool &known);
+    // a signal that came to this process only
+    void pass_stop_on();
 
     int run()
     {
-        if (start() != 0 || serve(UNTIL_ALL, Deadline()) < 0)
+        if (start() != 0)
+            return -1;
+
+        auto result = serve(UNTIL_ALL, Deadline());
+        if (result == 0)
+        {
+            // A stop. Ctrl+C went to the program as well, and it may have to clean up.
+            pass_stop_on();
+            ending = true;
+            result = serve(UNTIL_ALL, Deadline(TO_END));
+        }
+
+        if (result < 0)
             return -1;
         terminate(false);
         if (timedOut)
@@ -243,7 +263,7 @@ struct Child
 
         if (done(until))
             return 1;
-        return limit.late() ? 0 : 2;
+        return limit.late() || (!ending && stop_pending()) ? 0 : 2;
     }
 };
 
@@ -779,6 +799,8 @@ int Child::serve(int until, const Deadline &limit)
             waits[count++] = system->process.h;
 
         auto milliseconds = sooner(deadline.left(), limit.left());
+        if (!ending)
+            milliseconds = stop_slice(milliseconds);
         auto which = WaitForMultipleObjects(count, waits, FALSE, milliseconds < 0 ? INFINITE : milliseconds);
         if (which == WAIT_FAILED)
         {
@@ -836,6 +858,10 @@ void Child::close_input()
         system->in.finish();
 }
 
+void Child::pass_stop_on()
+{
+}
+
 bool Child::kill(const std::string &signal, bool &known)
 {
     known = signal == "SIGTERM" || signal == "SIGKILL" || signal == "SIGINT" || signal == "SIGQUIT" || signal == "SIGHUP";
@@ -886,6 +912,10 @@ bool Child::writing() const
 }
 
 void Child::close_input()
+{
+}
+
+void Child::pass_stop_on()
 {
 }
 
@@ -1325,10 +1355,10 @@ int Child::serve(int until, const Deadline &limit)
         more = read_some(err, texts[CHILD_STDERR]) || more;
 
         // Only its end is waited for. There is nothing to poll for that, so it is in turns, unless there is nothing else.
-        bool ending = !ended && (until == UNTIL_ENDED || (until == UNTIL_ALL && out.fd < 0 && err.fd < 0));
+        bool last = !ended && (until == UNTIL_ENDED || (until == UNTIL_ALL && out.fd < 0 && err.fd < 0));
         // Not before its stdin is closed too, or both would wait.
-        bool alone = in.fd < 0 && out.fd < 0 && err.fd < 0 && !deadline.limited && !limit.limited;
-        if (ending && !system->see_end(*this, alone))
+        bool alone = in.fd < 0 && out.fd < 0 && err.fd < 0 && !deadline.limited && !limit.limited && !stop_watched();
+        if (last && !system->see_end(*this, alone))
         {
             auto error = last_error();
             // it is not known, so it must not be killed: the number may be another's by now
@@ -1356,7 +1386,9 @@ int Child::serve(int until, const Deadline &limit)
             fds[waits++] = {err.fd, POLLIN, 0};
 
         auto milliseconds = sooner(deadline.left(), limit.left());
-        if (ending)
+        if (!ending)
+            milliseconds = stop_slice(milliseconds);
+        if (last)
         {
             milliseconds = sooner(milliseconds, pause);
             pause = std::min(pause * 2, 20);
@@ -1416,6 +1448,13 @@ void Child::close_input()
     keepsInput = false;
     if (system != nullptr)
         system->in.close();
+}
+
+void Child::pass_stop_on()
+{
+    auto number = stop_signal();
+    if (number == SIGTERM || number == SIGHUP)
+        ::kill(pid, number);
 }
 
 bool Child::kill(const std::string &signal, bool &known)

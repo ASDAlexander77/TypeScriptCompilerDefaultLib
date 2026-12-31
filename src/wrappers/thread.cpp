@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -7,11 +8,26 @@
 #include <mutex>
 #include <thread>
 
+#include "stop.h"
 #include "tslang_export.h"
 
 extern "C" TSLANG_EXPORT void std_this_thread_sleep_for(uint32_t milliseconds)
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+    auto length = std::chrono::milliseconds(milliseconds);
+    if (!stop_watched())
+    {
+        std::this_thread::sleep_for(length);
+        return;
+    }
+
+    auto end = std::chrono::steady_clock::now() + length;
+    while (!stop_pending())
+    {
+        auto left = end - std::chrono::steady_clock::now();
+        if (left <= left.zero())
+            return;
+        std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(left, std::chrono::milliseconds(stop_slice(-1))));
+    }
 }
 
 // Threads: Thread.spawn / join in src/generics/lib.generics.ts.
