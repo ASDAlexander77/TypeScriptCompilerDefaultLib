@@ -21,6 +21,7 @@ namespace process {
     function pid(): int;
     function platform(): string;                     // "win32", "linux", "android", "darwin"
     function exit(code?: int): void;
+    function parseArgs(defaults, short?, args?);      // the command line's options: below
 }
 ```
 
@@ -37,6 +38,52 @@ namespace process {
 - `exit(code)` flushes every C stream and ends the process: nothing after it runs, no `finally`
   block either. Under the JIT on Windows it flushes this library's streams (`console.log`,
   `Stdio`), not the host's, so text from `print()` not yet flushed may be lost there.
+
+### Options
+
+`parseArgs` takes the options as an object with their defaults, and gives it back filled in, with its types:
+
+```ts
+const { values, positionals } = process.parseArgs({
+    port: 8080,                // --port 9000, --port=9000
+    verbose: false,            // --verbose
+    outDir: "dist",            // --out-dir build
+    include: <string[]>[],     // --include a --include b
+}, { p: "port", v: "verbose" });   // -p 9000, -p9000, -v
+
+console.log(values.port + 1);  // a number
+console.log(positionals);      // what is no option
+```
+
+- The default says what an option takes. `8080` is for whole numbers and `1.5`, or `<number>8080`, for any; `"dist"` for text;
+  `false` or `true` is a switch; a `string[]` may be given several times. Of the others the last one counts.
+- A field `outDir` is `--out-dir`, and `useHTTPProxy` is `--use-http-proxy`.
+- `--no-verbose` turns a switch off, and `-vq` is `-v -q`. After `--` nothing is an option, and a `-` alone never is.
+- A value that starts with `-` is taken for the next option, unless it is a number for one that takes numbers:
+  `--out-dir=--odd` gives it all the same.
+- A mistake is an `Error` whose message is for the user: `Unknown option '--prot'`, `Option '--port' needs a number, not 'abc'`.
+- Without `args`, the third parameter, it takes `argv()` without the program. For the second give `{}` when there are no letters.
+- An option has to have a default: `""` or `-1`, say, for one that was not given. A default of a type such as
+  `string | undefined` does not compile.
+- Under `-mm=own` give `defaults` and `short` as literals, not as a variable of an interface or an index signature's type.
+- There is no `--help` and there are no subcommands. It is not Node's `util.parseArgs`, which gives only text and switches.
+
+```ts
+function main() {
+    try {
+        const { values, positionals } = process.parseArgs({ help: false, port: 8080 }, { h: "help" });
+        if (values.help) {
+            console.log("usage: serve [--port n] [folder]");
+            return;
+        }
+
+        console.log(values.port, positionals.length > 0 ? positionals[0] : ".");
+    } catch (e: Error) {
+        console.error(e.message);
+        process.exit(2);
+    }
+}
+```
 
 ## fs
 
