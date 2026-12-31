@@ -3015,6 +3015,25 @@ function __option_is<T = int>(field: string, name: string) {
     return at == name.length;
 }
 
+// The field's name as an option, as __option_is takes it. Only for process.optionsHelp.
+function __option_name<T = int>(field: string) {
+    let name = "";
+    let before = 45;
+    for (let i = 0; i < field.length; i++) {
+        const c = field.charCodeAt(i);
+        const after = i + 1 < field.length ? field.charCodeAt(i + 1) : 0;
+        if (c >= 65 && c <= 90 && before != 45 && before != 95
+            && (before < 65 || before > 90 || (after >= 97 && after <= 122))) {
+            name += "-";
+        }
+
+        name += field.substring(i, i + 1).toLowerCase();
+        before = c;
+    }
+
+    return name;
+}
+
 // the field that `name` is the option of, or ""
 function __option_field<T>(values: T, name: string) {
     for (const k in values) {
@@ -3207,6 +3226,9 @@ function __console_time_text<T = int>(milliseconds: number) {
         : `${minutes}:${seconds} (m:ss.mmm)`;
 }
 
+type ConsoleStyle = "bold" | "dim" | "italic" | "underline" | "inverse" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan"
+    | "white" | "gray";
+
 // The rest of console is in lib.ts, and console.table and console.dir are the compiler's. These are generic to be only in the
 // programs that use them. A wrong label is told as Node does, and changes nothing.
 namespace console {
@@ -3251,6 +3273,64 @@ namespace console {
         if (tslang_console_count_reset(label) == 0) {
             console.warn(`Warning: Count for '${label}' does not exist`);
         }
+    }
+
+    // whether the user sees or types it: no pipe and no file
+    function isTerminal<T = int>(stream: "stdin" | "stdout" | "stderr" = "stdout") {
+        return tslang_console_is_terminal(stream == "stdin" ? 0 : stream == "stdout" ? 1 : 2) != 0;
+    }
+
+    // how many characters a line of the terminal has, or `otherwise` when stdout is none
+    function columns<T = int>(otherwise = 80) {
+        const count = tslang_console_columns();
+        return count > 0 ? count : otherwise;
+    }
+
+    // The text in a style, for a terminal; as it is for a pipe or a file. NO_COLOR turns styles off, FORCE_COLOR on.
+    function styleText<T = int>(style: ConsoleStyle, text: string, stream: "stdout" | "stderr" = "stdout") {
+        const numbers = tslang_console_style(style, stream == "stdout" ? 1 : 2);
+        if (numbers == 0) {
+            return text + "";
+        }
+
+        const start = `\x1b[${Math.floor(numbers / 100)}m`;
+        const end = `\x1b[${numbers % 100}m`;
+        // A style within it that ends the same way: this one goes on after it. (Not by replaceAll, which brings the regular
+        // expressions with it: the program was 260 KB larger.)
+        let styled = start + "";
+        let from = 0;
+        let at = 0;
+        while ((at = text.indexOf(end, from)) >= 0) {
+            at += end.length;
+            styled += text.substring(from, at) + start;
+            from = at;
+        }
+
+        return styled + text.substring(from) + end;
+    }
+
+    // empties the terminal; a pipe or a file gets nothing
+    function clear<T = int>() {
+        tslang_console_clear();
+    }
+
+    // readLine for a password: nothing of it is shown. The prompt goes to stderr.
+    function readHidden<T = int>(prompt = ""): string | null {
+        stdio_write(2, prompt, prompt.length);
+        const length = tslang_console_read_hidden();
+        if (length < 0) {
+            return null;
+        }
+
+        const buffer: u8[] = [];
+        buffer.length = length + 1;
+        buffer[length] = 0;
+        if (length > 0) {
+            stdio_line_copy_to(<string><Opaque>Ref(buffer[0]), length);
+        }
+
+        // a copy: buffer goes with this function
+        return <string><Opaque>Ref(buffer[0]) + "";
     }
 }
 
@@ -3363,6 +3443,63 @@ namespace process {
         }
 
         return new ParsedArgs<T>(values, positionals);
+    }
+
+    // The options as a text for --help, a line for each. `defaults` and `short` are those of parseArgs, and `about` says what
+    // an option is for, by its field. A field there is not is an Error.
+    function optionsHelp<T, D, S = {}>(defaults: T, about: D, short: S = <S>{}) {
+        for (const a in about) {
+            if (__option_type(defaults, a).length == 0) {
+                throw new Error("optionsHelp: there is no option '" + a + "'");
+            }
+        }
+
+        const names: string[] = [];
+        const texts: string[] = [];
+        let width = 0;
+        for (const k in defaults) {
+            let name = "    ";
+            for (const s in short) {
+                if (short[s] + "" == k) {
+                    name = "-" + s + ", ";
+                }
+            }
+
+            name += "--" + __option_name(k);
+            let text = "";
+            for (const a in about) {
+                if (a == k) {
+                    text = about[a] + "";
+                }
+            }
+
+            let note = "";
+            const value = defaults[k];
+            if (typeof defaults[k] == "boolean") {
+                // a switch that is on is turned off
+                note = `${value}` == "true" ? "(default: on)" : "";
+            } else if (Array.isArray(value)) {
+                name += " <text>";
+                note = "(may be repeated)";
+            } else if (typeof defaults[k] == "string") {
+                name += " <text>";
+                note = `${value}`.length > 0 ? `(default: ${value})` : "";
+            } else {
+                name += " <number>";
+                note = `(default: ${value})`;
+            }
+
+            width = Math.max(width, name.length);
+            names.push(name);
+            texts.push(text.length > 0 && note.length > 0 ? text + " " + note : text + note);
+        }
+
+        let help = "";
+        for (let i = 0; i < names.length; i++) {
+            help += (i > 0 ? "\n" : "") + ("  " + names[i].padEnd(width + 2) + texts[i]).trimEnd();
+        }
+
+        return help;
     }
 
     // the variable's value, or undefined when it is not set

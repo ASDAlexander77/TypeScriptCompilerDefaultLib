@@ -142,6 +142,17 @@ void prepareOutput(int)
 #endif
 } // namespace
 
+#ifdef _WIN32
+// for wrappers/console.cpp: whether stdout (1) or stderr (2) is a console that takes escape sequences
+bool stdio_takes_escapes(int fileNo)
+{
+    prepareOutput(fileNo);
+    DWORD mode;
+    return GetConsoleMode(GetStdHandle(fileNo == 2 ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE), &mode)
+        && (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0;
+}
+#endif
+
 // console.log/warn/error route through here rather than the raw write()/_write()
 // file-descriptor call, so that their output shares one buffer with print(), which
 // lowers to puts(). Mixing the two channels reorders output whenever stdout is not
