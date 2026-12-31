@@ -433,6 +433,8 @@ Generics (`src/generics/lib.generics.ts`):
 - `path`, as Node's and with its results: `join`, `resolve`, `normalize`, `relative`, `isAbsolute`, `dirname`, `basename`,
   `extname`, `parse`, `format`, and as functions `sep()` and `delimiter()`. `path.posix` and `path.win32` have one system's
   rules everywhere. See [docs/process-fs.md](docs/process-fs.md).
+- `crypto`: `randomBytes(n)`, `randomUUID()`, `createHash("sha256")` and `createHmac("sha256", key)` with `update`, `digest`
+  and `digestHex`, and `timingSafeEqual(a, b)`. SHA-256 only. See [docs/crypto.md](docs/crypto.md)
 
 Errors (`src/core/core.d.ts`):
 
