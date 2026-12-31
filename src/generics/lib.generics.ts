@@ -2958,6 +2958,214 @@ function __file_text<T = int>(file: Opaque, length: T): string {
     return <string><Opaque>Ref(buffer[0]) + "";
 }
 
+// process.parseArgs. Every program that calls it has all of this in it, so it is kept small: what does not depend on the
+// options is outside of parseArgs, which is compiled for each set of them, and nothing goes through an `any`.
+
+// Whether `name` is how the field is written as an option: "out-dir" for `outDir`, "use-http-proxy" for `useHTTPProxy`.
+// Compared letter by letter, without a string for it.
+function __option_is<T = int>(field: string, name: string) {
+    let at = 0;
+    let before = 45;
+    for (let i = 0; i < field.length; i++) {
+        let c = field.charCodeAt(i);
+        const own = c;
+        if (c >= 65 && c <= 90) {
+            // the first of a word: after a small letter, or before one; not after "-" or "_"
+            const after = i + 1 < field.length ? field.charCodeAt(i + 1) : 0;
+            if (before != 45 && before != 95 && (before < 65 || before > 90 || (after >= 97 && after <= 122))) {
+                if (at >= name.length || name.charCodeAt(at) != 45) {
+                    return false;
+                }
+
+                at++;
+            }
+
+            c += 32;
+        }
+
+        if (at >= name.length || name.charCodeAt(at) != c) {
+            return false;
+        }
+
+        at++;
+        before = own;
+    }
+
+    return at == name.length;
+}
+
+// the field that `name` is the option of, or ""
+function __option_field<T>(values: T, name: string) {
+    for (const k in values) {
+        if (__option_is(k, name)) {
+            return k + "";
+        }
+    }
+
+    return "";
+}
+
+// the type of the field's default, or "" when there is no such field
+function __option_type<T>(values: T, field: string) {
+    for (const k in values) {
+        if (k == field) {
+            return "" + typeof values[k];
+        }
+    }
+
+    return "";
+}
+
+function __option_has_fraction<T = int>(type: string) {
+    return type == "number" || type == "f64" || type == "f32" || type == "f16";
+}
+
+function __option_is_number<T = int>(text: string) {
+    // Number() takes white space around it, and no text at all for 0
+    return text.length > 0 && text.charCodeAt(0) > 32 && text.charCodeAt(text.length - 1) > 32 && isFinite(Number(text));
+}
+
+// a function, so that a list of anything but strings is an error when the program is compiled
+function __option_add<T = int>(list: string[], text: string) {
+    list.push(text + "");
+}
+
+// Goes through the arguments, an option at a time.
+class __OptionReader<T = int> {
+    // the option as it was given, for a message: "--port" or "-p"
+    given = "";
+    // "port", or "" for a letter, which is then in `letter`
+    name = "";
+    letter = "";
+    text = "";
+    private hasText = false;
+    private all: string[] = [];
+    private next = 0;
+    private ended = false;
+    // what is left of -abc
+    private letters = "";
+
+    constructor(args?: string[]) {
+        if (args == undefined) {
+            const own = process.argv();
+            for (let i = 1; i < own.length; i++) {
+                this.all.push(own[i] + "");
+            }
+        } else {
+            for (let i = 0; i < args.length; i++) {
+                this.all.push(args[i] + "");
+            }
+        }
+    }
+
+    fail(what: string) {
+        throw new Error("Option '" + this.given + "' " + what);
+    }
+
+    // To the next option; false when there is none. What is no option goes to `positionals`.
+    read(positionals: string[]) {
+        this.hasText = false;
+        while (this.letters.length == 0) {
+            if (this.next >= this.all.length) {
+                return false;
+            }
+
+            const arg = this.all[this.next] + "";
+            this.next++;
+            if (this.ended || arg == "-" || !arg.startsWith("-")) {
+                positionals.push(arg + "");
+            } else if (arg == "--") {
+                this.ended = true;
+            } else if (arg.startsWith("--")) {
+                const equals = arg.indexOf("=");
+                const end = equals < 0 ? arg.length : equals;
+                this.given = arg.substring(0, end);
+                this.name = arg.substring(2, end);
+                this.letter = "";
+                if (equals >= 0) {
+                    this.text = arg.substring(equals + 1);
+                    this.hasText = true;
+                }
+
+                return true;
+            } else {
+                this.letters = arg.substring(1);
+            }
+        }
+
+        this.name = "";
+        this.letter = this.letters.substring(0, 1);
+        this.given = "-" + this.letter;
+        this.letters = this.letters.substring(1);
+        if (this.letters.startsWith("=")) {
+            this.text = this.letters.substring(1);
+            this.hasText = true;
+            this.letters = "";
+        }
+
+        return true;
+    }
+
+    // Takes the value of an option of this type into `text`, and gives it as a number when it is to be one.
+    take(type: string) {
+        if (type == "boolean") {
+            if (this.hasText) {
+                this.fail("takes no value");
+            }
+
+            return 0;
+        }
+
+        const isText = type == "string" || type == "array";
+        if (type == "object" || type == "null" || type == "function" || type == "undefined") {
+            this.fail("has a default of a type no text can be made: " + type);
+        }
+
+        if (!this.hasText) {
+            if (this.letters.length > 0) {
+                this.text = this.letters + "";
+                this.letters = "";
+            } else {
+                if (this.next >= this.all.length) {
+                    this.fail("needs a value");
+                }
+
+                this.text = this.all[this.next] + "";
+                this.next++;
+                // likely the next option, and the value was forgotten
+                if (this.text.startsWith("-") && this.text != "-" && (isText || !__option_is_number(this.text))) {
+                    this.fail("needs a value; if '" + this.text + "' is it, write " + this.given + "=" + this.text);
+                }
+            }
+        }
+
+        if (isText) {
+            return 0;
+        }
+
+        if (!__option_is_number(this.text)) {
+            this.fail("needs a number, not '" + this.text + "'");
+        }
+
+        const value = Number(this.text);
+        if (!__option_has_fraction(type)) {
+            if (value != Math.floor(value)) {
+                this.fail("needs a whole number, not '" + this.text + "'");
+            }
+
+            this.inRange(value >= -9007199254740991 && value <= 9007199254740991);
+        }
+
+        return value;
+    }
+
+    inRange(is: boolean) {
+        if (!is) {
+            this.fail("is out of range: '" + this.text + "'");
+        }
+    }
+}
+
 // The process, as Node's `process` has it, with functions where Node has properties: process.argv()
 // rather than process.argv. See docs/process-fs.md.
 namespace process {
@@ -2971,6 +3179,73 @@ namespace process {
         }
 
         return args;
+    }
+
+    // What parseArgs gives: the options, and what is none
+    class ParsedArgs<T> {
+        values: T;
+        positionals: string[];
+
+        constructor(values: T, positionals: string[]) {
+            this.values = values;
+            this.positionals = positionals;
+        }
+    }
+
+    // The command line's options. `defaults` has one field for each, `outDir` for --out-dir, and its value says what the
+    // option takes: a whole number, a number, a string, `false` or `true` for a switch, a string[] for one that may be
+    // given several times. It is filled in and given back as `values`. `short` has the letters, { o: "outDir" } for -o.
+    // `args` is the program's own arguments when it is not given. A mistake in them is an Error to show the user.
+    // See docs/process-fs.md.
+    function parseArgs<T, S = {}>(defaults: T, short: S = <S>{}, args?: string[]) {
+        const values = defaults;
+        const positionals: string[] = [];
+        const reader = new __OptionReader(args);
+        while (reader.read(positionals)) {
+            let field = "";
+            let on = true;
+            if (reader.letter.length > 0) {
+                for (const s in short) {
+                    if (s == reader.letter) {
+                        field = short[s] + "";
+                    }
+                }
+            } else {
+                field = __option_field(values, reader.name);
+                if (field.length == 0 && reader.name.startsWith("no-")) {
+                    field = __option_field(values, reader.name.substring(3));
+                    on = false;
+                }
+            }
+
+            const type = __option_type(values, field);
+            if (type.length == 0 || (!on && type != "boolean")) {
+                throw new Error("Unknown option '" + reader.given + "'");
+            }
+
+            const value = reader.take(type);
+            for (const k in values) {
+                if (k != field) {
+                    continue;
+                }
+
+                // each test written out: a const for the type crashes the compiler (TypeScriptCompiler#2887)
+                const list = values[k];
+                if (typeof values[k] == "boolean") {
+                    values[k] = on;
+                } else if (Array.isArray(list)) {
+                    __option_add(list, reader.text);
+                } else if (typeof values[k] == "string") {
+                    values[k] = reader.text + "";
+                } else {
+                    values[k] = value;
+                    // the type of a whole number may be too small for it
+                    reader.inRange(__option_has_fraction(type) || Number(values[k]) == value);
+                }
+            }
+        }
+
+        return new ParsedArgs<T>(values, positionals);
     }
 
     // the variable's value, or undefined when it is not set
