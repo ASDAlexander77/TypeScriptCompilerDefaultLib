@@ -47,6 +47,99 @@ void writePendingOwn()
 
     std::fflush(stdout);
 }
+
+#ifdef _WIN32
+// A console shows bytes by its output code page, which is seldom UTF-8, as every string here is: "é" came out as two other
+// characters. The first text that goes to one sets it, turns escape sequences on, and gives both back when the program ends.
+// A pipe or a file has the bytes as they are.
+// (stdout and stderr are the same console, when both are one)
+HANDLE console;
+DWORD consoleMode;
+UINT consoleCodePage;
+
+void restoreConsole()
+{
+    SetConsoleOutputCP(consoleCodePage);
+    SetConsoleMode(console, consoleMode);
+}
+
+// Ctrl+C ends the program without its exit; process.untilStopped is asked before this
+BOOL WINAPI restoreOnControl(DWORD)
+{
+    restoreConsole();
+    return FALSE;
+}
+
+// before text goes to stdout (1) or stderr (2)
+void prepareOutput(int fileNo)
+{
+    static bool prepared[2];
+    DWORD mode;
+    if (console || prepared[fileNo == 2])
+        return;
+
+    prepared[fileNo == 2] = true;
+    auto handle = GetStdHandle(fileNo == 2 ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+    if (!GetConsoleMode(handle, &mode))
+        return;
+
+    console = handle;
+    consoleMode = mode;
+    consoleCodePage = GetConsoleOutputCP();
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleMode(handle, mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    std::atexit(restoreConsole);
+    SetConsoleCtrlHandler(restoreOnControl, TRUE);
+}
+
+// What was typed in a console and is not taken yet, as UTF-8. The C runtime reads a console by its input code page, where most
+// characters are missing.
+std::string typed;
+
+bool isConsoleInput()
+{
+    DWORD mode;
+    return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode) != 0;
+}
+
+// waits for one more line in `typed`; false at the end of the input: Ctrl+Z, or Ctrl+C
+bool typeLine()
+{
+    auto input = GetStdHandle(STD_INPUT_HANDLE);
+    wchar_t part[512];
+    char text[3 * 512];
+    DWORD count = 0;
+    for (auto first = true;; first = false)
+    {
+        SetLastError(0);
+        if (!ReadConsoleW(input, part, 511, &count, nullptr) || count == 0 || (first && part[0] == 26))
+        {
+            // Ctrl+C looks like the end of the input, and what it does is done by a thread of its own, a moment later at times:
+            // it ends the program, or tells process.untilStopped, which must not end before it as if nothing had stopped it.
+            for (int i = 0; i < 20 && GetLastError() == ERROR_OPERATION_ABORTED && !stop_pending(); i++)
+            {
+                Sleep(10);
+                SetLastError(ERROR_OPERATION_ABORTED);
+            }
+
+            return !first;
+        }
+
+        // both halves of a character are made UTF-8 together
+        DWORD more = 0;
+        if (IS_HIGH_SURROGATE(part[count - 1]) && ReadConsoleW(input, part + count, 1, &more, nullptr))
+            count += more;
+
+        typed.append(text, WideCharToMultiByte(CP_UTF8, 0, part, static_cast<int>(count), text, sizeof(text), nullptr, nullptr));
+        if (part[count - 1] == L'\n')
+            return true;
+    }
+}
+#else
+void prepareOutput(int)
+{
+}
+#endif
 } // namespace
 
 // console.log/warn/error route through here rather than the raw write()/_write()
@@ -69,6 +162,7 @@ extern "C" TSLANG_EXPORT void stdio_write(int fileNo, const char *s, int count)
         return;
     }
 
+    prepareOutput(fileNo);
     if (fileNo != 2)
     {
         if (auto puts = programPuts())
@@ -117,8 +211,17 @@ extern "C" TSLANG_EXPORT int stdio_read_line()
     currentLine.clear();
 
     auto read = false;
-    int c;
-    while ((c = std::fgetc(stdin)) != EOF)
+#ifdef _WIN32
+    if (isConsoleInput())
+    {
+        read = !typed.empty() || typeLine();
+        auto end = typed.find('\n');
+        currentLine = typed.substr(0, end);
+        typed.erase(0, end == std::string::npos ? end : end + 1);
+    }
+    else
+#endif
+    for (int c; (c = std::fgetc(stdin)) != EOF;)
     {
         read = true;
         if (c == '\n')
@@ -131,15 +234,6 @@ extern "C" TSLANG_EXPORT int stdio_read_line()
 
     if (!read)
     {
-#ifdef _WIN32
-        // Ctrl+C looks like the end of a console's input, and its handler runs on a thread of its own, a moment later at times:
-        // process.untilStopped must not end before it, as if nothing had stopped it.
-        DWORD mode;
-        for (int i = 0; i < 20 && stop_watched() && !stop_pending() && GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode); i++)
-        {
-            Sleep(10);
-        }
-#endif
         return -1;
     }
 
@@ -220,6 +314,20 @@ extern "C" TSLANG_EXPORT int stdio_read(char *buffer, int count)
     // a prompt written without a line break shows before the program waits for input
     std::fflush(stdout);
 
+#ifdef _WIN32
+    if (isConsoleInput())
+    {
+        auto size = static_cast<std::size_t>(count);
+        while (typed.size() < size && typeLine())
+        {
+        }
+
+        auto taken = typed.copy(buffer, size);
+        typed.erase(0, taken);
+        return static_cast<int>(taken);
+    }
+#endif
+
     auto mode = set_binary(stdin);
     auto read = std::fread(buffer, 1, static_cast<std::size_t>(count), stdin);
     restore_mode(stdin, mode);
@@ -235,6 +343,7 @@ extern "C" TSLANG_EXPORT int stdio_write_bytes(int fileNo, const char *bytes, in
         return 0;
     }
 
+    prepareOutput(fileNo);
     std::FILE *stream = fileNo == 2 ? stderr : stdout;
     auto mode = set_binary(stream);
     auto written = std::fwrite(bytes, 1, static_cast<std::size_t>(count), stream);

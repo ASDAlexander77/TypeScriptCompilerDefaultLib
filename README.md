@@ -259,6 +259,8 @@ Globals (`src/lib.ts`):
   }
   ```
 
+  Text is UTF-8, in a Windows console too, whatever its code page: `console` sets it, and gives it back when the program ends.
+
   `time`, `timeLog`, `timeEnd`, `count` and `countReset` are Node's, with its texts; a label belongs to the program, so one
   thread may end what another began. `table` (with a list of columns, if you like) and `dir` are made by the compiler:
 
