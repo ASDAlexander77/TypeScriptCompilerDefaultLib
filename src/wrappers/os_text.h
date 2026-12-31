@@ -73,6 +73,10 @@ inline const char *error_name(const std::error_condition &condition)
         return "EEXIST";
     case std::errc::permission_denied:
         return "EACCES";
+    case std::errc::broken_pipe:
+        return "EPIPE";
+    case std::errc::timed_out:
+        return "ETIMEDOUT";
     case std::errc::operation_not_permitted:
         return "EPERM";
     case std::errc::not_a_directory:

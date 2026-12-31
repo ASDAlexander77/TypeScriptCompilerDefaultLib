@@ -1,8 +1,9 @@
-// child_process.spawnSync (src/generics/lib.generics.ts): starts a program, gives it its input, takes its output and
-// waits for its end, all on the calling thread.
+// child_process.spawnSync and spawn (src/generics/lib.generics.ts): start a program, give it its input, take its output and
+// wait for its end, all on the calling thread.
 //
-// A handle holds one call: tslang_child_add gives it what the program is started with, tslang_child_run runs it, and
-// then its output, or the message of the error, is copied out. See docs/process-fs.md.
+// A handle holds one program: tslang_child_add gives it what the program is started with. For spawnSync tslang_child_run
+// runs it, and then its output, or the message of the error, is copied out. For spawn tslang_child_start starts it, and
+// what waits, for a line or for the end, serves all of its streams meanwhile. See docs/process-fs.md.
 
 #include "os_text.h"
 
@@ -14,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -40,7 +42,63 @@ enum
     ADD_ENVIRONMENT
 };
 
+// Where a stream of the program goes: tslang_child_start
+enum
+{
+    TO_PIPE,
+    TO_INHERIT,
+    // stderr only: where stdout goes
+    TO_STDOUT
+};
+
+// What Child::serve waits for
+enum
+{
+    UNTIL_STDOUT_LINE,
+    UNTIL_STDERR_LINE,
+    UNTIL_STDOUT_SOME,
+    UNTIL_STDERR_SOME,
+    // the program takes all of `input`, or no more of it
+    UNTIL_WRITTEN,
+    UNTIL_ENDED,
+    // it has ended, and nobody has its output
+    UNTIL_ALL
+};
+
 using Clock = std::chrono::steady_clock;
+
+// a time by which something is over, or none
+struct Deadline
+{
+    bool limited = false;
+    Clock::time_point at;
+
+    Deadline() = default;
+    explicit Deadline(int milliseconds) : limited(true), at(Clock::now() + std::chrono::milliseconds(milliseconds))
+    {
+    }
+
+    // until then, rounded up; -1 for ever
+    int left() const
+    {
+        if (!limited)
+            return -1;
+
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(at - Clock::now()).count();
+        return ms < 0 ? 0 : static_cast<int>(std::min<long long>(ms + 1, INT_MAX));
+    }
+
+    bool late() const
+    {
+        return limited && Clock::now() >= at;
+    }
+};
+
+// the shorter of two times to wait, where -1 is for ever
+static int sooner(int a, int b)
+{
+    return a < 0 ? b : b < 0 ? a : std::min(a, b);
+}
 
 struct Child
 {
@@ -52,14 +110,32 @@ struct Child
 
     const char *input = nullptr;
     size_t inputLength = 0;
-    // stdin, stdout and stderr are this process's
-    bool inherit = false;
-    bool limited = false;
-    Clock::time_point deadline;
+    // stdin stays open once `input` is written, for more
+    bool keepsInput = false;
+    // TO_PIPE or TO_INHERIT, and for stderr TO_STDOUT
+    int toStdin = TO_PIPE;
+    int toStdout = TO_PIPE;
+    int toStderr = TO_PIPE;
+    // for the whole run
+    Deadline deadline;
 
+    int pid = 0;
+    bool ended = false;
+    // by tslang_child_kill, or for its time
+    bool killed = false;
     int status = -1;
     bool timedOut = false;
     std::string texts[CHILD_TEXTS];
+    // of stdout and stderr, what spawn's reads have taken; and how far a line's end was looked for
+    size_t taken[2] = {0, 0};
+    size_t searched[2] = {0, 0};
+
+    // the system's side: its streams and the process
+    struct System;
+    std::unique_ptr<System> system;
+
+    Child();
+    ~Child();
 
     int fail(const std::error_code &ec, const char *op, const std::string &what)
     {
@@ -72,28 +148,103 @@ struct Child
         return fail(std::make_error_code(error), op, what);
     }
 
-    // until the deadline, rounded up; -1 for ever
-    int left() const
+    size_t unread(int which) const
     {
-        if (!limited)
-            return -1;
-
-        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-        return ms < 0 ? 0 : static_cast<int>(std::min<long long>(ms + 1, INT_MAX));
-    }
-
-    bool late() const
-    {
-        return limited && Clock::now() >= deadline;
+        return texts[which].size() - taken[which];
     }
 
     // an array's length is an int, and stdout() needs one byte more
     bool tooMuch() const
     {
-        return texts[CHILD_STDOUT].size() > INT_MAX - 1 || texts[CHILD_STDERR].size() > INT_MAX - 1;
+        return unread(CHILD_STDOUT) > INT_MAX - 1 || unread(CHILD_STDERR) > INT_MAX - 1;
     }
 
-    int run();
+    // whether the next line of stdout or stderr is there, as far as its end
+    bool line(int which)
+    {
+        auto end = texts[which].find('\n', std::max(searched[which], taken[which]));
+        searched[which] = end == std::string::npos ? texts[which].size() : end;
+        return end != std::string::npos;
+    }
+
+    // `count` bytes of it are no longer wanted
+    void take(int which, size_t count)
+    {
+        taken[which] += count;
+        auto &text = texts[which];
+        if (taken[which] < text.size() && (taken[which] < 65536 || taken[which] < text.size() / 2))
+            return;
+
+        text.erase(0, taken[which]);
+        searched[which] -= std::min(searched[which], taken[which]);
+        taken[which] = 0;
+    }
+
+    bool done(int until)
+    {
+        switch (until)
+        {
+        case UNTIL_STDOUT_LINE:
+        case UNTIL_STDERR_LINE:
+            return line(until) || !open(until);
+        case UNTIL_STDOUT_SOME:
+        case UNTIL_STDERR_SOME:
+            return unread(until - UNTIL_STDOUT_SOME) > 0 || !open(until - UNTIL_STDOUT_SOME);
+        case UNTIL_WRITTEN:
+            return !writing();
+        case UNTIL_ENDED:
+            return ended;
+        default:
+            return ended && !open(CHILD_STDOUT) && !open(CHILD_STDERR);
+        }
+    }
+
+    // 0, or -1 when the program was not started: the message is then in texts
+    int start();
+    // Serves the streams until that is so, which is 1; 0 when `limit` comes first, and -1 for an error. For an error, and
+    // when the time of the whole run is up, which is 1 with timedOut, the program is killed.
+    int serve(int until, const Deadline &limit);
+    // Kills it when it runs, and closes the streams, with `last` once what they hold is read. Whether that cut anything
+    // off: the program, or a stream that has not ended.
+    bool terminate(bool last);
+    // whether there may be more of stdout or stderr
+    bool open(int which) const;
+    bool accepts() const;
+    // whether a part of `input` is still to be written, and may be
+    bool writing() const;
+    void close_input();
+    bool kill(const std::string &signal, bool &known);
+
+    int run()
+    {
+        if (start() != 0 || serve(UNTIL_ALL, Deadline()) < 0)
+            return -1;
+        terminate(false);
+        if (timedOut)
+            status = -1;
+        return 0;
+    }
+
+    // the loop's checks, the same on each system: 2 to go on
+    int check(int until, const Deadline &limit)
+    {
+        if (deadline.late())
+        {
+            // not for a program that has ended in time, and is only asked about now
+            timedOut = terminate(true) || timedOut;
+            return 1;
+        }
+
+        if (tooMuch())
+        {
+            terminate(false);
+            return fail(std::errc::file_too_large, "spawn", command);
+        }
+
+        if (done(until))
+            return 1;
+        return limit.late() ? 0 : 2;
+    }
 };
 
 static const size_t CHUNK = 65536;
@@ -275,7 +426,7 @@ struct Stream
     }
 
     // Goes on writing, and closes `ours` once all is written or the program takes no more.
-    bool write(const char *&bytes, size_t &count)
+    bool write(const char *&bytes, size_t &count, bool keep)
     {
         if (ours.h == nullptr)
             return false;
@@ -284,7 +435,8 @@ struct Stream
         {
             if (count == 0)
             {
-                ours.close();
+                if (!keep)
+                    ours.close();
                 return false;
             }
 
@@ -501,7 +653,24 @@ static std::wstring environment_block(const std::vector<std::string> &variables)
     return block;
 }
 
-int Child::run()
+struct Child::System
+{
+    Stream in, out, err;
+    Handle process;
+
+    void see_end(Child &child)
+    {
+        if (child.ended || WaitForSingleObject(process.h, 0) != WAIT_OBJECT_0)
+            return;
+
+        child.ended = true;
+        DWORD code = 0;
+        GetExitCodeProcess(process.h, &code);
+        child.status = child.killed ? -1 : static_cast<int>(code);
+    }
+};
+
+int Child::start()
 {
     auto workingDirectory = full_path(directory.empty() ? L"." : widen(directory.c_str()));
     if (!directory.empty())
@@ -531,16 +700,19 @@ int Child::run()
     if (line.size() > 32766)
         return fail(std::errc::argument_list_too_long, "spawn", command);
 
-    Stream in, out, err;
-    bool opened = (inherit && input == nullptr ? in.share(STD_INPUT_HANDLE) : in.open(true, nullptr)) &&
-                  (inherit ? out.share(STD_OUTPUT_HANDLE) : out.open(false, &texts[CHILD_STDOUT])) &&
-                  (inherit ? err.share(STD_ERROR_HANDLE) : err.open(false, &texts[CHILD_STDERR]));
+    system.reset(new System());
+    auto &in = system->in, &out = system->out, &err = system->err;
+    bool opened = (toStdin == TO_INHERIT ? in.share(STD_INPUT_HANDLE) : in.open(true, nullptr)) &&
+                  (toStdout == TO_INHERIT ? out.share(STD_OUTPUT_HANDLE) : out.open(false, &texts[CHILD_STDOUT])) &&
+                  (toStderr == TO_STDOUT || (toStderr == TO_INHERIT ? err.share(STD_ERROR_HANDLE)
+                                                                    : err.open(false, &texts[CHILD_STDERR])));
     if (!opened)
         return fail(last_error(), "spawn", command);
 
-    // The program gets these three handles and no other: another thread may be starting one at the same time, whose
-    // handles are inheritable now too.
-    HANDLE handles[] = {in.theirs.h, out.theirs.h, err.theirs.h};
+    // The program gets these handles and no other: another thread may be starting one at the same time, whose handles
+    // are inheritable now too.
+    HANDLE handles[] = {in.theirs.h, out.theirs.h, toStderr == TO_STDOUT ? out.theirs.h : err.theirs.h};
+    SIZE_T handlesSize = (toStderr == TO_STDOUT ? 2 : 3) * sizeof(HANDLE);
     SIZE_T size = 0;
     InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
     std::vector<char> memory(size);
@@ -558,13 +730,13 @@ int Child::run()
 
     DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT;
     // or a program without a console would show one for each program it runs
-    if (!inherit && GetConsoleCP() == 0)
+    if (toStdout != TO_INHERIT && GetConsoleCP() == 0)
         flags |= CREATE_NO_WINDOW;
 
     auto block = ownEnvironment ? environment_block(variables) : std::wstring();
     PROCESS_INFORMATION info = {};
     std::error_code error;
-    if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles), nullptr,
+    if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, handlesSize, nullptr,
                                    nullptr) ||
         !CreateProcessW(program.c_str(), &line[0], nullptr, nullptr, TRUE, flags, ownEnvironment ? &block[0] : nullptr,
                         directory.empty() ? nullptr : workingDirectory.c_str(), &startup.StartupInfo, &info))
@@ -573,21 +745,28 @@ int Child::run()
     if (error)
         return fail(error, "spawn", command);
 
-    Handle process(info.hProcess);
+    system->process.reset(info.hProcess);
     CloseHandle(info.hThread);
+    pid = static_cast<int>(info.dwProcessId);
     // or the ends of the streams would never be seen
     for (auto stream : {&in, &out, &err})
         stream->theirs.close();
+    return 0;
+}
 
-    bool ended = false;
+int Child::serve(int until, const Deadline &limit)
+{
+    auto &in = system->in, &out = system->out, &err = system->err;
     for (;;)
     {
-        bool more = in.write(input, inputLength);
+        bool more = in.write(input, inputLength, keepsInput);
         more = out.read() || more;
         more = err.read() || more;
-        timedOut = late();
-        if (timedOut || tooMuch())
-            break;
+        if (!more || until == UNTIL_ENDED)
+            system->see_end(*this);
+        auto result = check(until, limit);
+        if (result != 2)
+            return result;
         if (more)
             continue;
 
@@ -597,53 +776,123 @@ int Child::run()
             if (stream->pending)
                 waits[count++] = stream->event.h;
         if (!ended)
-            waits[count++] = process.h;
-        // the program has ended, and nobody has its output: its input is of no use then
-        if (ended && !out.pending && !err.pending)
-            break;
+            waits[count++] = system->process.h;
 
-        auto milliseconds = left();
+        auto milliseconds = sooner(deadline.left(), limit.left());
         auto which = WaitForMultipleObjects(count, waits, FALSE, milliseconds < 0 ? INFINITE : milliseconds);
         if (which == WAIT_FAILED)
         {
-            error = last_error();
-            break;
+            auto error = last_error();
+            terminate(false);
+            return fail(error, "spawn", command);
         }
-        if (!ended && WaitForSingleObject(process.h, 0) == WAIT_OBJECT_0)
-            ended = true;
     }
+}
 
+bool Child::terminate(bool last)
+{
+    if (system == nullptr || system->process.h == nullptr)
+        return false;
+
+    system->see_end(*this);
+    bool cut = !ended;
     if (!ended)
     {
-        TerminateProcess(process.h, 1);
+        killed = TerminateProcess(system->process.h, 1) || killed;
         // it ends soon, but not at once
-        WaitForSingleObject(process.h, 5000);
+        WaitForSingleObject(system->process.h, 5000);
+        system->see_end(*this);
+        ended = true;
     }
 
-    if (error)
-        return fail(error, "spawn", command);
-    if (tooMuch())
-        return fail(std::errc::file_too_large, "spawn", command);
+    for (auto stream : {&system->out, &system->err})
+        for (size_t i = 0; last && i < LAST_CHUNKS && stream->read(); i++)
+            ;
+    cut = cut || open(CHILD_STDOUT) || open(CHILD_STDERR);
+    for (auto stream : {&system->in, &system->out, &system->err})
+        stream->finish();
+    return cut;
+}
 
-    if (timedOut)
-    {
-        for (auto stream : {&out, &err})
-            for (size_t i = 0; i < LAST_CHUNKS && stream->read(); i++)
-                ;
-        return 0;
-    }
+bool Child::open(int which) const
+{
+    return system != nullptr && (which == CHILD_STDOUT ? system->out : system->err).ours.h != nullptr;
+}
 
-    DWORD code = 0;
-    GetExitCodeProcess(process.h, &code);
-    status = static_cast<int>(code);
-    return 0;
+bool Child::accepts() const
+{
+    return system != nullptr && system->in.ours.h != nullptr;
+}
+
+bool Child::writing() const
+{
+    return accepts() && (inputLength > 0 || system->in.pending);
+}
+
+void Child::close_input()
+{
+    keepsInput = false;
+    if (system != nullptr)
+        system->in.finish();
+}
+
+bool Child::kill(const std::string &signal, bool &known)
+{
+    known = signal == "SIGTERM" || signal == "SIGKILL" || signal == "SIGINT" || signal == "SIGQUIT" || signal == "SIGHUP";
+    if (!known || system == nullptr)
+        return false;
+
+    system->see_end(*this);
+    if (ended || !TerminateProcess(system->process.h, 1))
+        return false;
+    killed = true;
+    return true;
 }
 
 #elif defined(__EMSCRIPTEN__) || defined(__wasm__)
 
-int Child::run()
+struct Child::System
+{
+};
+
+int Child::start()
 {
     return fail(std::errc::function_not_supported, "spawn", command);
+}
+
+int Child::serve(int, const Deadline &)
+{
+    return 1;
+}
+
+bool Child::terminate(bool)
+{
+    return false;
+}
+
+bool Child::open(int) const
+{
+    return false;
+}
+
+bool Child::accepts() const
+{
+    return false;
+}
+
+bool Child::writing() const
+{
+    return false;
+}
+
+void Child::close_input()
+{
+}
+
+bool Child::kill(const std::string &, bool &known)
+{
+    known = true;
+    return false;
 }
 
 #else
@@ -740,7 +989,7 @@ static bool read_some(Descriptor &from, std::string &text)
     return false;
 }
 
-static bool write_some(Descriptor &to, const char *&bytes, size_t &count)
+static bool write_some(Descriptor &to, const char *&bytes, size_t &count, bool keep)
 {
     if (to.fd < 0)
         return false;
@@ -759,6 +1008,10 @@ static bool write_some(Descriptor &to, const char *&bytes, size_t &count)
             return true;
         if (written < 0 && errno == EAGAIN)
             return false;
+    }
+    else if (keep)
+    {
+        return false;
     }
 
     // all is written, or the program takes no more
@@ -800,6 +1053,20 @@ static std::string signal_name(int signal)
         return "SIGALRM";
     case SIGTERM:
         return "SIGTERM";
+    case SIGCHLD:
+        return "SIGCHLD";
+    case SIGCONT:
+        return "SIGCONT";
+    case SIGSTOP:
+        return "SIGSTOP";
+    case SIGTSTP:
+        return "SIGTSTP";
+    case SIGTTIN:
+        return "SIGTTIN";
+    case SIGTTOU:
+        return "SIGTTOU";
+    case SIGWINCH:
+        return "SIGWINCH";
     case SIGXCPU:
         return "SIGXCPU";
     case SIGXFSZ:
@@ -876,8 +1143,8 @@ struct StartError
 };
 
 // Between fork and execve: only async-signal-safe calls, as another thread may have held any lock.
-[[noreturn]] static void start(const int (&streams)[3], const char *directory, const std::vector<char *> &programs,
-                               char *const *argv, char *const *envp, const sigset_t &mask, int report)
+[[noreturn]] static void start_program(const int (&streams)[3], const char *directory, const std::vector<char *> &programs,
+                                       char *const *argv, char *const *envp, const sigset_t &mask, int report)
 {
     // a handler of this process must not run here; what it ignores the program ignores too, as it is with nohup
     for (int signal = 1; signal < NSIG; signal++)
@@ -927,7 +1194,33 @@ struct StartError
     _exit(127);
 }
 
-int Child::run()
+struct Child::System
+{
+    Descriptor in, out, err;
+
+    // looks whether it has ended, or waits for that: false when the system does not know
+    bool see_end(Child &child, bool waits)
+    {
+        if (child.ended)
+            return true;
+
+        int result = 0;
+        pid_t waited;
+        while ((waited = waitpid(child.pid, &result, waits ? 0 : WNOHANG)) < 0 && errno == EINTR)
+            ;
+        if (waited <= 0)
+            return waited == 0;
+
+        child.ended = true;
+        if (WIFSIGNALED(result))
+            child.texts[CHILD_SIGNAL] = signal_name(WTERMSIG(result));
+        else if (WIFEXITED(result))
+            child.status = WEXITSTATUS(result);
+        return true;
+    }
+};
+
+int Child::start()
 {
     // everything that takes memory is made before fork
     std::vector<std::string> candidates;
@@ -974,24 +1267,25 @@ int Child::run()
     envp.push_back(nullptr);
 
     Pipe in, out, err, report;
-    bool feeds = !inherit || input != nullptr;
-    if (!report.open() || (feeds && !in.open()) || (!inherit && (!out.open() || !err.open())))
+    bool feeds = toStdin == TO_PIPE, reads = toStdout == TO_PIPE, readsError = toStderr == TO_PIPE;
+    if (!report.open() || (feeds && !in.open()) || (reads && !out.open()) || (readsError && !err.open()))
         return fail(last_error(), "spawn", command);
-    if ((feeds && !non_blocking(in.write.fd)) ||
-        (!inherit && (!non_blocking(out.read.fd) || !non_blocking(err.read.fd))))
+    if ((feeds && !non_blocking(in.write.fd)) || (reads && !non_blocking(out.read.fd)) ||
+        (readsError && !non_blocking(err.read.fd)))
         return fail(last_error(), "spawn", command);
 
-    const int streams[3] = {in.read.fd, out.write.fd, err.write.fd};
+    // 1 is the program's stdout by the time its stderr is made
+    const int streams[3] = {in.read.fd, out.write.fd, toStderr == TO_STDOUT ? 1 : err.write.fd};
     hear_of_children();
     sigset_t blocked = process_signals(), mask;
     pthread_sigmask(SIG_BLOCK, &blocked, &mask);
-    auto pid = fork();
-    if (pid == 0)
-        start(streams, directory.empty() ? nullptr : directory.c_str(), programs, argv.data(),
-              ownEnvironment ? envp.data() : environ, mask, report.write.fd);
+    auto forked = fork();
+    if (forked == 0)
+        start_program(streams, directory.empty() ? nullptr : directory.c_str(), programs, argv.data(),
+                      ownEnvironment ? envp.data() : environ, mask, report.write.fd);
     auto forkError = errno;
     pthread_sigmask(SIG_SETMASK, &mask, nullptr);
-    if (pid < 0)
+    if (forked < 0)
         return fail(std::error_code(forkError, std::generic_category()), "spawn", command);
 
     in.read.close();
@@ -999,105 +1293,150 @@ int Child::run()
     err.write.close();
     report.write.close();
 
-    int result = 0;
-    auto wait = [&](int options) {
-        pid_t waited;
-        while ((waited = waitpid(pid, &result, options)) < 0 && errno == EINTR)
-            ;
-        return waited;
-    };
-
     StartError failure = {0, 0};
     ssize_t count;
     while ((count = ::read(report.read.fd, &failure, sizeof(failure))) < 0 && errno == EINTR)
         ;
     if (count == sizeof(failure))
     {
-        wait(0);
+        while (waitpid(forked, nullptr, 0) < 0 && errno == EINTR)
+            ;
         return fail(std::error_code(failure.error, std::generic_category()), failure.inDirectory ? "chdir" : "spawn",
                     failure.inDirectory ? directory : command);
     }
 
-    std::error_code error;
-    pid_t ended = 0;
-    {
-        NoPipeSignal guard;
-        int pause = 1;
-        for (;;)
-        {
-            bool more = write_some(in.write, input, inputLength);
-            more = read_some(out.read, texts[CHILD_STDOUT]) || more;
-            more = read_some(err.read, texts[CHILD_STDERR]) || more;
-            timedOut = late();
-            if (timedOut || tooMuch())
-                break;
-            if (more)
-            {
-                pause = 1;
-                continue;
-            }
-
-            if (out.read.fd < 0 && err.read.fd < 0)
-            {
-                // Nobody has its output. Input it has not read yet is still given, so the wait is in turns then; it is in
-                // turns with a deadline too, as waitpid has none.
-                bool turns = limited || in.write.fd >= 0;
-                ended = wait(turns ? WNOHANG : 0);
-                if (ended < 0)
-                    error = last_error();
-                if (ended != 0)
-                    break;
-                // poll passes over a descriptor of -1
-                pollfd room = {in.write.fd, POLLOUT, 0};
-                poll(&room, 1, std::min(pause, limited ? left() : pause));
-                pause = std::min(pause * 2, 20);
-                continue;
-            }
-
-            pollfd fds[3];
-            nfds_t waits = 0;
-            if (in.write.fd >= 0)
-                fds[waits++] = {in.write.fd, POLLOUT, 0};
-            if (out.read.fd >= 0)
-                fds[waits++] = {out.read.fd, POLLIN, 0};
-            if (err.read.fd >= 0)
-                fds[waits++] = {err.read.fd, POLLIN, 0};
-            if (poll(fds, waits, left()) < 0 && errno != EINTR)
-            {
-                error = last_error();
-                break;
-            }
-        }
-    }
-
-    if (ended == 0)
-    {
-        kill(pid, SIGKILL);
-        wait(0);
-    }
-
-    if (error)
-        return fail(error, "spawn", command);
-    if (tooMuch())
-        return fail(std::errc::file_too_large, "spawn", command);
-
-    if (WIFSIGNALED(result))
-        texts[CHILD_SIGNAL] = signal_name(WTERMSIG(result));
-    if (timedOut)
-    {
-        for (size_t i = 0; i < LAST_CHUNKS && read_some(out.read, texts[CHILD_STDOUT]); i++)
-            ;
-        for (size_t i = 0; i < LAST_CHUNKS && read_some(err.read, texts[CHILD_STDERR]); i++)
-            ;
-        return 0;
-    }
-
-    if (WIFEXITED(result))
-        status = WEXITSTATUS(result);
+    system.reset(new System());
+    std::swap(system->in.fd, in.write.fd);
+    std::swap(system->out.fd, out.read.fd);
+    std::swap(system->err.fd, err.read.fd);
+    pid = static_cast<int>(forked);
     return 0;
 }
 
+int Child::serve(int until, const Deadline &limit)
+{
+    NoPipeSignal guard;
+    auto &in = system->in, &out = system->out, &err = system->err;
+    int pause = 1;
+    for (;;)
+    {
+        bool more = write_some(in, input, inputLength, keepsInput);
+        more = read_some(out, texts[CHILD_STDOUT]) || more;
+        more = read_some(err, texts[CHILD_STDERR]) || more;
+
+        // Only its end is waited for. There is nothing to poll for that, so it is in turns, unless there is nothing else.
+        bool ending = !ended && (until == UNTIL_ENDED || (until == UNTIL_ALL && out.fd < 0 && err.fd < 0));
+        // Not before its stdin is closed too, or both would wait.
+        bool alone = in.fd < 0 && out.fd < 0 && err.fd < 0 && !deadline.limited && !limit.limited;
+        if (ending && !system->see_end(*this, alone))
+        {
+            auto error = last_error();
+            // it is not known, so it must not be killed: the number may be another's by now
+            ended = true;
+            terminate(false);
+            return fail(error, "spawn", command);
+        }
+
+        auto result = check(until, limit);
+        if (result != 2)
+            return result;
+        if (more)
+        {
+            pause = 1;
+            continue;
+        }
+
+        pollfd fds[3];
+        nfds_t waits = 0;
+        if (writing())
+            fds[waits++] = {in.fd, POLLOUT, 0};
+        if (out.fd >= 0)
+            fds[waits++] = {out.fd, POLLIN, 0};
+        if (err.fd >= 0)
+            fds[waits++] = {err.fd, POLLIN, 0};
+
+        auto milliseconds = sooner(deadline.left(), limit.left());
+        if (ending)
+        {
+            milliseconds = sooner(milliseconds, pause);
+            pause = std::min(pause * 2, 20);
+        }
+
+        if (poll(fds, waits, milliseconds) < 0 && errno != EINTR)
+        {
+            auto error = last_error();
+            terminate(false);
+            return fail(error, "spawn", command);
+        }
+    }
+}
+
+bool Child::terminate(bool last)
+{
+    if (system == nullptr)
+        return false;
+
+    bool cut = system->see_end(*this, false) && !ended;
+    if (cut)
+    {
+        killed = true;
+        ::kill(pid, SIGKILL);
+        system->see_end(*this, true);
+    }
+
+    ended = true;
+    for (size_t i = 0; last && i < LAST_CHUNKS && read_some(system->out, texts[CHILD_STDOUT]); i++)
+        ;
+    for (size_t i = 0; last && i < LAST_CHUNKS && read_some(system->err, texts[CHILD_STDERR]); i++)
+        ;
+    cut = cut || open(CHILD_STDOUT) || open(CHILD_STDERR);
+    system->in.close();
+    system->out.close();
+    system->err.close();
+    return cut;
+}
+
+bool Child::open(int which) const
+{
+    return system != nullptr && (which == CHILD_STDOUT ? system->out : system->err).fd >= 0;
+}
+
+bool Child::accepts() const
+{
+    return system != nullptr && system->in.fd >= 0;
+}
+
+bool Child::writing() const
+{
+    return accepts() && inputLength > 0;
+}
+
+void Child::close_input()
+{
+    keepsInput = false;
+    if (system != nullptr)
+        system->in.close();
+}
+
+bool Child::kill(const std::string &signal, bool &known)
+{
+    int number = 1;
+    while (number < 32 && signal_name(number) != signal)
+        number++;
+    known = number < 32;
+    if (!known || system == nullptr)
+        return false;
+
+    // one that has ended keeps its number until see_end hears of it, so this is no other program's
+    if (!system->see_end(*this, false) || ended)
+        return false;
+    return ::kill(pid, number) == 0;
+}
+
 #endif
+
+Child::Child() = default;
+Child::~Child() = default;
 
 extern "C" TSLANG_EXPORT Child *tslang_child_new(const char *command)
 {
@@ -1133,11 +1472,12 @@ extern "C" TSLANG_EXPORT int tslang_child_run(Child *child, const char *input, i
 {
     child->input = count < 0 ? nullptr : input;
     child->inputLength = count < 0 ? 0 : static_cast<size_t>(count);
-    child->inherit = inherit != 0;
-    child->limited = timeout > 0;
-    child->deadline = Clock::now() + std::chrono::milliseconds(timeout);
+    child->toStdin = inherit != 0 && count < 0 ? TO_INHERIT : TO_PIPE;
+    child->toStdout = child->toStderr = inherit != 0 ? TO_INHERIT : TO_PIPE;
+    if (timeout > 0)
+        child->deadline = Deadline(timeout);
     // what this program has written comes before what the other one writes
-    if (child->inherit)
+    if (inherit != 0)
         std::fflush(nullptr);
 
     // The collector looks for `input` on the stack, and not in a Child: this keeps it there until run is done.
@@ -1145,6 +1485,113 @@ extern "C" TSLANG_EXPORT int tslang_child_run(Child *child, const char *input, i
     auto result = child->run();
     (void)kept;
     return result;
+}
+
+// spawn: the program is started, and the call returns. `inherit` is for stdin and stdout; `toStderr` is a TO_*. 0, or -1.
+extern "C" TSLANG_EXPORT int tslang_child_start(Child *child, int inherit, int toStderr, int timeout)
+{
+    child->toStdin = child->toStdout = inherit != 0 ? TO_INHERIT : TO_PIPE;
+    child->toStderr = toStderr;
+    child->keepsInput = true;
+    if (timeout > 0)
+        child->deadline = Deadline(timeout);
+    if (inherit != 0 || toStderr == TO_INHERIT)
+        std::fflush(nullptr);
+    return child->start();
+}
+
+extern "C" TSLANG_EXPORT int tslang_child_pid(Child *child)
+{
+    return child->pid;
+}
+
+// All of it is written: 0, or -2 when the program does not take it.
+extern "C" TSLANG_EXPORT int tslang_child_write(Child *child, const char *bytes, int count)
+{
+    child->input = bytes;
+    child->inputLength = static_cast<size_t>(count);
+    // as in tslang_child_run
+    const char *volatile kept = bytes;
+    auto result = child->accepts() ? child->serve(UNTIL_WRITTEN, Deadline()) : 1;
+    (void)kept;
+    auto left = child->inputLength;
+    child->input = nullptr;
+    child->inputLength = 0;
+    if (result < 0)
+        return -2;
+    if (left == 0)
+        return 0;
+    child->fail(child->timedOut ? std::errc::timed_out : std::errc::broken_pipe, "write", child->command);
+    return -2;
+}
+
+extern "C" TSLANG_EXPORT void tslang_child_close_input(Child *child)
+{
+    child->close_input();
+}
+
+// Waits until the next line (`line`), or anything at all, of stdout or stderr is there, and gives its length without its
+// end; -1 when there is none, for the end or as the time is up, and -2 for an error. `timeout` is negative for none.
+extern "C" TSLANG_EXPORT int tslang_child_next(Child *child, int which, int line, int timeout)
+{
+    int until = (line != 0 ? UNTIL_STDOUT_LINE : UNTIL_STDOUT_SOME) + which;
+    // what is there is given without a look at the program, unless the time of its run is up
+    if (child->deadline.late() || !child->done(until))
+        if (child->serve(until, timeout < 0 ? Deadline() : Deadline(timeout)) < 0)
+            return -2;
+
+    auto length = child->unread(which);
+    if (line == 0)
+        return length == 0 ? -1 : static_cast<int>(length);
+
+    if (!child->line(which))
+        // the last one may have no end
+        return length == 0 || child->open(which) ? -1 : static_cast<int>(length);
+
+    length = child->searched[which] - child->taken[which];
+    if (length > 0 && child->texts[which][child->searched[which] - 1] == '\r')
+        length--;
+    return static_cast<int>(length);
+}
+
+// takes what tslang_child_next has told the length of
+extern "C" TSLANG_EXPORT void tslang_child_take(Child *child, int which, int line, char *buffer, int count)
+{
+    auto length = static_cast<size_t>(count);
+    child->texts[which].copy(buffer, length, child->taken[which]);
+    if (line != 0 && child->line(which))
+        length = child->searched[which] + 1 - child->taken[which];
+    child->take(which, length);
+}
+
+// whether all of stdout or stderr was read
+extern "C" TSLANG_EXPORT int tslang_child_at_end(Child *child, int which)
+{
+    return !child->open(which) && child->unread(which) == 0 ? 1 : 0;
+}
+
+// 1 once it has ended, 0 when the time is up before, -2 for an error. `timeout` is negative for none.
+extern "C" TSLANG_EXPORT int tslang_child_wait(Child *child, int timeout)
+{
+    if (child->ended)
+        return 1;
+
+    auto result = child->serve(UNTIL_ENDED, timeout < 0 ? Deadline() : Deadline(timeout));
+    return result < 0 ? -2 : result;
+}
+
+// 1 when the signal was sent, 0 when the program has ended, -1 for a name that is none
+extern "C" TSLANG_EXPORT int tslang_child_kill(Child *child, const char *signal)
+{
+    bool known = false;
+    bool sent = child->kill(signal, known);
+    return known ? sent ? 1 : 0 : -1;
+}
+
+// ends it when it runs; its status is still there
+extern "C" TSLANG_EXPORT void tslang_child_close(Child *child)
+{
+    child->terminate(false);
 }
 
 extern "C" TSLANG_EXPORT int tslang_child_status(Child *child)

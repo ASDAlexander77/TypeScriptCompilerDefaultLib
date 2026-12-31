@@ -3674,6 +3674,64 @@ function __child_text<T = int>(child: Opaque, which: T): string {
     return <string><Opaque>Ref(buffer[0]) + "";
 }
 
+// What spawnSync and spawn have in common: a program that is not started yet, and the checks of its options.
+function __child_new<T = int>(command: string, args: string[], cwd?: string, env?: [string, string][]): Opaque {
+    if (env != undefined) {
+        for (const [name, value] of env) {
+            if (name.length == 0 || name.includes("=")) {
+                throw new TypeError(`"${name}" is not the name of a variable`);
+            }
+        }
+    }
+
+    const child = tslang_child_new(command);
+    for (const arg of args) {
+        tslang_child_add(child, 0, arg);
+    }
+
+    if (cwd != undefined) {
+        tslang_child_add(child, 2, cwd);
+    }
+
+    if (env != undefined) {
+        tslang_child_add(child, 3, "");
+        for (const [name, value] of env) {
+            tslang_child_add(child, 1, name + "=" + value);
+        }
+    }
+
+    return child;
+}
+
+function __child_timeout<T = int>(timeout: number) {
+    // !(>=), as NaN is neither
+    if (!(timeout >= 1)) {
+        throw new RangeError("The timeout must be 1 millisecond or more");
+    }
+
+    return __native_int(timeout);
+}
+
+function __child_inherits<T = int>(stdio: string) {
+    if (stdio != "inherit" && stdio != "pipe") {
+        throw new TypeError(`stdio is "pipe" or "inherit", not "${stdio}"`);
+    }
+
+    return stdio == "inherit" ? 1 : 0;
+}
+
+interface SpawnOptions {
+    // as spawnSync's
+    cwd?: string;
+    env?: [string, string][];
+    // how long it may run, in milliseconds: the first call after that kills it
+    timeout?: number;
+    // "inherit": it has this program's stdin, stdout and stderr. "pipe" is the default.
+    stdio?: string;
+    // its stderr alone: "pipe", "inherit", or "stdout" for both in one stream; without it as `stdio` says
+    stderr?: string;
+}
+
 // What child_process.spawnSync gives.
 class SpawnSyncResult<T = u8> {
     // `status` is what the program ended with, or -1 when it was killed: `signal` is then the signal's name ("" on
@@ -3748,53 +3806,21 @@ namespace child_process {
                     throw new TypeError("The program has two inputs: the options' and the bytes");
                 }
 
-                text = options.input;
+                // a copy: own does not let it be borrowed while the other options are used
+                text = options.input + "";
                 hasText = true;
             }
 
             if (options.timeout != undefined) {
-                // !(>=), as NaN is neither
-                if (!(options.timeout >= 1)) {
-                    throw new RangeError("The timeout must be 1 millisecond or more");
-                }
-
-                timeout = __native_int(options.timeout);
+                timeout = __child_timeout(options.timeout);
             }
 
             if (options.stdio != undefined) {
-                if (options.stdio == "inherit") {
-                    inherit = 1;
-                } else if (options.stdio != "pipe") {
-                    throw new TypeError(`stdio is "pipe" or "inherit", not "${options.stdio}"`);
-                }
-            }
-
-            if (options.env != undefined) {
-                for (const [name, value] of options.env) {
-                    if (name.length == 0 || name.includes("=")) {
-                        throw new TypeError(`"${name}" is not the name of a variable`);
-                    }
-                }
+                inherit = __child_inherits(options.stdio);
             }
         }
 
-        const child = tslang_child_new(command);
-        for (const arg of args) {
-            tslang_child_add(child, 0, arg);
-        }
-
-        if (options != undefined) {
-            if (options.cwd != undefined) {
-                tslang_child_add(child, 2, options.cwd);
-            }
-
-            if (options.env != undefined) {
-                tslang_child_add(child, 3, "");
-                for (const [name, value] of options.env) {
-                    tslang_child_add(child, 1, name + "=" + value);
-                }
-            }
-        }
+        const child = options == undefined ? __child_new(command, args) : __child_new(command, args, options.cwd, options.env);
 
         // an empty input is one too: under "inherit" the program then does not read this one's stdin
         let started = 0;
@@ -3819,6 +3845,240 @@ namespace child_process {
         const err = __child_bytes(child, 1);
         tslang_child_free(child);
         return new SpawnSyncResult(status, signal, timedOut, out, err);
+    }
+
+    // A program that runs: spawn gives one, and `using` or close() ends it. For one thread. Each call that waits, for
+    // whatever it waits, takes the program's other output into memory meanwhile, so no full pipe stops it.
+    class ChildProcess<T = u8> {
+        pid = 0;
+        private command: string;
+        private handle: Opaque | null = null;
+        // what is known once it is closed
+        private lastStatus = -1;
+        private lastSignal = "";
+        private late = false;
+
+        constructor(command: string, args: string[], options?: SpawnOptions) {
+            this.command = command + "";
+            let timeout = 0;
+            let inherit = 0;
+            let toStderr = 0;
+            if (options != undefined) {
+                if (options.timeout != undefined) {
+                    timeout = __child_timeout(options.timeout);
+                }
+
+                if (options.stdio != undefined) {
+                    inherit = __child_inherits(options.stdio);
+                    toStderr = inherit;
+                }
+
+                if (options.stderr != undefined) {
+                    if (options.stderr == "stdout") {
+                        toStderr = 2;
+                    } else if (options.stderr == "inherit") {
+                        toStderr = 1;
+                    } else if (options.stderr == "pipe") {
+                        toStderr = 0;
+                    } else {
+                        throw new TypeError(`stderr is "pipe", "inherit" or "stdout", not "${options.stderr}"`);
+                    }
+                }
+            }
+
+            const child = options == undefined ? __child_new(command, args) : __child_new(command, args, options.cwd, options.env);
+            if (tslang_child_start(child, inherit, toStderr, timeout) != 0) {
+                const message = __child_text(child, 3);
+                tslang_child_free(child);
+                throw new Error(message);
+            }
+
+            this.pid = tslang_child_pid(child);
+            this.handle = child;
+        }
+
+        // Returns once the program has taken all of it, or the system for it; an Error when it takes no more.
+        write(bytes: Uint8Array) {
+            const child = this.opened("write");
+            if (bytes.length > 0) {
+                this.check(child, tslang_child_write(child, <Opaque>bytes.__elementRef(0), bytes.length));
+            }
+        }
+
+        writeText(text: string) {
+            const child = this.opened("write");
+            this.check(child, tslang_child_write(child, <Opaque>text, text.length));
+        }
+
+        // that was all: a program that reads its stdin sees its end
+        closeStdin() {
+            const child = this.handle;
+            if (child != null) {
+                tslang_child_close_input(child);
+            }
+        }
+
+        // The next line of stdout, without its "\n" or "\r\n"; undefined at the end, and when there is none within
+        // `timeout` milliseconds: see stdoutEnded. What there is of a line stays for the next call.
+        readLine(timeout?: number): string | undefined {
+            return this.nextLine(0, timeout);
+        }
+
+        readErrorLine(timeout?: number): string | undefined {
+            return this.nextLine(1, timeout);
+        }
+
+        // whatever there is of stdout, as soon as there is any; undefined as with readLine
+        read(timeout?: number): Uint8Array | undefined {
+            return this.nextBytes(0, timeout);
+        }
+
+        readError(timeout?: number): Uint8Array | undefined {
+            return this.nextBytes(1, timeout);
+        }
+
+        // all of stdout was read; not known before a read has come to its end
+        get stdoutEnded(): boolean {
+            const child = this.handle;
+            return child == null || tslang_child_at_end(child, 0) != 0;
+        }
+
+        get stderrEnded(): boolean {
+            const child = this.handle;
+            return child == null || tslang_child_at_end(child, 1) != 0;
+        }
+
+        // Closes stdin and waits for the program's end: whether it came within `timeout` milliseconds. Its output can
+        // still be read then.
+        wait(timeout?: number): boolean {
+            const child = this.handle;
+            if (child == null) {
+                return true;
+            }
+
+            tslang_child_close_input(child);
+            const ended = tslang_child_wait(child, this.limit(timeout));
+            this.check(child, ended);
+            return ended != 0;
+        }
+
+        get running(): boolean {
+            const child = this.handle;
+            if (child == null) {
+                return false;
+            }
+
+            const ended = tslang_child_wait(child, 0);
+            this.check(child, ended);
+            return ended == 0;
+        }
+
+        // what it ended with; -1 while it runs, and when it was killed: `signal` is then the signal's name, "" on Windows
+        get status(): int {
+            const child = this.handle;
+            return child == null ? this.lastStatus : tslang_child_status(child);
+        }
+
+        get signal(): string {
+            const child = this.handle;
+            return child == null ? this.lastSignal + "" : __child_text(child, 2);
+        }
+
+        // whether it was killed as the options' timeout was up
+        get timedOut(): boolean {
+            const child = this.handle;
+            return child == null ? this.late : tslang_child_timed_out(child) != 0;
+        }
+
+        // Sends the signal, and does not wait for the end; false when the program has ended. On Windows each ends it at once.
+        kill(signal: string = "SIGTERM"): boolean {
+            const child = this.handle;
+            const sent = child == null ? 0 : tslang_child_kill(child, signal);
+            if (sent < 0) {
+                throw new TypeError(`"${signal}" is not the name of a signal`);
+            }
+
+            return sent == 1;
+        }
+
+        // Kills the program when it still runs. What it has written and was not read is gone. A second time it does nothing.
+        close() {
+            const child = this.handle;
+            if (child == null) {
+                return;
+            }
+
+            tslang_child_close(child);
+            this.lastStatus = tslang_child_status(child);
+            this.lastSignal = __child_text(child, 2);
+            this.late = tslang_child_timed_out(child) != 0;
+            this.handle = null;
+            tslang_child_free(child);
+        }
+
+        [Symbol.dispose]() {
+            this.close();
+        }
+
+        private nextLine(which: int, timeout?: number): string | undefined {
+            const child = this.opened("read");
+            const length = tslang_child_next(child, which, 1, this.limit(timeout));
+            this.check(child, length);
+            if (length < 0) {
+                return undefined;
+            }
+
+            const buffer: u8[] = [];
+            buffer.length = length + 1;
+            buffer[length] = 0;
+            tslang_child_take(child, which, 1, <Opaque>Ref(buffer[0]), length);
+            // a copy: buffer goes with this method
+            return <string><Opaque>Ref(buffer[0]) + "";
+        }
+
+        private nextBytes(which: int, timeout?: number): Uint8Array | undefined {
+            const child = this.opened("read");
+            const length = tslang_child_next(child, which, 0, this.limit(timeout));
+            this.check(child, length);
+            if (length <= 0) {
+                return undefined;
+            }
+
+            const bytes: u8[] = [];
+            bytes.length = length;
+            tslang_child_take(child, which, 0, <Opaque>Ref(bytes[0]), length);
+            return new Uint8Array(bytes);
+        }
+
+        // -1 waits as long as it takes
+        private limit(timeout?: number): int {
+            if (timeout == undefined) {
+                return -1;
+            }
+
+            return timeout > 0 ? __native_int(timeout) : 0;
+        }
+
+        private opened(op: string): Opaque {
+            const child = this.handle;
+            if (child == null) {
+                throw new Error(`EBADF: bad file descriptor, ${op} '${this.command}'`);
+            }
+
+            return child;
+        }
+
+        private check(child: Opaque, result: int) {
+            if (result == -2) {
+                throw new Error(__child_text(child, 3));
+            }
+        }
+    }
+
+    // Starts the program and returns, to write to it and to read from it while it runs. No shell, and an Error when it does
+    // not start, as with spawnSync.
+    function spawn<T = u8>(command: string, args: string[] = [], options?: SpawnOptions): ChildProcess {
+        return new ChildProcess(command, args, options);
     }
 }
 

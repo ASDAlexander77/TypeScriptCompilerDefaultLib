@@ -1,4 +1,4 @@
-# The program the spawn_sync tests run: python spawn_test_child.py <what to do> [arguments].
+# The program the spawn and spawn_sync tests run: python spawn_test_child.py <what to do> [arguments].
 import os
 import subprocess
 import sys
@@ -56,3 +56,37 @@ elif what == "leave":
 elif what == "signal":
     os.kill(os.getpid(), int(rest[0]))
     time.sleep(5)
+elif what == "answer":
+    # a line for each line, at once; and at the end of its input a last one without an end
+    for line in sys.stdin.buffer:
+        text = line.rstrip(b"\r\n")
+        out.write(b"got " + text + b"\n")
+        out.flush()
+        err.write(b"note " + text + b"\n")
+        err.flush()
+    out.write(b"bye")
+    out.flush()
+    os._exit(3)
+elif what == "lines":
+    out.write(b"a\r\n\nb\rc\n" + b"x" * 200000 + b"\nlast")
+elif what == "turns":
+    # both streams in turn
+    for i in range(int(rest[0])):
+        out.write(b"out %d\n" % i)
+        out.flush()
+        err.write(b"err %d\n" % i)
+        err.flush()
+elif what == "slow":
+    # half a line, a wait, and the rest
+    out.write(b"ha")
+    out.flush()
+    time.sleep(float(rest[0]))
+    out.write(b"lf\n")
+    out.flush()
+    time.sleep(float(rest[1]))
+elif what == "deaf":
+    # closes its input and goes on
+    os.close(0)
+    out.write(b"deaf\n")
+    out.flush()
+    time.sleep(float(rest[0]))

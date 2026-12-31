@@ -263,6 +263,79 @@ child_process.spawnSync("make", [], options);
 - Several threads may run programs at once. Output of 2 GB or more is an `EFBIG` error. WebAssembly has no other programs:
   `ENOSYS`.
 
+### A program that runs
+
+`spawn` starts a program and returns, to talk to it while it runs:
+
+```ts
+using server = child_process.spawn("python", ["-u", "server.py"], { stderr: "inherit" });
+const ready = server.readLine(5000);       // undefined when it says nothing within 5 seconds
+
+using sort = child_process.spawn("sort");
+sort.writeText("b\na\n");
+sort.closeStdin();                         // that was all
+let line: string | undefined;
+while ((line = sort.readLine()) != undefined) {
+    console.log(line);
+}
+
+sort.wait();
+console.log(sort.status);
+```
+
+```ts
+interface SpawnOptions {
+    cwd?: string;             // these two as spawnSync's
+    env?: [string, string][];
+    timeout?: number;         // milliseconds, for the whole run
+    stdio?: string;           // "pipe", or "inherit": it has this program's stdin, stdout and stderr
+    stderr?: string;          // stderr alone: "pipe", "inherit", or "stdout" for both in one stream
+}
+
+namespace child_process {
+    function spawn(command: string, args?: string[], options?: SpawnOptions): ChildProcess;
+}
+
+class ChildProcess {                       // child_process.ChildProcess
+    pid: int;
+    running: boolean;
+    status: int;                           // what it ended with; -1 while it runs, and when it was killed
+    signal: string;                        // then the signal, "SIGTERM"; "" on Windows
+    timedOut: boolean;                     // killed for the options' timeout
+    stdoutEnded: boolean;                  // all of it was read
+    stderrEnded: boolean;
+    writeText(text: string): void;
+    write(bytes: Uint8Array): void;
+    closeStdin(): void;
+    readLine(timeout?: number): string | undefined;
+    readErrorLine(timeout?: number): string | undefined;
+    read(timeout?: number): Uint8Array | undefined;       // whatever there is, as soon as there is any
+    readError(timeout?: number): Uint8Array | undefined;
+    wait(timeout?: number): boolean;       // whether it has ended
+    kill(signal?: string): boolean;        // "SIGTERM"; false when it has ended
+    close(): void;
+}
+```
+
+- It is an object that waits, where Node has events. A call that waits takes the program's other output into memory meanwhile, so
+  a full pipe stops neither side; the later reads give it.
+- A read gives `undefined` at the end of the output, and when there is nothing within `timeout` milliseconds: `stdoutEnded` tells
+  which. Half a line stays for the next read, and `0` only takes what is there.
+- Many programs keep their output back when it is not for a terminal, and a line then comes late, or at the end. Some have an
+  option for it, as python's `-u`.
+- `readLine` leaves out the `\n` or `\r\n`. As a string ends at its first 0, output with one in it is for `read`.
+- `wait` closes stdin first, as a program that reads it would never end. It waits for the program only: one that it left running
+  may still hold its output, and then a read waits for that one.
+- `using`, or `close`, kills the program when it still runs. Without them it goes on, even when this program ends. What the
+  program itself started goes on in any case.
+- `kill` asks a program to end on Linux, and `wait(5000)` then tells whether it did. On Windows it ends it at once, by any of
+  `SIGTERM`, `SIGKILL`, `SIGINT`, `SIGQUIT` and `SIGHUP`.
+- When the time of the options is up, the program is killed by the first call after that, not before.
+- `write` is an `EPIPE` error when the program has ended or has closed its stdin, and `ETIMEDOUT` when its time was up.
+- A `ChildProcess` is for one thread; several threads may each have their own.
+- What is said of `spawnSync` above about the shell, the `PATH`, batch files, `SYSTEMROOT`, `SIGCHLD`, starting and WebAssembly holds
+  here too.
+
 ## path
 
 Node's `path`: paths as text, by the rules of the system the program runs on.
