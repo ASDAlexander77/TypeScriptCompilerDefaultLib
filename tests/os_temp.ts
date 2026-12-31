@@ -86,6 +86,10 @@ function testDisposable() {
     {
         using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "tslang-"));
         kept = temp.path + "";
+        // the options remove() has for itself: TypeScriptCompiler#2913
+        fs.mkdirSync(path.join(kept, "c"));
+        fs.rmSync(path.join(kept, "c"), { recursive: true, force: true });
+        assert(!fs.existsSync(path.join(kept, "c")), "a directory in it removed");
         fs.mkdirSync(path.join(kept, "a"));
         fs.writeTextFileSync(path.join(kept, "a", "b.txt"), "b");
         assert(fs.existsSync(kept), "there in the block");
