@@ -259,6 +259,18 @@ Globals (`src/lib.ts`):
   }
   ```
 
+  `time`, `timeLog`, `timeEnd`, `count` and `countReset` are Node's, with its texts; a label belongs to the program, so one
+  thread may end what another began. `table` (with a list of columns, if you like) and `dir` are made by the compiler:
+
+  ```typescript
+  console.time("load");
+  const rows = [{ name: "a", size: 1 }, { name: "b", size: 20 }];
+  console.timeLog("load", rows.length);    // load: 0.012ms 2
+  console.table(rows);
+  console.timeEnd("load");                 // load: 0.214ms
+  console.count("a");                      // a: 1
+  ```
+
 Generics (`src/generics/lib.generics.ts`):
 
 - `Array<T>`, `TypedArray<T>` (and the typed-array aliases: `Int8Array`, `Uint8Array`,

@@ -67,7 +67,7 @@ for MODE in $MODES ; do
 		# legacy wasm exception handling, as tslang emits it and the libraries tslang and em++ -fwasm-exceptions link;
 		# -pthread: a program linked with em++ -pthread has threads (thread.cpp: Thread.spawn, Worker); one linked
 		# without, or by tslang --emit=exe, has none, and Thread.spawn throws there. http_stub.cpp: no network
-		for f in io datetime regex thread http_stub memory os process file crypto watch stop http_server async_single_thread ; do
+		for f in io datetime regex thread http_stub memory os process file crypto watch console stop http_server async_single_thread ; do
 			"$EMXX" -std=c++17 $CXX_DBG -pthread -fwasm-exceptions -ffunction-sections -fdata-sections \
 				-c "$ROOT/src/wrappers/$f.cpp" -o "$OBJ/$f.o" || exit 1
 		done
