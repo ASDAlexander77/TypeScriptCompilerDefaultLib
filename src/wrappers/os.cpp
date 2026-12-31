@@ -9,6 +9,11 @@
 // Paths and every other string cross as UTF-8. On Windows they are turned into UTF-16 and the wide
 // API is used throughout, so a name outside the ANSI code page works.
 
+#ifdef _WIN32
+// rand_s
+#define _CRT_RAND_S
+#endif
+
 #include <algorithm>
 #include <cerrno>
 #include <climits>
@@ -29,9 +34,11 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <share.h>
 #pragma comment(lib, "shell32.lib")
 #else
+#include <pwd.h>
 #include <unistd.h>
 extern char **environ;
 #endif
@@ -404,6 +411,65 @@ extern "C" TSLANG_EXPORT int tslang_process_platform()
 #endif
 }
 
+// ---- os ----
+
+// the user's directory as the system knows it, for when no variable tells it
+extern "C" TSLANG_EXPORT int tslang_os_homedir()
+{
+#if defined(_WIN32)
+    wchar_t path[MAX_PATH];
+    auto status = SHGetFolderPathW(nullptr, CSIDL_PROFILE, nullptr, SHGFP_TYPE_CURRENT, path);
+    if (status != S_OK)
+    {
+        return fail_errc(std::errc::no_such_file_or_directory, "uv_os_homedir", nullptr);
+    }
+
+    return set_result(narrow(path));
+#elif defined(__EMSCRIPTEN__) || defined(__wasm__)
+    return set_result("/");
+#else
+    passwd entry;
+    passwd *found = nullptr;
+    std::vector<char> buffer(1024);
+    int error;
+    while ((error = getpwuid_r(getuid(), &entry, buffer.data(), buffer.size(), &found)) == ERANGE)
+    {
+        buffer.resize(buffer.size() * 2);
+    }
+
+    if (found == nullptr || found->pw_dir == nullptr)
+    {
+        return fail_errno(error != 0 ? error : ENOENT, "uv_os_homedir", nullptr);
+    }
+
+    return set_result(found->pw_dir);
+#endif
+}
+
+extern "C" TSLANG_EXPORT int tslang_os_hostname()
+{
+#ifdef _WIN32
+    wchar_t name[256];
+    DWORD size = 256;
+    if (!GetComputerNameExW(ComputerNameDnsHostname, name, &size))
+    {
+        return fail(std::error_code(static_cast<int>(GetLastError()), std::system_category()), "uv_os_gethostname", nullptr);
+    }
+
+    return set_result(narrow(name, static_cast<int>(size)));
+#else
+    char name[256];
+    if (gethostname(name, sizeof(name)) != 0)
+    {
+        return fail_errno(errno, "uv_os_gethostname", nullptr);
+    }
+
+    // a name that was cut may have no end
+    name[sizeof(name) - 1] = 0;
+    return set_result(name);
+#endif
+}
+
 // Every stream flushed first, console.log's and Stdio's among them.
 extern "C" TSLANG_EXPORT void tslang_process_exit(int code)
 {
@@ -597,6 +663,48 @@ extern "C" TSLANG_EXPORT int tslang_fs_mkdir(const char *path, int recursive)
     }
 
     return 0;
+}
+
+// Makes a directory that was not there: `prefix` and six random letters, which is then the result.
+extern "C" TSLANG_EXPORT int tslang_fs_mkdtemp(const char *prefix)
+{
+    std::string pattern = std::string(prefix == nullptr ? "" : prefix) + "XXXXXX";
+#ifdef _WIN32
+    static const wchar_t letters[] = L"abcdefghijklmnopqrstuvwxyz0123456789";
+    auto path = widen(pattern.c_str());
+    // the name may be taken, though hardly this often
+    for (int i = 0; i < 100; i++)
+    {
+        for (std::size_t at = path.size() - 6; at < path.size(); at++)
+        {
+            unsigned int number = 0;
+            rand_s(&number);
+            path[at] = letters[number % 36];
+        }
+
+        if (CreateDirectoryW(path.c_str(), nullptr))
+        {
+            return set_result(narrow(path.c_str()));
+        }
+
+        auto error = GetLastError();
+        if (error != ERROR_ALREADY_EXISTS)
+        {
+            // for a directory in it that is not there, too
+            return fail(std::error_code(static_cast<int>(error), std::system_category()), "mkdtemp", pattern.c_str());
+        }
+    }
+
+    return fail_errc(std::errc::file_exists, "mkdtemp", pattern.c_str());
+#else
+    auto path = pattern;
+    if (mkdtemp(&path[0]) == nullptr)
+    {
+        return fail_errno(errno, "mkdtemp", pattern.c_str());
+    }
+
+    return set_result(path);
+#endif
 }
 
 // Node's rmSync: a file, or with `recursive` a directory and all it holds; with `force` nothing

@@ -1,4 +1,4 @@
-# process / fs / child_process / path
+# process / os / fs / child_process / path
 
 The command line, the environment, the working directory, the file system and other programs, synchronously.
 They are namespaces in `src/generics/lib.generics.ts` over the C++ wrappers `src/wrappers/os.cpp`,
@@ -85,6 +85,23 @@ function main() {
 }
 ```
 
+## os
+
+```ts
+namespace os {
+    function homedir(): string;              // the user's own directory
+    function tmpdir(): string;               // where temporary files go
+    function hostname(): string;
+    function availableParallelism(): int;    // how many threads are worth starting, at least 1
+    function EOL(): string;                  // "\n", and "\r\n" on Windows
+}
+```
+
+- The names and the results are Node's; `EOL` is a function, as `path.sep` is.
+- `homedir` is `HOME`, or `USERPROFILE` on Windows, and what the system has on record when that is not set.
+- `tmpdir` is the first of `TMPDIR`, `TMP` and `TEMP` that is set, or `/tmp`; on Windows of `TEMP` and `TMP`, or the system's.
+  There is no separator at its end. Whether the directory is there is not looked at.
+
 ## fs
 
 ```ts
@@ -99,6 +116,8 @@ namespace fs {
     function appendTextFileSync(path: string, text: string): void;
     function readdirSync(path: string): string[];
     function mkdirSync(path: string, options?: { recursive?: boolean }): void;
+    function mkdtempSync(prefix: string): string;
+    function mkdtempDisposableSync(prefix: string): TemporaryDirectory; // { path, remove() }
     function rmSync(path: string, options?: { recursive?: boolean, force?: boolean }): void;
     function rmdirSync(path: string): void;
     function renameSync(oldPath: string, newPath: string): void;
@@ -119,11 +138,20 @@ namespace fs {
   gives them in no set order.
 - `mkdirSync` without `recursive` needs the parent, and a directory already there is `EEXIST`; with
   it every missing parent is made too and a directory already there is no error.
+- `mkdtempSync` makes a directory of a name that no other has, `prefix` and six random letters, and gives its path. On Linux only
+  the user can open it. `mkdtempDisposableSync` gives an object that removes it again, with all it holds, at the end of a `using`
+  block. Under `-mm=own` a `using` like this one, or of `openSync`, does not compile inside a `try`
+  (TypeScriptCompiler#2908): put it in a function, and call that there.
 - `rmSync` removes a file; a directory only with `recursive`, and then all it holds (`EISDIR`
   without). With `force` a path that is not there is no error. `rmdirSync` removes an empty
   directory.
 - `renameSync` and `copyFileSync` replace a file already at the destination.
 - Files of 2 GB or more are an `EFBIG` error: lengths are an `int`, as `Stdio`'s are. `openSync` reads them in parts.
+
+```ts
+using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "build-"));
+fs.writeTextFileSync(path.join(temp.path, "a.txt"), "a");      // gone after the block
+```
 
 An error is an `Error` whose message is Node's: the code, what it means, the call and the path.
 
@@ -137,7 +165,7 @@ try {
 
 The code is one of `ENOENT`, `EEXIST`, `EACCES`, `EPERM`, `ENOTDIR`, `EISDIR`, `ENOTEMPTY`, `EBUSY`,
 `EINVAL`, `ENAMETOOLONG`, `EXDEV`, `EFBIG`, `ENOSPC`, `EROFS`, `EMFILE`, `E2BIG`, `ENOEXEC`, `ENOSYS`, `ENOMEM`,
-`EAGAIN`, `ECHILD`, `EBADF`, `ESPIPE`, or `EIO` for any other; what
+`EAGAIN`, `ECHILD`, `EBADF`, `ESPIPE`, `EPIPE`, `ETIMEDOUT`, or `EIO` for any other; what
 it means is the C runtime's wording, so its letter case differs between platforms.
 
 ### A file that stays open

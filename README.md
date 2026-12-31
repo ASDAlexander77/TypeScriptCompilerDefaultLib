@@ -412,6 +412,9 @@ Generics (`src/generics/lib.generics.ts`):
   `exit(code)`. See [docs/process-fs.md](docs/process-fs.md).
 - `process.parseArgs({ port: 8080, verbose: false }, { p: "port" })`: the command line's options, each with the type of its
   default. See [docs/process-fs.md](docs/process-fs.md).
+- `os`, as Node's: `homedir()`, `tmpdir()`, `hostname()`, `availableParallelism()` and `EOL()`. `fs.mkdtempSync(prefix)` makes a
+  temporary directory, and `using temp = fs.mkdtempDisposableSync(prefix)` removes it again. See
+  [docs/process-fs.md](docs/process-fs.md).
 - `fs.openSync(path, flags)`: a file that stays open, an `fs.File` with `read`, `readLine`, `write`, `position` and more, for
   `using`. See [docs/process-fs.md](docs/process-fs.md).
 - `fs`, synchronous, by Node's names: `existsSync`, `statSync`, `readFileSync` (a `Uint8Array`),
