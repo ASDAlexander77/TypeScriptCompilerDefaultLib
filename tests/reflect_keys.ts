@@ -63,9 +63,8 @@ function main() {
     assert(<number>Reflect.get(q, "z") == 3, "get of the actual class's field");
     assert(Reflect.has(q, "z"), "has of the actual class's field");
 
-    // an optional field is a key once it is set
+    // an optional field, set (not set, it is a key from #2886 on)
     const r = new Point3(1, 2, 3);
-    assert(!Reflect.has(r, "label"), "an optional field not set");
     r.label = "r";
     assert(Reflect.has(r, "label") && <string>Reflect.get(r, "label") == "r", "an optional field set");
 
