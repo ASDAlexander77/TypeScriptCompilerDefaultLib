@@ -171,6 +171,14 @@ export class SuppressedError extends Error {
     }
 }
 
+// What a wait throws when the user stops the program: see process.untilStopped.
+export class StopError extends Error {
+    public constructor(message?: string) {
+        super(message ?? "The program was stopped");
+        this.name = "StopError";
+    }
+}
+
 // What a worker threw, as the thread that made it is told (MDN's ErrorEvent; `filename`, `lineno`
 // and `colno` are not here). Made from the message alone: the thrown object was the worker's.
 export class ErrorEvent {

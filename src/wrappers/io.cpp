@@ -3,6 +3,7 @@
 #include <mutex>
 #include <string>
 
+#include "stop.h"
 #include "tslang_export.h"
 
 #ifdef _WIN32
@@ -130,6 +131,15 @@ extern "C" TSLANG_EXPORT int stdio_read_line()
 
     if (!read)
     {
+#ifdef _WIN32
+        // Ctrl+C looks like the end of a console's input, and its handler runs on a thread of its own, a moment later at times:
+        // process.untilStopped must not end before it, as if nothing had stopped it.
+        DWORD mode;
+        for (int i = 0; i < 20 && stop_watched() && !stop_pending() && GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode); i++)
+        {
+            Sleep(10);
+        }
+#endif
         return -1;
     }
 

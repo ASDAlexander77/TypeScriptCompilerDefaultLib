@@ -241,6 +241,23 @@ declare function GC_gcollect(): void;
 @nodrops declare function tslang_watch_copy_to(watcher: Opaque, buffer: Opaque, count: int): void;
 @nodrops declare function tslang_watch_free(watcher: Opaque): void;
 
+// process.untilStopped (wrappers/stop.cpp), and what waits.
+// `fail` is a function that throws the StopError. 1; 0 within another one, -1 when another thread runs one
+@nodrops declare function tslang_stop_begin(fail: Opaque): int;
+// whether it was stopped
+@nodrops declare function tslang_stop_end(): int;
+// After each wait, before what it gave is looked at: calls `fail` when a stop has ended it, once only. It is here that the
+// error is thrown, as a program without untilStopped has no use for one in each of its waits (it was up to 80 KB larger);
+// and by a C function, as under -mm=own only one that is @nodrops leaves alone what the caller has borrowed.
+@nodrops declare function tslang_stop_end_wait(): void;
+// whether it will, for what has to be freed before
+@nodrops declare function tslang_stop_pending(): int;
+// whether this thread has to look for that now and then
+@nodrops declare function tslang_stop_watched(): int;
+@nodrops declare function tslang_stop_requested(): int;
+// as Ctrl+C, for the tests
+@nodrops declare function tslang_stop_request(): void;
+
 // child_process (wrappers/process.cpp). A handle is one program; tslang_child_free ends it.
 @nodrops declare function tslang_child_new(command: string): Opaque;
 // `what`: 0 an argument, 1 a variable, "NAME=value", 2 the working directory, 3 no variable but those

@@ -73,6 +73,8 @@ extern "C" TSLANG_EXPORT HttpResponse *http_request(const char *method, const ch
         lib->easy_setopt(curl, QUICK_EXIT, 1L);
     }
 
+    endOnStop(lib, curl);
+
     if (bodyLength > 0)
     {
         lib->easy_setopt(curl, CURLOPT_POSTFIELDS, body);

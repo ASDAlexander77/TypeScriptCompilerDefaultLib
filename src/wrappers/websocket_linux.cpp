@@ -45,6 +45,8 @@ struct WebSocketClient : WebSocketState
     std::string controlPayload;
     // when reading and writing give up; never, unless `limited`
     bool limited = false;
+    // reading gives up for a stop as well
+    bool stops = false;
     // the close frame is sent: once only, and nothing after it
     bool closing = false;
     Clock::time_point deadline;
@@ -90,7 +92,7 @@ struct WebSocketClient : WebSocketState
         }
 
         pollfd descriptor{socket, events, 0};
-        poll(&descriptor, 1, milliseconds);
+        poll(&descriptor, 1, stops ? stop_slice(milliseconds) : milliseconds);
     }
 
     // CURLE_OK once all is sent
@@ -135,7 +137,7 @@ struct WebSocketClient : WebSocketState
             if (result == CURLE_AGAIN)
             {
                 // after asking: what is there already is given even when there is no time to wait
-                if (timeIsUp())
+                if (timeIsUp() || (stops && stop_pending()))
                     return CURLE_OPERATION_TIMEDOUT;
                 wait(POLLIN);
                 continue;
@@ -446,6 +448,7 @@ extern "C" TSLANG_EXPORT WebSocketState *tslang_ws_connect(const char *url, cons
         lib->easy_setopt(ws->curl, QUICK_EXIT, 1L);
     }
 
+    endOnStop(lib, ws->curl);
     CURLcode result = lib->easy_perform(ws->curl);
     if (result == CURLE_OK)
         result = lib->easy_getinfo(ws->curl, CURLINFO_ACTIVESOCKET, &ws->socket);
@@ -453,8 +456,9 @@ extern "C" TSLANG_EXPORT WebSocketState *tslang_ws_connect(const char *url, cons
     {
         if (timeout <= 0)
             ws->limit(30 * 1000);
+        ws->stops = true;
         result = handshake(ws, host, path, headers);
-        ws->limited = false;
+        ws->limited = ws->stops = false;
     }
 
     if (result != CURLE_OK)
@@ -604,8 +608,9 @@ extern "C" TSLANG_EXPORT int tslang_ws_receive(WebSocketState *state, int timeou
     auto *ws = static_cast<WebSocketClient *>(state);
     if (timeout >= 0)
         ws->limit(timeout);
+    ws->stops = true;
     int received = receive(ws);
-    ws->limited = false;
+    ws->limited = ws->stops = false;
     return received;
 }
 
