@@ -10,7 +10,7 @@
 // In base 10 up to nine digits are read here (#211): they fit an int whatever they are, and strtol, which takes the
 // locale on each call, cost more than twice the reading. More digits are strtol's, which gives the largest int for a
 // number past it.
-export function parseInt(val: string, radix: int = 0) {
+export function parseInt(val: string, radix = 0) {
     if ((radix == 0 || radix == 10) && val != null) {
         const length = val.length;
         let p = 0;
@@ -456,7 +456,7 @@ namespace __Number {
     }
 
     // without `fractionDigits`, as many as the number has
-    export function toExponential(this: number, fractionDigits: int = -1) {
+    export function toExponential(this: number, fractionDigits = -1) {
         const value = this;
         if (!isFinite(value)) {
             return <string>value;
@@ -476,7 +476,7 @@ namespace __Number {
         return shortExponent(text);
     }
 
-    export function toFixed(this: number, digits: int = 0) {
+    export function toFixed(this: number, digits = 0) {
         const value = this;
         if (!isFinite(value) || value >= 1e21 || value <= -1e21) {
             return <string>value;
@@ -544,7 +544,7 @@ namespace __Number {
     }
 
     // `precision` digits in all: with an exponent where that is under -6 or the digits do not reach the point
-    export function toPrecision(this: number, precision: int = 0) {
+    export function toPrecision(this: number, precision = 0) {
         const value = this;
         if (precision <= 0 || !isFinite(value)) {
             return <string>value;
@@ -561,7 +561,7 @@ namespace __Number {
 
     // In `radix` (2 to 36), as JavaScript writes it: `(255).toString(16)` is "ff" (it was C's "%a",
     // 0x1.fe00000000000p+7) and `(10.5).toString(2)` is "1010.1" (any radix but 16 was ignored).
-    export function toString(this: number, radix: int = 10) {
+    export function toString(this: number, radix = 10) {
         if (radix == 10) {
             return <string>this;
         }
@@ -703,7 +703,7 @@ namespace __Number {
         if (value == Number.POSITIVE_INFINITY) return prefix + "∞" + suffix;
         if (value == Number.NEGATIVE_INFINITY) return "-" + prefix + "∞" + suffix;
         const negative = value < 0 || (value == 0 && 1 / value < 0);
-        const fixed = (negative ? -value : value).toFixed(maximum);
+        const fixed = (negative ? -value : value).toFixed(<int>maximum);
         const point = fixed.indexOf(".");
         const integerPart = point < 0 ? fixed : fixed.substring(0, point);
         let fractionPart = point < 0 ? "" : fixed.substring(point + 1);
@@ -786,19 +786,19 @@ export class Number {
         return Number.isInteger(value) && value >= Number.MIN_SAFE_INTEGER && value <= Number.MAX_SAFE_INTEGER;
     }
 
-    public toExponential(fractionDigits: int = -1) {
+    public toExponential(fractionDigits = -1) {
         return this.value.toExponential(fractionDigits);
     }
 
-    public toFixed(digits: int = 0) {
+    public toFixed(digits = 0) {
         return this.value.toFixed(digits);
     }
 
-    public toPrecision(precision: int = 0) {
+    public toPrecision(precision = 0) {
         return this.value.toPrecision(precision);
     }
 
-    public toString(radix: int = 10) {
+    public toString(radix = 10) {
         return this.value.toString(radix);
     }
 
@@ -827,7 +827,7 @@ namespace __BigInt {
     }  
 
     // in `radix` (2 to 36), as a number's (TypeScriptCompiler#2163)
-    export function toString(this: bigint, radix: int = 10) {
+    export function toString(this: bigint, radix = 10) {
         if (radix == 10) {
             return <string>this;
         }
@@ -862,7 +862,7 @@ export class BigInt {
         return this.value.toLocaleString(locale);
     }
 
-    public toString(radix: int = 10) {
+    public toString(radix = 10) {
         return this.value.toString(radix);
     }
 
@@ -1112,7 +1112,7 @@ function __yearFrom1900(year: i32): i32 {
 export class Date {
     private timestamp: time_t;
     // `text`: as Date.parse reads it (it was taken for a number, TypeScriptCompiler#1687)
-    constructor (valueOrYear?: number | string | Date, monthIndex?: i32, day: int = 1, hours: int = 0, minutes: int = 0, seconds: int = 0, milliseconds: int = 0) {
+    constructor (valueOrYear?: number | string | Date, monthIndex?: i32, day = 1, hours = 0, minutes = 0, seconds = 0, milliseconds = 0) {
         if (typeof valueOrYear == "string")
         {
             this.timestamp = __timeOf(Date.parse(valueOrYear));
@@ -1149,7 +1149,7 @@ export class Date {
         return __numberOfTime(timeOfText(dateString));
     }    
 
-    static UTC(year: i32, monthIndex: int = 0, day: int = 1, hours: int = 0, minutes: int = 0, seconds: int = 0, milliseconds: int = 0): time_t {
+    static UTC(year: i32, monthIndex = 0, day = 1, hours = 0, minutes = 0, seconds = 0, milliseconds = 0): time_t {
         return makegmtime(__yearFrom1900(year), monthIndex, day, hours, minutes, seconds, milliseconds);
     }
 
@@ -1963,7 +1963,7 @@ export class RegExp
     // capture groups of the match (an unmatched group gives "", as string[] holds no undefined).
     // A negative limit is no limit (ToUint32 makes it huge). lastIndex is not used or changed, and
     // the match results are its own, so a MatchResults the caller holds from exec stays valid.
-    split(s: string, limit: int = -1): string[] {
+    split(s: string, limit = -1): string[] {
         let result: string[] = [];
         if (limit == 0)
             return result;
@@ -2266,7 +2266,7 @@ namespace __String {
         return strncmp(<string>Ref(this[lenstr - lensuffix]), searchString, lensuffix) == 0;
     }    
 
-    export function includes(this: string, searchString: string, position: int = 0): boolean {
+    export function includes(this: string, searchString: string, position = 0): boolean {
         // a null check: "" is falsy, and an empty search string is found
         if (searchString == null)
         {
@@ -2287,7 +2287,7 @@ namespace __String {
         return strstr(<string>Ref(this[position]), searchString) != null;
     }      
 
-    export function indexOf(this: string, searchString: string, position: int = 0): int {    
+    export function indexOf(this: string, searchString: string, position = 0): int {    
         // a null check: "" is falsy, and an empty search string is found
         if (searchString == null)
         {
@@ -2907,7 +2907,7 @@ namespace __String {
         } 
     }
     
-    export function startsWith(this: string, searchString: string, position: int = 0): boolean {
+    export function startsWith(this: string, searchString: string, position = 0): boolean {
         // a null check: "" is falsy, and an empty search string is found
         if (searchString == null)
         {
@@ -4318,7 +4318,7 @@ export class SharedArrayBuffer {
     }
 
     // a copy of the bytes [start, end), in a SharedArrayBuffer of its own that does not grow
-    public slice(start: int = 0, end = this.length): SharedArrayBuffer {
+    public slice(start = 0, end = this.length): SharedArrayBuffer {
         const from = SharedArrayBuffer.clamp(start, this.length);
         const until = SharedArrayBuffer.clamp(end, this.length);
         const count = until > from ? until - from : 0;
@@ -4361,7 +4361,7 @@ export class DataView {
     // One constructor of a union, not two: lib.d.ts cannot declare an overloaded one. The view keeps
     // the buffer: under -mm=own its caller gives the buffer up, and reaches it through `buffer`.
     @keeps("buffer")
-    public constructor(buffer: ArrayBuffer | SharedArrayBuffer, byteOffset: int = 0, byteLength?: int) {
+    public constructor(buffer: ArrayBuffer | SharedArrayBuffer, byteOffset = 0, byteLength?: int) {
         if (buffer instanceof ArrayBuffer) {
             if (buffer.detached) {
                 throw new TypeError("ArrayBuffer is detached");
@@ -7441,7 +7441,7 @@ export namespace Temporal {
     export class PlainTime {
         private parts: int[];
 
-        public constructor(hour: int = 0, minute: int = 0, second: int = 0, millisecond: int = 0, microsecond: int = 0, nanosecond: int = 0) {
+        public constructor(hour = 0, minute = 0, second = 0, millisecond = 0, microsecond = 0, nanosecond = 0) {
             checkTime(hour, minute, second, millisecond, microsecond, nanosecond);
             this.parts = [hour, minute, second, millisecond, microsecond, nanosecond];
         }
@@ -7538,8 +7538,8 @@ export namespace Temporal {
         private date: PlainDate;
         private time: PlainTime;
 
-        public constructor(year: int, month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0, millisecond: int = 0,
-            microsecond: int = 0, nanosecond: int = 0) {
+        public constructor(year: int, month: int, day: int, hour = 0, minute = 0, second = 0, millisecond = 0,
+            microsecond = 0, nanosecond = 0) {
             this.date = new PlainDate(year, month, day);
             this.time = new PlainTime(hour, minute, second, millisecond, microsecond, nanosecond);
         }
