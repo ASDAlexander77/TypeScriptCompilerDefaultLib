@@ -3334,6 +3334,76 @@ interface FileStats {
     mtimeMs: number;
 }
 
+// the first of these variables that is set and not empty, or ""
+function __os_first_of<T = int>(names: string[]) {
+    for (const name of names) {
+        const value = process.getEnv(name);
+        if (value != undefined && value.length > 0) {
+            return value + "";
+        }
+    }
+
+    return "";
+}
+
+// The computer and its user, by Node's names. See docs/process-fs.md.
+namespace os {
+    // the user's own directory
+    function homedir<T = int>() {
+        const home = __os_first_of([process.platform() == "win32" ? "USERPROFILE" : "HOME"]);
+        if (home.length > 0) {
+            return home;
+        }
+
+        const length = tslang_os_homedir();
+        if (length < 0) {
+            throw __os_error(tslang_os_result_length());
+        }
+
+        return __os_text(length);
+    }
+
+    // where temporary files go, without a separator at its end
+    function tmpdir<T = int>() {
+        const platform = process.platform();
+        if (platform == "win32") {
+            let found = __os_first_of(["TEMP", "TMP"]);
+            if (found.length == 0) {
+                found = __os_first_of(["SystemRoot", "windir"]) + "\\temp";
+            }
+
+            return found.length > 1 && found.endsWith("\\") && !found.endsWith(":\\") ? found.substring(0, found.length - 1) : found;
+        }
+
+        const found = __os_first_of(["TMPDIR", "TMP", "TEMP"]);
+        if (found.length == 0) {
+            return platform == "android" ? "/data/local/tmp" : "/tmp";
+        }
+
+        return found.length > 1 && found.endsWith("/") ? found.substring(0, found.length - 1) : found;
+    }
+
+    function hostname<T = int>() {
+        const length = tslang_os_hostname();
+        if (length < 0) {
+            throw __os_error(tslang_os_result_length());
+        }
+
+        return __os_text(length);
+    }
+
+    // how many threads are worth starting, at least 1
+    function availableParallelism<T = int>() {
+        const count = <int>Thread.hardwareConcurrency();
+        return count > 0 ? count : 1;
+    }
+
+    // what ends a line in a text file of this system
+    function EOL<T = int>() {
+        return process.platform() == "win32" ? "\r\n" : "\n";
+    }
+}
+
 interface MkdirOptions {
     // every missing parent too, and a directory already there is no error
     recursive?: boolean;
@@ -3453,6 +3523,45 @@ namespace fs {
         if (tslang_fs_mkdir(path, recursive ? 1 : 0) != 0) {
             throw __os_error(tslang_os_result_length());
         }
+    }
+
+    // Makes a directory of a name that no other has, `prefix` and six random letters, and gives its path.
+    function mkdtempSync<T = int>(prefix: string) {
+        const length = tslang_fs_mkdtemp(prefix);
+        if (length < 0) {
+            throw __os_error(tslang_os_result_length());
+        }
+
+        return __os_text(length);
+    }
+
+    // a directory that `using` or remove() removes, with all it holds
+    class TemporaryDirectory<T = int> {
+        path: string;
+        // where it is, whatever the working directory is by then; "" once it is removed
+        private full = "";
+
+        constructor(prefix: string) {
+            const made = mkdtempSync(prefix);
+            this.full = path.resolve(made);
+            this.path = made;
+        }
+
+        // a second time it does nothing, and neither does it for one that is gone
+        remove() {
+            if (this.full.length > 0) {
+                rmSync(this.full, { recursive: true, force: true });
+                this.full = "";
+            }
+        }
+
+        [Symbol.dispose]() {
+            this.remove();
+        }
+    }
+
+    function mkdtempDisposableSync<T = int>(prefix: string) {
+        return new TemporaryDirectory(prefix);
     }
 
     // A file, or with `recursive` a directory and all it holds. With `force` a path that is not
