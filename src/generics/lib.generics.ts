@@ -2946,6 +2946,18 @@ function __os_error<T = int>(length: T): Error {
     return new Error(__os_text(length));
 }
 
+// the text of a tslang_file_* handle, as a string of its own
+function __file_text<T = int>(file: Opaque, length: T): string {
+    const buffer: u8[] = [];
+    buffer.length = length + 1;
+    buffer[length] = 0;
+    if (length > 0) {
+        tslang_file_text_copy_to(file, <Opaque>Ref(buffer[0]), length);
+    }
+
+    return <string><Opaque>Ref(buffer[0]) + "";
+}
+
 // The process, as Node's `process` has it, with functions where Node has properties: process.argv()
 // rather than process.argv. See docs/process-fs.md.
 namespace process {
@@ -3207,6 +3219,144 @@ namespace fs {
         if (tslang_fs_copy_file(src, dest) != 0) {
             throw __os_error(tslang_os_result_length());
         }
+    }
+
+    // A file that is open: fs.openSync gives one, and `using` or close() closes it. For one thread.
+    class File<T = u8> {
+        path: string;
+        private handle: Opaque | null = null;
+
+        constructor(path: string, flags: string) {
+            this.path = path + "";
+            const handle = tslang_file_open(path, flags);
+            if (tslang_file_is_open(handle) == 0) {
+                const message = __file_text(handle, tslang_file_text_length(handle));
+                tslang_file_free(handle);
+                throw new Error(message);
+            }
+
+            this.handle = handle;
+        }
+
+        // Fills the buffer unless the file ends first, and says how many bytes it read: 0 at the end. From `position`
+        // on when it is given, and the file's own does not move then.
+        read(buffer: Uint8Array, position?: number): int {
+            const handle = this.opened("read");
+            if (buffer.length == 0) {
+                return 0;
+            }
+
+            const bytes = <Opaque>buffer.__elementRef(0);
+            const count = position == undefined
+                ? tslang_file_read(handle, bytes, buffer.length, 0, 0)
+                : tslang_file_read(handle, bytes, buffer.length, 1, position);
+            this.check(handle, count);
+            return count;
+        }
+
+        // The next line, without its "\n" or "\r\n"; undefined at the end. A line ends at its first 0, as a string does.
+        readLine(): string | undefined {
+            const handle = this.opened("read");
+            const length = tslang_file_read_line(handle);
+            this.check(handle, length);
+            if (length < 0) {
+                return undefined;
+            }
+
+            return __file_text(handle, length);
+        }
+
+        // Writes all of it; with "a" at the file's end. At `position` when it is given, and the file's own does not move.
+        write(bytes: Uint8Array, position?: number): void {
+            const handle = this.opened("write");
+            if (bytes.length == 0) {
+                return;
+            }
+
+            const first = <Opaque>bytes.__elementRef(0);
+            this.check(handle, position == undefined
+                ? tslang_file_write(handle, first, bytes.length, 0, 0)
+                : tslang_file_write(handle, first, bytes.length, 1, position));
+        }
+
+        writeText(text: string): void {
+            const handle = this.opened("write");
+            this.check(handle, tslang_file_write(handle, <Opaque>text, text.length, 0, 0));
+        }
+
+        // where the next read or write starts
+        get position(): number {
+            return tslang_file_position(this.opened("seek"));
+        }
+
+        set position(value: number) {
+            const handle = this.opened("seek");
+            this.check(handle, tslang_file_set_position(handle, value));
+        }
+
+        // in bytes, now
+        size(): number {
+            const handle = this.opened("fstat");
+            const size = tslang_file_size(handle);
+            this.check(handle, size < 0 ? -2 : 0);
+
+            return size;
+        }
+
+        // cuts the file there, or makes it longer with zeros; the position stays
+        truncate(length: number = 0): void {
+            const handle = this.opened("ftruncate");
+            this.check(handle, tslang_file_truncate(handle, length));
+        }
+
+        // waits until what was written is on the disk
+        sync(): void {
+            const handle = this.opened("fsync");
+            this.check(handle, tslang_file_sync(handle));
+        }
+
+        // a second time it does nothing
+        close(): void {
+            const handle = this.handle;
+            if (handle == null) {
+                return;
+            }
+
+            this.handle = null;
+            if (tslang_file_close(handle) == 0) {
+                tslang_file_free(handle);
+                return;
+            }
+
+            const message = __file_text(handle, tslang_file_text_length(handle));
+            tslang_file_free(handle);
+            throw new Error(message);
+        }
+
+        [Symbol.dispose]() {
+            this.close();
+        }
+
+        private opened(op: string): Opaque {
+            const handle = this.handle;
+            if (handle == null) {
+                throw new Error(`EBADF: bad file descriptor, ${op} '${this.path}'`);
+            }
+
+            return handle;
+        }
+
+        private check(handle: Opaque, status: int): void {
+            if (status == -2) {
+                throw new Error(__file_text(handle, tslang_file_text_length(handle)));
+            }
+        }
+    }
+
+    // Opens the file to read ("r"), to write it anew ("w") or at its end ("a"); "+" is for both, and with "x" it must not
+    // be there yet.
+    function openSync<T = u8>(path: string, flags: string = "r"): File {
+        return new File(path, flags);
     }
 }
 

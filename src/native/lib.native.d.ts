@@ -207,6 +207,25 @@ declare function GC_gcollect(): void;
 @nodrops declare function tslang_fs_rename(from: string, to: string): int;
 @nodrops declare function tslang_fs_copy_file(from: string, to: string): int;
 
+// fs.File (wrappers/file.cpp). A handle holds the file, or the message of why it is not open; tslang_file_free ends it.
+// -2 is an error, whose message is then the handle's text.
+@nodrops declare function tslang_file_open(path: string, flags: string): Opaque;
+@nodrops declare function tslang_file_is_open(file: Opaque): int;
+// `given`: at `at`, and not at the file's position
+@nodrops declare function tslang_file_read(file: Opaque, bytes: Opaque, count: int, given: int, at: number): int;
+@nodrops declare function tslang_file_write(file: Opaque, bytes: Opaque, count: int, given: int, at: number): int;
+// the length of the line, which is then the handle's text; -1 at the end
+@nodrops declare function tslang_file_read_line(file: Opaque): int;
+@nodrops declare function tslang_file_position(file: Opaque): number;
+@nodrops declare function tslang_file_set_position(file: Opaque, at: number): int;
+@nodrops declare function tslang_file_size(file: Opaque): number;
+@nodrops declare function tslang_file_truncate(file: Opaque, length: number): int;
+@nodrops declare function tslang_file_sync(file: Opaque): int;
+@nodrops declare function tslang_file_close(file: Opaque): int;
+@nodrops declare function tslang_file_text_length(file: Opaque): int;
+@nodrops declare function tslang_file_text_copy_to(file: Opaque, buffer: Opaque, count: int): void;
+@nodrops declare function tslang_file_free(file: Opaque): void;
+
 // child_process.spawnSync (wrappers/process.cpp). A handle is one call; tslang_child_free ends it.
 @nodrops declare function tslang_child_new(command: string): Opaque;
 // `what`: 0 an argument, 1 a variable, "NAME=value", 2 the working directory, 3 no variable but those

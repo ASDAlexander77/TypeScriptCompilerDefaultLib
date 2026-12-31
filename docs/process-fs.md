@@ -1,8 +1,8 @@
 # process / fs / child_process / path
 
 The command line, the environment, the working directory, the file system and other programs, synchronously.
-They are namespaces in `src/generics/lib.generics.ts` over the C++ wrappers `src/wrappers/os.cpp` and
-`src/wrappers/process.cpp`. `path`, which only works on text, has no wrapper.
+They are namespaces in `src/generics/lib.generics.ts` over the C++ wrappers `src/wrappers/os.cpp`,
+`src/wrappers/file.cpp` and `src/wrappers/process.cpp`. `path`, which only works on text, has no wrapper.
 
 ## process
 
@@ -56,6 +56,7 @@ namespace fs {
     function rmdirSync(path: string): void;
     function renameSync(oldPath: string, newPath: string): void;
     function copyFileSync(src: string, dest: string): void;
+    function openSync(path: string, flags?: string): File; // a file that stays open: below
 }
 ```
 
@@ -75,7 +76,7 @@ namespace fs {
   without). With `force` a path that is not there is no error. `rmdirSync` removes an empty
   directory.
 - `renameSync` and `copyFileSync` replace a file already at the destination.
-- Files of 2 GB or more are an `EFBIG` error: lengths are an `int`, as `Stdio`'s are.
+- Files of 2 GB or more are an `EFBIG` error: lengths are an `int`, as `Stdio`'s are. `openSync` reads them in parts.
 
 An error is an `Error` whose message is Node's: the code, what it means, the call and the path.
 
@@ -89,8 +90,64 @@ try {
 
 The code is one of `ENOENT`, `EEXIST`, `EACCES`, `EPERM`, `ENOTDIR`, `EISDIR`, `ENOTEMPTY`, `EBUSY`,
 `EINVAL`, `ENAMETOOLONG`, `EXDEV`, `EFBIG`, `ENOSPC`, `EROFS`, `EMFILE`, `E2BIG`, `ENOEXEC`, `ENOSYS`, `ENOMEM`,
-`EAGAIN`, `ECHILD`, or `EIO` for any other; what
+`EAGAIN`, `ECHILD`, `EBADF`, `ESPIPE`, or `EIO` for any other; what
 it means is the C runtime's wording, so its letter case differs between platforms.
+
+### A file that stays open
+
+For a file larger than memory, a part in the middle of one, or a log:
+
+```ts
+using log = fs.openSync("big.log");    // closed at the end of the block
+let line: string | undefined;
+while ((line = log.readLine()) != undefined) {
+    console.log(line);
+}
+
+using data = fs.openSync("data.bin", "r+");
+const head = new Uint8Array(16);
+data.read(head, 4096);                 // 16 bytes from position 4096 on
+data.position = data.size();
+data.write(head);                      // at the end
+```
+
+```ts
+class File {                           // fs.File
+    path: string;
+    position: number;                  // where the next read or write starts
+    read(buffer: Uint8Array, position?: number): int;
+    readLine(): string | undefined;
+    write(bytes: Uint8Array, position?: number): void;
+    writeText(text: string): void;
+    size(): number;
+    truncate(length?: number): void;
+    sync(): void;                      // until it is on the disk
+    close(): void;
+}
+```
+
+| flags | reads | writes | |
+|---|---|---|---|
+| `r`, without any | yes | no | the file must be there |
+| `r+` | yes | yes | the file must be there |
+| `w`, `w+` | `w+` | yes | creates the file, or empties it |
+| `a`, `a+` | `a+` | at the end | creates the file, or leaves it as it is |
+
+With an `x` as well, `wx` or `ax+`, the file must not be there yet: `EEXIST`.
+
+- It is an object, where Node has a number and `fs.readSync(fd, ...)`: `using` closes it, and once closed it is an `EBADF` error
+  and never another file. `close` a second time does nothing.
+- `read` fills the buffer unless the file ends first and says how many bytes it read, 0 at the end. With a `position` it reads
+  there, and the file's own does not move; so does `write`.
+- `readLine` leaves out the `\n` or `\r\n`. A line that was read at the end without one is given as it is, so what is added to it
+  later is another. As a string ends at its first 0, text with one in it is for `read`.
+- With `a` all is written at the end, wherever that is by then, also when several programs write. `position` is for reading
+  only, and `write` with one is an `EINVAL` error.
+- Each write goes to the system at once, a few microseconds: join many small ones first. `sync` also waits for the disk.
+- Positions go past 2 GB. One that is negative or not whole is an `EINVAL` error. A pipe or a terminal has none (`ESPIPE`)
+  and is read in order.
+- A `File` is for one thread; threads that share a file open it each. On Windows, as in Node, others may read, write, rename
+  and delete it while it is open.
 
 ## child_process
 

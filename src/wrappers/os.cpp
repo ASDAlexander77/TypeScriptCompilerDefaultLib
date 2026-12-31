@@ -29,6 +29,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#include <share.h>
 #pragma comment(lib, "shell32.lib")
 #else
 #include <unistd.h>
@@ -415,15 +416,8 @@ extern "C" TSLANG_EXPORT void tslang_process_exit(int code)
 static std::FILE *open_file(const char *path, const char *mode)
 {
 #ifdef _WIN32
-    std::FILE *file = nullptr;
-    auto error = _wfopen_s(&file, widen(path).c_str(), widen(mode).c_str());
-    if (error != 0)
-    {
-        errno = error;
-        return nullptr;
-    }
-
-    return file;
+    // a file that is open elsewhere too, by an fs.File or another program, as on Linux; _wfopen_s refuses it
+    return _wfsopen(widen(path).c_str(), widen(mode).c_str(), _SH_DENYNO);
 #else
     return std::fopen(path, mode);
 #endif
