@@ -970,6 +970,8 @@ declare class __JsonText {
     private first: boolean;
     private space: string;
     private exact: boolean;
+    private inside: any[];
+    private insideCount: int;
 
     constructor(space: string, exact: boolean);
 
@@ -982,6 +984,15 @@ declare class __JsonText {
     bool(value: boolean): void;
     num(value: number): void;
     quoted(text: string): void;
+    private escaped(text: string, from: int): void;
+    static take(): boolean;
+    static of(taken: boolean, space: string, exact: boolean): __JsonText;
+    static give(): void;
+    private static forget(): void;
+    deep(): boolean;
+    enter(value: any): void;
+    leave(): void;
+    any(value: any, given: boolean): void;
 }
 
 @final

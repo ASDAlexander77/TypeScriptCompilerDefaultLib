@@ -156,7 +156,7 @@ function textOfParts(parts: string[]): string {
     let count = 0;
     for (const item of parts)
         count += item.length;
-    const newString = "".clone().resize(count);
+    const newString = "".resize(count);
     let index = 0;
     for (const item of parts) {
         boundedCopy(Ref(newString[index]), sizeof<char>() * (count - index), Ref(item[0]), sizeof<char>() * item.length);
@@ -170,7 +170,7 @@ function textOfParts(parts: string[]): string {
 function pieceOf(text: string, start: int, end: int): string {
     const count = end - start;
     if (count == 0) return "";
-    const newString = "".clone().resize(count);
+    const newString = "".resize(count);
     boundedCopy(Ref(newString[0]), sizeof<char>() * count, Ref(text[start]), sizeof<char>() * count);
     return newString;
 }
@@ -207,7 +207,7 @@ function uriEncode(text: string, low: u64, high: u64): string {
     if (escaped == 0) return pieceOf(text, 0, len);
 
     const digits = "0123456789ABCDEF";
-    const out = "".clone().resize(len + escaped * 2);
+    const out = "".resize(len + escaped * 2);
     let at: int = 0;
     for (let i: int = 0; i < len; i++) {
         const code: int = <int>text[i] & 255;
@@ -311,7 +311,7 @@ export function decodeURI(text: string): string {
 export function btoa(data: string): string {
     const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const len: int = data.length;
-    const out = "".clone().resize(<int>((len + 2) / 3) * 4);
+    const out = "".resize(<int>((len + 2) / 3) * 4);
     let at: int = 0;
     let bits: int = 0;
     let count: int = 0;
@@ -361,7 +361,7 @@ function __invalidCharacter(message: string): Error {
 export function atob(data: string): string {
     const len: int = data.length;
     if (len == 0) return "";
-    const out = "".clone().resize(<int>(len / 4 + 1) * 6);
+    const out = "".resize(<int>(len / 4 + 1) * 6);
     let at: int = 0;
     let bits: int = 0;
     let count: int = 0;
@@ -526,7 +526,7 @@ namespace __Number {
         // at least one digit before the point
         if (count < digits + 1) count = digits + 1;
         const size: int = (negative ? 1 : 0) + count + (digits > 0 ? 1 : 0);
-        const out = "".clone().resize(size);
+        const out = "".resize(size);
         if (negative) out[0] = '-';
         let at: int = size;
         for (let i = 0; i < count; i++) {
@@ -597,7 +597,7 @@ namespace __Number {
             } while (left > 0);
 
             const head: int = (negative ? 1 : 0) + count;
-            const out = "".clone().resize(fraction > 0 ? head + 1 + limit : head);
+            const out = "".resize(fraction > 0 ? head + 1 + limit : head);
             if (negative) out[0] = '-';
             let at: int = head;
             do {
@@ -1705,7 +1705,7 @@ export class MatchResults
     // a part of the text searched
     private between(from: index, to: index): string {
         const len = to - from;
-        const buffer = "".clone().resize(len);
+        const buffer = "".resize(len);
         if (__MEMORY_MODEL__ == "own") {
             memcpy(<Opaque>Ref(buffer[0]), <Opaque>Ref((<string><Opaque>this.lent)[from]), len);
         } else {
@@ -1929,7 +1929,7 @@ export class RegExp
 
             // get formatted replacement: C's string, copied, then given back
             const len = (<string>r).length;
-            let result = "".clone().resize(len);
+            let result = "".resize(len);
             boundedCopy(Ref(result[0]), len, r, len);
             
             regexp_free_string(r);
@@ -1953,7 +1953,7 @@ export class RegExp
             throw new SyntaxError(`Invalid regular expression: /${this.source}/`);
 
         const len = (<string>r).length;
-        let result = "".clone().resize(len);
+        let result = "".resize(len);
         boundedCopy(Ref(result[0]), len, r, len);
         regexp_free_string(r);
         return result;
@@ -2229,7 +2229,7 @@ namespace __String {
         let count = this.length;
         for (const item of other)
             count += item.length;
-        const newString = this.clone().resize(count);        
+        const newString = this.resize(count);        
         let index = this.length;
         for (const item of other) {
             boundedCopy(Ref(newString[index]), sizeof<char>() * (count - index), Ref(item[0]), sizeof<char>() * item.length);
@@ -2538,7 +2538,7 @@ namespace __String {
 
         const r = string_normalize(this, code);
         const len = (<string>r).length;
-        let result = "".clone().resize(len);
+        let result = "".resize(len);
         boundedCopy(Ref(result[0]), len, r, len);
         regexp_free_string(r);
         return result;
@@ -2547,7 +2547,7 @@ namespace __String {
     function pad(addSize: index, padString: string): string {
         // nothing to fill it with
         if (padString.length == 0) return "";
-        let newPadString = "".clone().resize(addSize);
+        let newPadString = "".resize(addSize);
         let padStringIndex = 0;
         const padStringLength = padString.length;
         for (let i = 0; i < addSize; i++) {
@@ -2581,7 +2581,7 @@ namespace __String {
         if (count == 0) return "";
 
         let newSize = this.length * count;
-        const newString = this.clone().resize(newSize);        
+        const newString = this.resize(newSize);        
         let index = this.length;
         const byteSize = sizeof<char>() * this.length;
         // the clone holds the first copy already: count - 1 more fill the string, and one more
@@ -2847,7 +2847,7 @@ namespace __String {
         }
 
         const count = indexEnd - indexStart;
-        const newString = "".clone().resize(count);
+        const newString = "".resize(count);
         boundedCopy(Ref(newString[0]), sizeof<char>() * count, Ref(this[indexStart]), sizeof<char>() * count);
         return newString;
     }
@@ -2979,7 +2979,7 @@ namespace __String {
         }
 
         const count = indexEnd - indexStart;
-        const newString = "".clone().resize(count);
+        const newString = "".resize(count);
         boundedCopy(Ref(newString[0]), sizeof<char>() * count, Ref(this[indexStart]), sizeof<char>() * count);
         return newString;        
     }
@@ -3504,7 +3504,7 @@ export class String {
         }
 
         if (plain) {
-            const text = "".clone().resize(count);
+            const text = "".resize(count);
             for (let i: int = 0; i < count; i++) text[i] = <char>(codes[i] & 0xFFFF);
             return text;
         }
@@ -5111,6 +5111,16 @@ function jsonHexDigit(digit: int): char {
     return <char>(0x61 + digit - 10);
 }
 
+// The writer kept for the next text: one made anew for each was most of the time of a small one. Who takes it says so
+// first; for a second one at the same time - another thread, a toJSON() that writes a text itself - it is taken, and
+// one of its own is made (not under -mm=own, where what a variable of the program owns is not lent out like this)
+let __jsonWriterTaken: int = 0;
+let __jsonWriter: __JsonText | null = null;
+// a longer buffer is not kept
+const JSON_KEPT_ROOM = 4096;
+// two digits at a time
+const JSON_DIGITS = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
 // The text of a JSON value, written while the value is walked: JSON.stringify's (src/generics/lib.generics.ts) and
 // JsonValue's. The commas, the lines and their indentation are its own.
 @final
@@ -5129,21 +5139,30 @@ export class __JsonText {
     private space: string;
     // NaN, the infinities and -0 written as they are, for JsonValue.parseExact: a text in between only
     private exact: boolean;
+    // the objects being written, the outer first, of those written far inside only (`deep`)
+    private inside: any[];
+    private insideCount: int;
 
     public constructor(space: string, exact: boolean) {
-        this.buffer = "".clone().resize(120);
+        this.buffer = "".resize(120);
         this.used = 0;
         this.room = 120;
         this.level = 0;
         this.first = true;
-        this.space = space + "";
+        if (__MEMORY_MODEL__ == "own") {
+            this.space = space + "";
+        } else {
+            this.space = space;
+        }
+
         this.exact = exact;
+        this.insideCount = 0;
     }
 
     // (the public ones first, in the order of lib.d.ts: a program calls them by their place)
     public text(): string {
         const length = this.used;
-        const result = "".clone().resize(length);
+        const result = "".resize(length);
         boundedCopy(Ref(result[0]), length, Ref(this.buffer[0]), length);
         return result;
     }
@@ -5315,6 +5334,191 @@ export class __JsonText {
         this.raw(text, start, length - start);
     }
 
+    // Whether the kept writer is the caller's until it says `give`. Who is given it uses it in a function of its own and
+    // is back from that by then: under -mm=rc a reference dropped later would be counted while another thread counts
+    public static take(): boolean {
+        return __MEMORY_MODEL__ != "own" && atomicrmw(0, Ref(__jsonWriterTaken), 1, 4) == 0;
+    }
+
+    public static of(taken: boolean, space: string, exact: boolean): __JsonText {
+        if (__MEMORY_MODEL__ == "own") {
+            return new __JsonText(space, exact);
+        } else {
+            if (!taken) {
+                return new __JsonText(space, exact);
+            }
+
+            const kept = __jsonWriter;
+            if (kept === null) {
+                const made = new __JsonText(space, exact);
+                __jsonWriter = made;
+                return made;
+            }
+
+            kept.used = 0;
+            kept.level = 0;
+            kept.first = true;
+            kept.space = space;
+            kept.exact = exact;
+            return kept;
+        }
+    }
+
+    public static give(): void {
+        if (__MEMORY_MODEL__ != "own") {
+            __JsonText.forget();
+            atomicstore(Ref(__jsonWriterTaken), 0, 5);
+        }
+    }
+
+    // nothing of the value is held on to
+    private static forget(): void {
+        if (__MEMORY_MODEL__ != "own") {
+            const kept = __jsonWriter;
+            if (kept === null) {
+                return;
+            }
+
+            if (kept.insideCount > 0 || kept.room > JSON_KEPT_ROOM) {
+                __jsonWriter = null;
+                return;
+            }
+
+            kept.space = "";
+        }
+    }
+
+    // Whether what is written now is far enough inside to look for a circular structure: one gets there, and an ordinary
+    // value does not, so nothing is remembered of it (the object as an `any` is an allocation of its own)
+    public deep(): boolean {
+        return this.level >= 8;
+    }
+
+    // before the members of an object, and after them: one it is inside of again is a circular structure
+    public enter(value: any): void {
+        if (__MEMORY_MODEL__ != "own") {
+            if (this.insideCount == 0) {
+                this.inside = [];
+            }
+
+            for (const outer of this.inside) {
+                if (outer === value) {
+                    throw new TypeError("Converting circular structure to JSON");
+                }
+            }
+
+            this.inside.push(value);
+            this.insideCount++;
+        }
+    }
+
+    public leave(): void {
+        if (__MEMORY_MODEL__ != "own") {
+            this.inside.pop();
+            this.insideCount--;
+        }
+    }
+
+    // What an `any` holds is known at run time only (TypeScriptCompiler#1623). Here, not in lib.generics.ts: the class of
+    // what JSON.parse makes is the library's, and no program has to make it (not under -mm=own, which reads no `any` by key).
+    // One of the arrays and objects it is inside of again is a circular structure, a TypeError, as in JavaScript (it
+    // recursed until the stack ran out, TypeScriptCompiler#1895): looked for far inside only, where one gets to.
+    // `given`: what a toJSON() gave, written as it is
+    public any(value: any, given: boolean): void {
+        if (__MEMORY_MODEL__ != "own") {
+            if (value === undefined || value === null) {
+                this.none();
+            } else if (typeof value === "string") {
+                this.quoted(<string>value);
+            } else if (typeof value === "number") {
+                this.num(<number>value);
+            } else if (typeof value === "boolean") {
+                this.bool(<boolean>value);
+            } else if (typeof value === "function") {
+                this.none();
+            } else if (this.deep()) {
+                if (given) {
+                    this.anyMembers(value, true);
+                    return;
+                }
+
+                this.enter(value);
+                this.anyMembers(value, false);
+                this.leave();
+            } else {
+                this.anyMembers(value, given);
+            }
+        }
+    }
+
+    private anyMembers(value: any, given: boolean): void {
+        if (__MEMORY_MODEL__ != "own") {
+            if (typeof value === "array") {
+                this.begin(false);
+                const length = <number>value.length;
+                for (let i = 0; i < length; i++) {
+                    this.item();
+                    this.any(value[i], false);
+                }
+
+                this.end(false);
+                return;
+            }
+
+            // what JSON.parse makes
+            if (value instanceof ObjectDictionary<any>) {
+                this.anyDictionary(<ObjectDictionary<any>>value, value, given);
+                return;
+            }
+
+            // what its own toJSON() gives, as of one written by its type: a Date is its ISO text (TypeScriptCompiler#2800)
+            if (!given && typeof value["toJSON"] === "function") {
+                this.anyJson(value);
+                return;
+            }
+
+            this.begin(true);
+            for (const key in value) {
+                const field = value[key];
+                if (field !== undefined && typeof field !== "function") {
+                    this.key(key);
+                    this.any(field, false);
+                }
+            }
+
+            this.end(true);
+        }
+    }
+
+    private anyJson(value: any): void {
+        if (__MEMORY_MODEL__ != "own") {
+            // (at any depth: a toJSON() may give what has the object in it, and no deeper)
+            this.enter(value);
+            this.any(value.toJSON(), true);
+            this.leave();
+        }
+    }
+
+    private anyDictionary(members: ObjectDictionary<any>, value: any, given: boolean): void {
+        if (__MEMORY_MODEL__ != "own") {
+            if (!given && typeof members["toJSON"] === "function") {
+                this.anyJson(value);
+                return;
+            }
+
+            this.begin(true);
+            for (const key in members) {
+                const field = members[key];
+                if (field !== undefined && typeof field !== "function") {
+                    this.key(key);
+                    this.any(field, false);
+                }
+            }
+
+            this.end(true);
+        }
+    }
+
     // room for `count` more
     private need(count: int): void {
         if (this.used + count <= this.room) {
@@ -5326,7 +5530,7 @@ export class __JsonText {
             room *= 2;
         }
 
-        const bigger = "".clone().resize(room);
+        const bigger = "".resize(room);
         boundedCopy(Ref(bigger[0]), room, Ref(this.buffer[0]), this.used);
         this.buffer = bigger;
         this.room = room;
@@ -5381,15 +5585,21 @@ export class __JsonText {
 
         this.need(digits);
         const buffer = this.buffer;
-        const used = this.used;
-        for (let at = used + digits - 1; at >= used; at--) {
+        let at = this.used + digits;
+        this.used = at;
+        while (rest >= 10) {
             // (`/` and `%` would divide; the product's whole part is right for every value of nine digits)
-            const tenth = <int>(rest * 0.1);
-            buffer[at] = <char>(0x30 + rest - tenth * 10);
-            rest = tenth;
+            const hundredth = <int>(rest * 0.01);
+            const two = (rest - hundredth * 100) * 2;
+            rest = hundredth;
+            at -= 2;
+            buffer[at] = JSON_DIGITS[two];
+            buffer[at + 1] = JSON_DIGITS[two + 1];
         }
 
-        this.used = used + digits;
+        if (digits % 2 == 1) {
+            buffer[at - 1] = <char>(0x30 + rest);
+        }
     }
 }
 
@@ -5715,9 +5925,14 @@ export class JsonValue {
 
     // the JSON text; `space` indents it, one per level
     public stringify(space = ""): string {
-        const output = new __JsonText(space, false);
-        this.write(output);
-        return output.text();
+        const taken = __JsonText.take();
+        try {
+            return this.textBy(taken, space);
+        } finally {
+            if (taken) {
+                __JsonText.give();
+            }
+        }
     }
 
     public toString(): string {
@@ -5843,6 +6058,12 @@ export class JsonValue {
         if (this.tag != JSON_ARRAY && this.tag != JSON_OBJECT) {
             throw new TypeError("JSON value is not an array or an object");
         }
+    }
+
+    private textBy(taken: boolean, space: string): string {
+        const output = __JsonText.of(taken, space, false);
+        this.write(output);
+        return output.text();
     }
 
     private writeContainer(output: __JsonText): void {
