@@ -226,12 +226,28 @@ declare function GC_gcollect(): void;
 @nodrops declare function tslang_file_text_copy_to(file: Opaque, buffer: Opaque, count: int): void;
 @nodrops declare function tslang_file_free(file: Opaque): void;
 
-// child_process.spawnSync (wrappers/process.cpp). A handle is one call; tslang_child_free ends it.
+// child_process (wrappers/process.cpp). A handle is one program; tslang_child_free ends it.
 @nodrops declare function tslang_child_new(command: string): Opaque;
 // `what`: 0 an argument, 1 a variable, "NAME=value", 2 the working directory, 3 no variable but those
 @nodrops declare function tslang_child_add(child: Opaque, what: int, text: string): void;
 // `count` is -1 for no input; 0, or -1 when the program did not start
 @nodrops declare function tslang_child_run(child: Opaque, input: Opaque, count: int, timeout: int, inherit: int): int;
+// spawn: `toStderr` is 0 a pipe, 1 this program's, 2 where stdout goes; 0, or -1 when the program did not start
+@nodrops declare function tslang_child_start(child: Opaque, inherit: int, toStderr: int, timeout: int): int;
+@nodrops declare function tslang_child_pid(child: Opaque): int;
+// 0, or -2 when the program does not take it
+@nodrops declare function tslang_child_write(child: Opaque, bytes: Opaque, count: int): int;
+@nodrops declare function tslang_child_close_input(child: Opaque): void;
+// waits for a line, or for anything: its length, -1 for none, -2 for an error; a `timeout` below 0 is none
+@nodrops declare function tslang_child_next(child: Opaque, which: int, line: int, timeout: int): int;
+// what tslang_child_next gave the length of
+@nodrops declare function tslang_child_take(child: Opaque, which: int, line: int, buffer: Opaque, count: int): void;
+@nodrops declare function tslang_child_at_end(child: Opaque, which: int): int;
+// 1 when it has ended, 0 when the time is up, -2 for an error
+@nodrops declare function tslang_child_wait(child: Opaque, timeout: int): int;
+// 1 when the signal was sent, 0 when the program has ended, -1 for a name that is none
+@nodrops declare function tslang_child_kill(child: Opaque, signal: string): int;
+@nodrops declare function tslang_child_close(child: Opaque): void;
 @nodrops declare function tslang_child_status(child: Opaque): int;
 @nodrops declare function tslang_child_timed_out(child: Opaque): int;
 // `which`: 0 stdout, 1 stderr, 2 the name of the signal, 3 the error's message
