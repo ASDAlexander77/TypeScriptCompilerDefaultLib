@@ -1,4 +1,4 @@
-// path.posix and path.win32 against what Node gives: tests/path_cases.txt, which scripts/gen_path_cases.mjs writes.
+// path.posix and path.win32 against what Node gives: path_cases.stdin, which scripts/gen_path_cases.mjs writes.
 function parsed(p: ParsedPath): string {
     return p.root + "|" + p.dir + "|" + p.base + "|" + p.name + "|" + p.ext;
 }
@@ -36,7 +36,7 @@ function win32(name: string, a: string[]): string {
 function main() {
     let checked = 0;
     let wrong = 0;
-    for (const raw of fs.readTextFileSync("tests/path_cases.txt").split("\n")) {
+    for (const raw of new TextDecoder().decode(Stdio.readAll()).split("\n")) {
         const line = raw.endsWith("\r") ? raw.substring(0, raw.length - 1) : raw + "";
         if (line.length == 0) {
             continue;

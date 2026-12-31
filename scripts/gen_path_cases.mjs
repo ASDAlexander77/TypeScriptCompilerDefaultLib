@@ -1,5 +1,5 @@
 // Writes the cases tests/path_cases.ts checks: what Node's path gives.
-//   node scripts/gen_path_cases.mjs > tests/path_cases.txt
+//   node scripts/gen_path_cases.mjs > tests/path_cases.stdin
 //   node scripts/gen_path_cases.mjs 50000 [seed]     as many random cases, for a wide comparison by hand
 // A line is a case: the rules, the function, the result and the arguments, with tabs between. The result of parse is its
 // root, dir, base, name and ext with "|" between; format takes the same five.

@@ -26,6 +26,6 @@ and own).
 
 ## Tests
 
-`scripts/gen_path_cases.mjs` asks Node and writes `tests/path_cases.txt`, which `tests/path_cases.ts` checks for both systems'
+`scripts/gen_path_cases.mjs` asks Node and writes `tests/path_cases.stdin`, which `tests/path_cases.ts` checks for both systems'
 rules on each. With a number it writes as many random cases instead, for a wide comparison by hand. `tests/path.ts` has what
 depends on the system or the working directory.
