@@ -297,8 +297,23 @@ export namespace HashHelpers
         return <int>hashValue;
     }
 
+    // A string keeps its hash after its text and terminator, at the next multiple of 4 from the text's start, 0 for
+    // "not found yet" (TypeScriptCompiler#2564, include/TypeScript/StringHash.h, whose function is hashCodeBinary's)
     export function hashCodeString(key: string): int {
-        return hashCodeBinary(Ref(key[0]), key.length);
+        const length = key.length;
+        const text: Reference<int> = Ref(key[0]);
+        const kept: Reference<int> = text[(length + 4) >> 2];
+        let hashValue = Deref(kept);
+        if (hashValue == 0) {
+            hashValue = hashCodeBinary(text, length);
+            if (hashValue == 0) {
+                hashValue = 1;
+            }
+
+            Deref(kept) = hashValue;
+        }
+
+        return hashValue;
     }
 
     export function hashCodeAny(key: any): int {
