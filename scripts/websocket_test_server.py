@@ -19,6 +19,8 @@ TEXT, BINARY, CLOSE, PING, PONG = 1, 2, 8, 9, 10
 LIFETIME_SECONDS = 3 * 60 * 60  # should the runner die without stopping it
 
 last_close = "none"
+# all of them: one that came after the code a test asks for does not hide it
+closes = []
 
 
 def frame(opcode, payload=b"", fin=True):
@@ -84,6 +86,7 @@ class Connection:
         code = struct.unpack(">H", payload[:2])[0] if len(payload) >= 2 else 1005
         if told:
             last_close = f"{code} {payload[2:].decode()}"
+            closes.append(last_close)
         self.sock.sendall(frame(CLOSE, payload))
         # the server ends the connection first (7.1.1)
         self.sock.shutdown(socket.SHUT_WR)
@@ -199,10 +202,17 @@ class Connection:
             send(frame(TEXT, path.encode()))
         elif path.startswith("/last-close"):
             # "?1009": once that code is in, from a client that did not wait for the server's close frame
+            asked = path.partition("?")[2]
+            told = None if asked else last_close
             give_up = time.monotonic() + 20
-            while not last_close.startswith(path.partition("?")[2]) and time.monotonic() < give_up:
-                time.sleep(0.02)
-            send(frame(TEXT, last_close.encode()))
+            while told is None and time.monotonic() < give_up:
+                told = next((close for close in closes if close.startswith(asked)), None)
+                if told is None:
+                    time.sleep(0.02)
+            if asked and told is not None:
+                # (given once: the next one to ask waits for its own)
+                closes.remove(told)
+            send(frame(TEXT, (told or last_close).encode()))
         elif path == "/slow":
             # a message in two frames, the second in pieces: in its header, in its payload
             second = frame(0, b"y" * 200)
