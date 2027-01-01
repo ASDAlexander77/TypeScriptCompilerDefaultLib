@@ -492,6 +492,9 @@ namespace __Array {
                     // -mm=own: a class instance the array owns can't be the accumulator, and it is not copied: the compiler
                     // says so where no initial value is given (TypeScriptCompiler#2022); an `undefined` given comes here
                     throw new TypeError("-mm=own: reduce of objects with no initial value");
+                } else if (__MEMORY_MODEL__ == "own" && typeof this[0] == "object") {
+                    // (an object of an object type too)
+                    throw new TypeError("-mm=own: reduce of objects with no initial value");
                 } else {
                     let result = <V>this[0];
                     for (let i = 1; i in this; i++) result = func(result, this[i], i, this);
@@ -536,6 +539,9 @@ namespace __Array {
             if (__fits<T, V>(this[0])) {
                 if (__MEMORY_MODEL__ == "own" && typeof this[0] == "class") {
                     // (as reduce's)
+                    throw new TypeError("-mm=own: reduceRight of objects with no initial value");
+                } else if (__MEMORY_MODEL__ == "own" && typeof this[0] == "object") {
+                    // (an object of an object type too)
                     throw new TypeError("-mm=own: reduceRight of objects with no initial value");
                 } else {
                     let result = <V>this[this.length - 1];
