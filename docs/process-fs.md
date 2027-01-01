@@ -22,6 +22,7 @@ namespace process {
     function platform(): string;                     // "win32", "linux", "android", "darwin"
     function exit(code?: int): void;
     function parseArgs(defaults, short?, args?);      // the command line's options: below
+    function optionsHelp(defaults, about, short?): string;    // a text for --help: below
 }
 ```
 
@@ -66,14 +67,19 @@ console.log(positionals);      // what is no option
 - An option has to have a default: `""` or `-1`, say, for one that was not given. A default of a type such as
   `string | undefined` does not compile.
 - Under `-mm=own` give `defaults` and `short` as literals, not as a variable of an interface or an index signature's type.
-- There is no `--help` and there are no subcommands. It is not Node's `util.parseArgs`, which gives only text and switches.
+- `help` is an option as any other, and `optionsHelp` makes its text: below. There are no subcommands. It is not Node's `util.parseArgs`, which gives only text and switches.
 
 ```ts
+function options() {
+    return { port: 8080, outDir: "dist", help: false };
+}
+
 function main() {
     try {
-        const { values, positionals } = process.parseArgs({ help: false, port: 8080 }, { h: "help" });
+        const { values, positionals } = process.parseArgs(options(), { p: "port", h: "help" });
         if (values.help) {
-            console.log("usage: serve [--port n] [folder]");
+            console.log("usage: serve [options] [folder]\n");
+            console.log(process.optionsHelp(options(), { port: "where to listen", help: "this text" }, { p: "port", h: "help" }));
             return;
         }
 
@@ -84,6 +90,17 @@ function main() {
     }
 }
 ```
+
+```text
+usage: serve [options] [folder]
+
+  -p, --port <number>   where to listen (default: 8080)
+      --out-dir <text>  (default: dist)
+  -h, --help            this text
+```
+
+`optionsHelp` takes the same defaults and letters, and what each option is for, by its field. One without a text is there with its
+default. A text for a field there is not is an `Error`.
 
 ## os
 

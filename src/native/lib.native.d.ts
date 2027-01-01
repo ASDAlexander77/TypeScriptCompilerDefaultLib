@@ -312,3 +312,10 @@ declare function GC_gcollect(): void;
 @nodrops declare function tslang_console_timer(label: string, end: int): number;
 @nodrops declare function tslang_console_count(label: string): number;
 @nodrops declare function tslang_console_count_reset(label: string): int;
+// the terminal (wrappers/console.cpp). `stream`: 0 stdin, 1 stdout, 2 stderr
+@nodrops declare function tslang_console_is_terminal(stream: int): int;
+@nodrops declare function tslang_console_columns(): int;
+@nodrops declare function tslang_console_clear(): void;
+@nodrops declare function tslang_console_style(style: string, stream: int): int;
+// as stdio_read_line
+@nodrops declare function tslang_console_read_hidden(): int;

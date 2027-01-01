@@ -273,6 +273,19 @@ Globals (`src/lib.ts`):
   console.count("a");                      // a: 1
   ```
 
+  For the terminal: `isTerminal(stream?)`, `columns()`, `styleText("red", text)`, `clear()` and `readHidden(prompt)`. A pipe or
+  a file gets no colours and nothing of `clear`:
+
+  ```typescript
+  console.log(console.styleText("green", "ok") + " 12 files");
+  console.error(console.styleText("red", "error", "stderr") + ": no such file");
+  const password = console.readHidden("Password: ");    // null at the end of the input
+  ```
+
+  The styles are `bold`, `dim`, `italic`, `underline`, `inverse`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white` and
+  `gray`; for two of them put one inside of the other. `NO_COLOR` turns them off, `FORCE_COLOR` on. Pad a text first and style it
+  then: `padEnd` counts what a style adds.
+
 Generics (`src/generics/lib.generics.ts`):
 
 - `Array<T>`, `TypedArray<T>` (and the typed-array aliases: `Int8Array`, `Uint8Array`,
