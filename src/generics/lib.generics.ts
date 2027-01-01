@@ -69,6 +69,8 @@ type __UndefinedType<V> = [V] extends [undefined] ? string : number;
 // elements T may not: only `reduce<V>(f, initial)` makes one, so an initial value was given, if undefined
 // (TypeScriptCompiler#1985)
 type __GivenUndefinedAccumulator<V, T> = [V] extends [NonNullable<V>] ? number : ([T] extends [NonNullable<T>] ? string : number);
+// `__fits<string, __AnArray<T>>("")`: true of an array
+type __AnArray<T> = T extends any[] ? string : number;
 // `__fits<string, __JsonAsEmpty<T>>("")`: true of a Map, Set, WeakMap or WeakSet, written by JSON.stringify as {}
 type __JsonAsEmpty<T> = T extends { _jsonAsEmpty(): boolean } ? string : number;
 // `__fits<string, __JsonHasFields<T>>("")`: true of a T that is not one of those, nor a union of them only
@@ -493,7 +495,13 @@ namespace __Array {
                     // says so where no initial value is given (TypeScriptCompiler#2022); an `undefined` given comes here
                     throw new TypeError("-mm=own: reduce of objects with no initial value");
                 } else if (__MEMORY_MODEL__ == "own" && typeof this[0] == "object") {
-                    // (an object of an object type too)
+                    // (an array is copied; an object of an object type is not)
+                    if (__fits<string, __AnArray<T>>("")) {
+                        let result = <V>this[0];
+                        for (let i = 1; i in this; i++) result = func(result, this[i], i, this);
+                        return result;
+                    }
+
                     throw new TypeError("-mm=own: reduce of objects with no initial value");
                 } else {
                     let result = <V>this[0];
@@ -541,7 +549,13 @@ namespace __Array {
                     // (as reduce's)
                     throw new TypeError("-mm=own: reduceRight of objects with no initial value");
                 } else if (__MEMORY_MODEL__ == "own" && typeof this[0] == "object") {
-                    // (an object of an object type too)
+                    // (an array is copied; an object of an object type is not)
+                    if (__fits<string, __AnArray<T>>("")) {
+                        let result = <V>this[this.length - 1];
+                        for (let i = this.length - 2; i in this; i--) result = func(result, this[i], i, this);
+                        return result;
+                    }
+
                     throw new TypeError("-mm=own: reduceRight of objects with no initial value");
                 } else {
                     let result = <V>this[this.length - 1];
