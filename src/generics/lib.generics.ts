@@ -487,7 +487,7 @@ namespace __Array {
                 throw new TypeError("Reduce of empty array with no initial value");
             }
 
-            if (__is<V, T>(this[0])) {
+            if (__fits<T, V>(this[0])) {
                 if (__MEMORY_MODEL__ == "own" && typeof this[0] == "class") {
                     // -mm=own: a class instance the array owns can't be the accumulator, and it is not copied: the compiler
                     // says so where no initial value is given (TypeScriptCompiler#2022); an `undefined` given comes here
@@ -533,7 +533,7 @@ namespace __Array {
                 throw new TypeError("Reduce of empty array with no initial value");
             }
 
-            if (__is<V, T>(this[0])) {
+            if (__fits<T, V>(this[0])) {
                 if (__MEMORY_MODEL__ == "own" && typeof this[0] == "class") {
                     // (as reduce's)
                     throw new TypeError("-mm=own: reduceRight of objects with no initial value");
