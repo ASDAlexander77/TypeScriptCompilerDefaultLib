@@ -80,8 +80,13 @@ type __JsonAsEmptyOrNot<T> = string extends __JsonAsEmpty<T> ? (number extends _
 // `__fits<string, __UntypedObject<T>>("")`: true of a T that is `object`, or `object | null`: what it holds is known at run
 // time only, as an `any`'s (TypeScriptCompiler#2641)
 type __UntypedObject<T> = T extends { __noObjectHasThis(): any } ? string : number;
+// `__fits<string, __ToJSONOrNot<T>>("")`: true of a union of an object with a toJSON() of its own and of other objects, `Date | Circle`:
+// which of them it holds is asked at run time (TypeScriptCompiler#3084)
+type __ToJSONMark<T> = T extends string | number | boolean | null | undefined | any[] ? never : (T extends { toJSON(): any } ? string : number);
+type __ToJSONOrNot<T> = string extends __ToJSONMark<T> ? (number extends __ToJSONMark<T> ? string : number) : number;
 // `__fits<string, __KnownToJson<T>>("")`: true of a T that is neither such a union, nor `any`, nor `object`
-type __KnownToJson<T> = string extends __JsonAsEmptyOrNot<T> ? number : (string extends __UntypedObject<T> ? number : __KnownType<T>);
+type __KnownToJson<T> = string extends __JsonAsEmptyOrNot<T> ? number
+    : (string extends __UntypedObject<T> ? number : (string extends __ToJSONOrNot<T> ? number : __KnownType<T>));
 // `__fits<string, __TakesUndefined<T>>("")`: true of a T with undefined in it (TypeScriptCompiler#2276)
 type __TakesUndefined<T> = undefined extends T ? string : number;
 type __FunctionMark<T> = T extends (...args: any[]) => any ? string : number;
@@ -6433,7 +6438,7 @@ namespace JSON {
                     if ("toJSON" in value) {
                         writeGivenJson(out, value.toJSON());
                     } else {
-                        writeFields(out, given);
+                        writeFields(out, <__ObjectMember<T>>given!);
                     }
                 } else {
                     // one of the objects it is inside of again: a circular structure (TypeScriptCompiler#1895). What
@@ -6444,10 +6449,10 @@ namespace JSON {
                         out.leave();
                     } else if (out.deep()) {
                         out.enter(<any>given);
-                        writeFields(out, given);
+                        writeFields(out, <__ObjectMember<T>>given!);
                         out.leave();
                     } else {
-                        writeFields(out, given);
+                        writeFields(out, <__ObjectMember<T>>given!);
                     }
                 }
             }
@@ -6569,6 +6574,20 @@ namespace JSON {
     // what a toJSON() gave: written as it is, not asked for its own toJSON() again, as in JavaScript (one that returned
     // the object itself was a circular structure)
     function writeGivenJson<T, W = __JsonText>(out: W, value: T): void {
+        if (__MEMORY_MODEL__ == "own") {
+            writeGivenKnown(out, value);
+        } else {
+            // (`toJSON(): object`: what it gave is known at run time only, and its fields were not found: {}, TypeScriptCompiler#3084)
+            if (__fits<string, __KnownToJson<T>>("")) {
+                writeGivenKnown(out, value);
+                return;
+            }
+
+            out.any(<any>value, true);
+        }
+    }
+
+    function writeGivenKnown<T, W = __JsonText>(out: W, value: T): void {
         if (__fits<string, __HasToJSON<T>>("")) {
             if (value === null || value === undefined) {
                 out.none();
